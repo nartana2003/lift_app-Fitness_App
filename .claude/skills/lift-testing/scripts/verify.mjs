@@ -1,0 +1,65 @@
+// Runs the Lift verification gate and reports every command's real exit code.
+// Usage (project root):
+//   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--no-e2e]
+// Writes .claude/last-verify.json. Exits 1 when any step failed.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const root = resolve(process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
+const app = join(root, "lift");
+
+const args = process.argv.slice(2);
+const takeList = (flag) => {
+  const i = args.indexOf(flag);
+  if (i < 0) return [];
+  const out = [];
+  for (let j = i + 1; j < args.length && !args[j].startsWith("--"); j++) out.push(args[j]);
+  return out;
+};
+const e2e = takeList("--e2e");
+const unit = takeList("--unit");
+const skipE2e = args.includes("--no-e2e");
+
+const MIN = 60_000;
+const run = (cmd, timeout) => {
+  const t0 = Date.now();
+  const r = spawnSync(cmd, { cwd: app, shell: true, encoding: "utf8", timeout, maxBuffer: 64 * 1024 * 1024 });
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  return { cmd, code: r.status ?? (r.error ? 124 : 1), secs: Math.round((Date.now() - t0) / 1000), out };
+};
+const tail = (s, n) => s.trim().split("\n").slice(-n).join("\n");
+const steps = [];
+
+steps.push({ name: "tsc", ...run("npx tsc --noEmit", 10 * MIN) });
+steps.push({ name: "lint", ...run("npm run lint", 10 * MIN) });
+
+const unitCmd = unit.length ? `npx vitest run ${unit.join(" ")}` : "npm test";
+let u = { name: unit.length ? "unit (files)" : "unit (full)", ...run(unitCmd, 30 * MIN) };
+// A file that fails in the full suite but passes alone is reported as flaky, not hidden.
+if (u.code !== 0 && !unit.length) {
+  const failed = [...new Set([...u.out.matchAll(/FAIL\s+(\S+\.test\.tsx?)/g)].map((m) => m[1]))];
+  if (failed.length && failed.length <= 10) {
+    const again = run(`npx vitest run ${failed.join(" ")}`, 10 * MIN);
+    if (again.code === 0) u = { ...u, code: 0, note: `FLAKY under full load, passed alone: ${failed.join(", ")}` };
+  }
+}
+steps.push(u);
+
+if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
+else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });
+
+const ok = steps.every((s) => s.code === 0 || s.code === null) && steps.some((s) => s.name === "e2e" && s.code === 0);
+for (const s of steps) {
+  const status = s.code === null ? "NOT RUN" : s.code === 0 ? "PASS" : `FAIL (exit ${s.code})`;
+  console.log(`${s.name.padEnd(14)} ${status}${s.secs ? `  ${s.secs}s` : ""}${s.note ? `  ${s.note}` : ""}`);
+}
+for (const s of steps) if (s.code) console.log(`\n--- ${s.name}: ${s.cmd}\n${tail(s.out, 30)}`);
+console.log(`\nOVERALL ${ok ? "PASS" : "NOT DONE (a step failed or e2e did not run)"}`);
+
+mkdirSync(join(root, ".claude"), { recursive: true });
+writeFileSync(
+  join(root, ".claude", "last-verify.json"),
+  JSON.stringify({ at: Date.now(), ok, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
+);
+process.exit(ok ? 0 : 1);

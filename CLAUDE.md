@@ -59,7 +59,14 @@ When creating or updating any prompt `.md` file, always follow these guidelines:
 3. Outline guardrails.
 4. When there is a workflow, write it as numbered steps.
 
-## Autonomous loop
-Backlog and state live in `.claude/state/`. See `.claude/commands/build-cycle.md`.
+## How to work on an issue or feature
+When asked to fix a GitHub issue or build a feature, do not write the code in the main conversation. Follow these steps:
+1. For anything bigger than a small fix, plan first and get the user's approval.
+2. Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
+3. Run the `reviewer` agent on the diff. Fix every blocker, then review again.
+4. If the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`, also run the `offline-sync-reviewer` agent. For risky work (sync, login or email links, AI routes, migrations) also run the `qa` agent.
+5. Report each check with its real result. Commit and push only when the user asks. If a migration is needed, say it must be applied before the deploy.
+
+Project layout: agents in `.claude/agents/`, skills in `.claude/skills/`, hooks in `.claude/hooks/`. There is no backlog, no state folder and no loop.
 
 
