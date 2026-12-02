@@ -63,3 +63,14 @@ test("reset page checks length and match before saving", async ({ page }) => {
   await page.getByRole("button", { name: "Save password" }).click();
   await expect(page.getByText("Sign-in is not set up yet.")).toBeVisible();
 });
+
+test("the reset email link without a working token lands on the reset message", async ({ page }) => {
+  await page.goto("/auth/confirm?token_hash=abc&type=recovery&next=%2Freset-password");
+  await expect(page).toHaveURL(/\/login\?.*error=link/);
+  await expect(page.getByText("That reset link has expired or was already used. Request a new one.")).toBeVisible();
+});
+
+test("the reset email link refuses other token types", async ({ page }) => {
+  await page.goto("/auth/confirm?token_hash=abc&type=signup&next=%2Freset-password");
+  await expect(page).toHaveURL(/\/login\?.*error=link/);
+});
