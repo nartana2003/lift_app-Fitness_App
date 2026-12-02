@@ -1,0 +1,27 @@
+#!/bin/sh
+# Auto-fixes lint on staged files, then typechecks and lints them. Fast on purpose.
+# Unit tests and e2e are not run here: use .claude/skills/lift-testing/scripts/verify.mjs (or npm test, npx playwright test).
+root="$(git rev-parse --show-toplevel)"
+cd "$root/lift" || exit 1
+
+staged=""
+for f in $(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx' '*.mjs'); do
+  case "$f" in lift/*) staged="$staged ${f#lift/}" ;; esac
+done
+[ -z "$staged" ] && exit 0
+
+# Auto-fix: only files with no unstaged edits, so re-staging never pulls in extra hunks.
+fix=""
+for f in $staged; do
+  git diff --quiet -- "$root/lift/$f" && fix="$fix $f"
+done
+if [ -n "$fix" ]; then
+  echo "pre-commit: eslint --fix on staged files"
+  npx eslint --fix $fix >/dev/null 2>&1
+  git add $fix
+fi
+
+echo "pre-commit: tsc"
+npx tsc --noEmit -p tsconfig.check.json || { echo "pre-commit: typecheck failed, commit blocked"; exit 1; }
+echo "pre-commit: lint staged files"
+npx eslint $staged || { echo "pre-commit: lint failed, commit blocked"; exit 1; }
