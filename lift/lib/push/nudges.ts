@@ -18,7 +18,7 @@
  */
 import type { ReminderSettings, SnoozeMin } from "../reminders";
 import { goalProgress } from "../stats";
-import { DEFAULT_WINDOW_MIN, localParts, normalizeServerReminder, safeTimeZone, shiftDate, zonedInstant, type ServerReminder } from "./schedule";
+import { DEFAULT_WINDOW_MIN, localParts, normalizeServerReminder, safeTimeZone, shiftDate, timeForDate, zonedInstant, type ServerReminder } from "./schedule";
 
 export type NudgeReminder = ServerReminder & Pick<ReminderSettings, "smart" | "behindNudge" | "snoozeMin">;
 
@@ -103,13 +103,13 @@ export function usualStartTimeIn(startedAts: readonly string[], timeZone: string
   return `${p2(Math.floor(total / 60))}:${p2(total % 60)}`;
 }
 
-/** The local date (today or yesterday) whose `minutes` + `afterMin` falls in the window ending at `now`. */
-function dueDate(now: Date, tz: string, minutes: number, afterMin: number, windowMin: number): string | null {
+/** The local date (today or yesterday) whose `minutesOf(date)` + `afterMin` falls in the window ending at `now`. */
+function dueDate(now: Date, tz: string, minutesOf: (date: string) => number, afterMin: number, windowMin: number): string | null {
   const nowMs = now.getTime();
   const today = localParts(now, tz).date;
   for (const back of [0, 1]) {
     const date = shiftDate(today, -back);
-    const at = zonedInstant(date, minutes, tz) + afterMin * 60_000;
+    const at = zonedInstant(date, minutesOf(date), tz) + afterMin * 60_000;
     if (nowMs - at >= 0 && nowMs - at < windowMin * 60_000) return date;
   }
   return null;
@@ -125,14 +125,17 @@ export function notYetDue(
   now: Date,
   timeZone: string,
   windowMin: number = DEFAULT_WINDOW_MIN,
+  dateTimes: Readonly<Record<string, string>> = {},
 ): DueNudge | null {
   const r = normalizeNudgeReminder(raw);
   if (!r.smart || snoozing(r, now)) return null;
   const tz = safeTimeZone(timeZone);
   const learned = usualStartTimeIn(data.workoutStarts, tz, now);
-  const time = learned ?? r.time;
-  const date = dueDate(now, tz, toMin(time), NOT_YET_AFTER_MIN, windowMin);
+  // The learned usual time wins; otherwise the day's own reminder time.
+  const timeOf = (d: string) => learned ?? timeForDate(r, d, dateTimes);
+  const date = dueDate(now, tz, (d) => toMin(timeOf(d)), NOT_YET_AFTER_MIN, windowMin);
   if (!date || date === r.skipDate) return null;
+  const time = timeOf(date);
   if (!r.days.includes(weekdayOf(date)) && !gymDates.includes(date)) return null;
   const nowMs = now.getTime();
   const trained = data.workoutStarts.some((s) => {
@@ -154,11 +157,12 @@ export function behindDue(
   now: Date,
   timeZone: string,
   windowMin: number = DEFAULT_WINDOW_MIN,
+  dateTimes: Readonly<Record<string, string>> = {},
 ): DueNudge | null {
   const r = normalizeNudgeReminder(raw);
   if (!r.behindNudge || snoozing(r, now)) return null;
   const tz = safeTimeZone(timeZone);
-  const date = dueDate(now, tz, toMin(r.time), 0, windowMin);
+  const date = dueDate(now, tz, (d) => toMin(timeForDate(r, d, dateTimes)), 0, windowMin);
   if (!date || date === r.skipDate || weekdayOf(date) !== BEHIND_WEEKDAY) return null;
 
   const monday = shiftDate(date, -((weekdayOf(date) + 6) % 7));

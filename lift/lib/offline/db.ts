@@ -53,6 +53,11 @@ export type PlannedDayRow = {
   /** The day this one was moved to / came from. */
   moved_to: string | null;
   moved_from: string | null;
+  /**
+   * This day's own reminder time, "HH:MM". Absent uses the weekday or default time (Profile > Reminders).
+   * null means a time was cleared and the server copy must be cleared too (it is sent as null).
+   */
+  reminder_time?: string | null;
   created_at: string;
   /**
    * Set on a move's destination when that date was already a routine-less gym

@@ -400,6 +400,30 @@ describe("validation happens before anything is written", () => {
   });
 });
 
+describe("planned day reminder_time (own reminder time for one day)", () => {
+  it("round-trips reminder_time through export, wipe and import", async () => {
+    await db.planned_days.bulkPut([day("d1", "2026-10-14", { reminder_time: "06:00" }), day("d2", "2026-10-15")]);
+    const before = await db.planned_days.toArray();
+    const t = await exportedText();
+    await clearAll();
+    await importBackup(parsed(t));
+    expect(await db.planned_days.toArray()).toEqual(before);
+    expect((await db.planned_days.get("d1"))!.reminder_time).toBe("06:00");
+    expect("reminder_time" in (await db.planned_days.get("d2"))!).toBe(false);
+  });
+
+  it("older backups without the field still import", () => {
+    const text = JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { planned_days: [day("d1", "2026-10-14")] } });
+    const b = parsed(text);
+    expect("reminder_time" in b.tables.planned_days[0]).toBe(false);
+  });
+
+  it("a wrong type is rejected, not imported", () => {
+    const bad = JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { planned_days: [{ ...day("d1", "2026-10-14"), reminder_time: 600 }] } });
+    expect(parseBackup(bad).ok).toBe(false);
+  });
+});
+
 describe("planned day was_marked (undo of a move keeps a marked date)", () => {
   const text = (planned_days: unknown[]) =>
     JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { planned_days } });

@@ -13,6 +13,8 @@ import { claimOwner, OWNER_KEY } from "./owner";
  * - Local first: every write lands in Dexie, then the outbox uploads it in order.
  * - Last write wins per row: the most recent upload of an id is what the
  *   server keeps; a pull overwrites local rows only while the outbox is empty.
+ *   The whole row is uploaded, so a device with a stale copy of a planned day can
+ *   overwrite another device's change to it, its own reminder time included.
  * - Deletes: a delete made on this device is queued and sent. A delete made on
  *   another device removes local workouts in the pulled window (pull), but not
  *   planned days, routines, measurements or custom exercises (pullTables is
@@ -539,6 +541,13 @@ async function selectAll(supabase: Client, table: string, columns: string, filte
   return !error && Array.isArray(data) ? (data as Record<string, unknown>[]) : null;
 }
 
+const PLANNED_COLUMNS = "id, date, routine_id, status, workout_id, skip_reason, skip_note, moved_to, moved_from, was_marked, created_at";
+
+/** Planned days with their own reminder time; a server without that column (migration 0005 not applied) still returns the rest. */
+async function pullPlannedDays(supabase: Client) {
+  return (await selectAll(supabase, "planned_days", `${PLANNED_COLUMNS}, reminder_time`)) ?? (await selectAll(supabase, "planned_days", PLANNED_COLUMNS));
+}
+
 const clean = <T>(rows: Record<string, unknown>[] | null, map: (r: Record<string, unknown>) => T | null): T[] | null =>
   rows ? rows.map(map).filter((x): x is T => x !== null) : null;
 
@@ -561,7 +570,7 @@ export async function pullTables(): Promise<void> {
   if (!uid || !(await claimOwner(uid))) return;
 
   const [planned, routines, routineExercises, measurements, custom] = await Promise.all([
-    selectAll(supabase, "planned_days", "id, date, routine_id, status, workout_id, skip_reason, skip_note, moved_to, moved_from, was_marked, created_at"),
+    pullPlannedDays(supabase),
     selectAll(supabase, "routines", "id, name, day_label, source, kind, source_url, platform, thumbnail_url, creator, notes, created_at, split_day_id"),
     selectAll(supabase, "routine_exercises", "id, routine_id, exercise_id, position, target_sets, target_reps"),
     selectAll(supabase, "measurements", "id, type, value, date"),

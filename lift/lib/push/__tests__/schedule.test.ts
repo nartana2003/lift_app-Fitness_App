@@ -34,10 +34,12 @@ describe("helpers", () => {
       { days: [5, 1, 1, 9, -1, 2.5, "3"], time: "06:15", skipDate: "2026-10-26", snoozedUntil: "2026-10-26T10:00:00Z" },
       { days: "1", time: "25:00", skipDate: "26/10/2026", snoozedUntil: "soon" },
       { days: [0, 6], time: "7:00" },
+      { days: [1, 3], dayTimes: { "3": "06:00", "1": "25:00", "9": "07:00", x: "08:00" } },
+      { days: [1], dayTimes: ["06:00"] },
     ];
     for (const raw of inputs) {
       const a = normalizeReminders(raw);
-      expect(normalizeServerReminder(raw)).toEqual({ days: a.days, time: a.time, skipDate: a.skipDate, snoozedUntil: a.snoozedUntil });
+      expect(normalizeServerReminder(raw)).toEqual({ days: a.days, time: a.time, dayTimes: a.dayTimes, skipDate: a.skipDate, snoozedUntil: a.snoozedUntil });
     }
   });
 });

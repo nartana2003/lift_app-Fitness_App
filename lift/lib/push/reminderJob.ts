@@ -42,6 +42,8 @@ export type ReminderTarget = {
   reminders: unknown;
   /** planned_days dates with status "planned" around today. */
   gymDates: string[];
+  /** Own reminder times of those planned days (date to "HH:MM"). Left out means none. */
+  dateTimes?: Record<string, string>;
   subscriptions: PushSub[];
 };
 
@@ -94,16 +96,16 @@ export async function runReminderJob(
       if (!extras.signAction) return p;
       return { ...p, actions: reminderActions(normalizeNudgeReminder(t.reminders).snoozeMin), token: extras.signAction(t.userId, date) };
     };
-    const due = reminderDue(t.reminders, t.gymDates, now, t.timezone, windowMin);
+    const due = reminderDue(t.reminders, t.gymDates, now, t.timezone, windowMin, t.dateTimes);
     if (due) {
       const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
       payloads.push(JSON.stringify(withActions(reminderPayload(due), date)));
     }
     const data = nudgeData.get(t.userId);
     if (data) {
-      const notYet = notYetDue(t.reminders, t.gymDates, data, now, t.timezone, windowMin);
+      const notYet = notYetDue(t.reminders, t.gymDates, data, now, t.timezone, windowMin, t.dateTimes);
       if (notYet) payloads.push(JSON.stringify(withActions(nudgePayload(notYet), notYet.date)));
-      const behind = extras.muscleOf ? behindDue(t.reminders, data, extras.muscleOf, now, t.timezone, windowMin) : null;
+      const behind = extras.muscleOf ? behindDue(t.reminders, data, extras.muscleOf, now, t.timezone, windowMin, t.dateTimes) : null;
       if (behind) payloads.push(JSON.stringify(nudgePayload(behind)));
     }
     out.due += payloads.length;
@@ -158,26 +160,37 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
       const { data: profiles } = await admin.from("profiles").select("id, timezone, reminders").in("id", ids);
       // Any time zone's "today" is within a day of UTC's, so this range covers yesterday..tomorrow everywhere.
       const utc = now.toISOString().slice(0, 10);
-      const { data: planned } = await admin
-        .from("planned_days")
-        .select("user_id, date")
-        .in("user_id", ids)
-        .eq("status", "planned")
-        .gte("date", shiftDate(utc, -2))
-        .lte("date", shiftDate(utc, 2))
-        .limit(MAX_ROWS);
+      const plannedQuery = (columns: string) =>
+        admin
+          .from("planned_days")
+          .select(columns)
+          .in("user_id", ids)
+          .eq("status", "planned")
+          .gte("date", shiftDate(utc, -2))
+          .lte("date", shiftDate(utc, 2))
+          .limit(MAX_ROWS);
+      const withTimes = await plannedQuery("user_id, date, reminder_time");
+      // A database without the reminder_time column (migration 0005 not applied) must not stop every reminder.
+      const planned = withTimes.error ? (await plannedQuery("user_id, date")).data : withTimes.data;
 
       const prof = new Map<string, { timezone: unknown; reminders: unknown }>();
       for (const p of (profiles ?? []) as { id: string; timezone: unknown; reminders: unknown }[]) prof.set(p.id, p);
       const dates = new Map<string, string[]>();
-      for (const d of (planned ?? []) as { user_id: string; date: unknown }[]) {
-        if (typeof d.date === "string") dates.set(d.user_id, [...(dates.get(d.user_id) ?? []), d.date.slice(0, 10)]);
+      const times = new Map<string, Record<string, string>>();
+      for (const d of (planned ?? []) as unknown as { user_id: string; date: unknown; reminder_time: unknown }[]) {
+        if (typeof d.date !== "string") continue;
+        const date = d.date.slice(0, 10);
+        dates.set(d.user_id, [...(dates.get(d.user_id) ?? []), date]);
+        // A time column comes back as "HH:MM:SS".
+        const at = typeof d.reminder_time === "string" ? d.reminder_time.slice(0, 5) : "";
+        if (/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) times.set(d.user_id, { ...times.get(d.user_id), [date]: at });
       }
       return ids.map((userId) => ({
         userId,
         timezone: typeof prof.get(userId)?.timezone === "string" ? (prof.get(userId)!.timezone as string) : "UTC",
         reminders: prof.get(userId)?.reminders ?? null,
         gymDates: dates.get(userId) ?? [],
+        dateTimes: times.get(userId) ?? {},
         subscriptions: byUser.get(userId)!,
       }));
     },

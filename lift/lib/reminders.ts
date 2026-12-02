@@ -24,8 +24,10 @@ export type SnoozeMin = (typeof SNOOZE_OPTIONS)[number];
 export type ReminderSettings = {
   /** Gym days as JS weekdays: 0 = Sunday … 6 = Saturday. Sorted, unique. */
   days: number[];
-  /** Local reminder time, 24h "HH:MM". */
+  /** Local reminder time, 24h "HH:MM". The default for days without their own time. */
   time: string;
+  /** Own reminder time per usual weekday (0 = Sunday), 24h "HH:MM". A weekday not listed uses `time`. */
+  dayTimes: Record<number, string>;
   /** Send a "you're behind" nudge if weekly sessions are under goal by Thursday. */
   behindNudge: boolean;
   /** Learn the usual training time and nudge an hour after it on planned days. */
@@ -41,6 +43,7 @@ export type ReminderSettings = {
 export const DEFAULT_REMINDERS: ReminderSettings = {
   days: [],
   time: "18:00",
+  dayTimes: {},
   behindNudge: true,
   smart: false,
   snoozeMin: 60,
@@ -60,6 +63,25 @@ export function isValidTime(t: unknown): t is string {
 
 const isDay = (d: unknown): d is number => typeof d === "number" && Number.isInteger(d) && d >= 0 && d <= 6;
 
+/** Pure: keeps only weekdays 0 to 6 with a valid "HH:MM" time. */
+export function normalizeDayTimes(raw: unknown): Record<number, string> {
+  const out: Record<number, string> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const day = Number(k);
+    if (isDay(day) && isValidTime(v)) out[day] = v;
+  }
+  return out;
+}
+
+/** Pure: the reminder time for `date` ("YYYY-MM-DD"): its own time, else its weekday's, else the default. */
+export function reminderTimeFor(r: ReminderSettings, date: string, dateTimes?: Readonly<Record<string, string>>): string {
+  const own = dateTimes?.[date];
+  if (isValidTime(own)) return own;
+  const [y, m, d] = date.split("-").map(Number);
+  return r.dayTimes[new Date(y, m - 1, d).getDay()] ?? r.time;
+}
+
 /** Pure: turns whatever is stored into clean settings. Bad fields fall back to defaults. */
 export function normalizeReminders(raw: unknown): ReminderSettings {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -69,6 +91,7 @@ export function normalizeReminders(raw: unknown): ReminderSettings {
   return {
     days,
     time: isValidTime(r.time) ? r.time : DEFAULT_REMINDERS.time,
+    dayTimes: normalizeDayTimes(r.dayTimes),
     behindNudge: typeof r.behindNudge === "boolean" ? r.behindNudge : DEFAULT_REMINDERS.behindNudge,
     smart: typeof r.smart === "boolean" ? r.smart : DEFAULT_REMINDERS.smart,
     snoozeMin: (SNOOZE_OPTIONS as readonly unknown[]).includes(r.snoozeMin) ? (r.snoozeMin as SnoozeMin) : DEFAULT_REMINDERS.snoozeMin,
@@ -104,8 +127,11 @@ export function localDateKey(d: Date): string {
  */
 export function reminderSummary(r: ReminderSettings, weekStart: 0 | 1 = 1, planned = 0): string {
   if (r.days.length === 0) return planned > 0 ? `${planned} planned ${planned === 1 ? "day" : "days"} at ${r.time}` : "Off";
-  const names = orderedDays(weekStart).filter((d) => r.days.includes(d)).map((d) => DAY_SHORT[d]);
-  const usual = `${r.days.length === 7 ? "Every day" : names.join(", ")} at ${r.time}`;
+  const picked = orderedDays(weekStart).filter((d) => r.days.includes(d));
+  const own = picked.some((d) => r.dayTimes[d]);
+  const usual = own
+    ? picked.map((d) => `${DAY_SHORT[d]} ${r.dayTimes[d] ?? r.time}`).join(", ")
+    : `${r.days.length === 7 ? "Every day" : picked.map((d) => DAY_SHORT[d]).join(", ")} at ${r.time}`;
   return planned > 0 ? `${usual} + ${planned} planned` : usual;
 }
 
@@ -125,11 +151,22 @@ function isCalendarDate(d: unknown): d is string {
  * ("YYYY-MM-DD"). Each one gets a reminder at the reminder time, alongside any
  * usual weekdays in `r.days`; the earliest one still ahead of `now` wins. With
  * no dates (or an empty list) this is the weekday-only schedule.
+ *
+ * Each date's time is reminderTimeFor: its own time in `dateTimes` (date to
+ * "HH:MM", from the This Week strip), else its weekday's in `r.dayTimes`, else `r.time`.
  */
-export function nextReminder(r: ReminderSettings, now: Date, gymDates?: readonly string[]): Date | null {
+export function nextReminder(
+  r: ReminderSettings,
+  now: Date,
+  gymDates?: readonly string[],
+  dateTimes?: Readonly<Record<string, string>>,
+): Date | null {
   const dates = (gymDates ?? []).filter(isCalendarDate);
   if ((r.days.length === 0 && dates.length === 0) || !isValidTime(r.time)) return null;
-  const [hh, mm] = r.time.split(":").map(Number);
+  const at = (y: number, m: number, d: number) => {
+    const [hh, mm] = reminderTimeFor(r, localDateKey(new Date(y, m, d)), dateTimes).split(":").map(Number);
+    return new Date(y, m, d, hh, mm, 0, 0);
+  };
   const snooze = r.snoozedUntil ? new Date(r.snoozedUntil) : null;
   const snoozeActive = snooze && snooze.getTime() > now.getTime() && localDateKey(snooze) !== r.skipDate ? snooze : null;
 
@@ -143,19 +180,26 @@ export function nextReminder(r: ReminderSettings, now: Date, gymDates?: readonly
 
   let best: Date | null = null;
   for (let i = 0; i <= 7 && !best && r.days.length > 0; i++) {
-    const c = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hh, mm, 0, 0);
+    const c = at(now.getFullYear(), now.getMonth(), now.getDate() + i);
     if (!r.days.includes(c.getDay())) continue;
     if (!usable(c)) continue;
     best = c;
   }
   for (const d of dates) {
     const [y, m, day] = d.split("-").map(Number);
-    const c = new Date(y, m - 1, day, hh, mm, 0, 0);
+    const c = at(y, m - 1, day);
     if (!usable(c)) continue;
     if (!best || c.getTime() < best.getTime()) best = c;
   }
   if (snoozeActive && (!best || snoozeActive.getTime() < best.getTime())) return snoozeActive;
   return best;
+}
+
+/** Pure: "HH:MM" as a short clock time in the user's format, e.g. "6:00 AM" or "18:00". */
+export function formatClock(time: string): string {
+  if (!isValidTime(time)) return time;
+  const [hh, mm] = time.split(":").map(Number);
+  return new Date(2000, 0, 1, hh, mm).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /** Pure: "Today 18:00", "Tomorrow 18:00" or "Mon 18:00" for the next-reminder line. */
@@ -281,6 +325,19 @@ export async function updateReminders(fn: (r: ReminderSettings) => ReminderSetti
 export async function getMarkedGymDates(today: string): Promise<string[]> {
   const rows = await db.planned_days.where("date").aboveOrEqual(today).toArray();
   return rows.filter((d) => d.status === "planned").map((d) => d.date).sort();
+}
+
+/** Own reminder times of the marked gym days from `today` on, as date to "HH:MM". */
+export async function getMarkedReminderTimes(today: string): Promise<Record<string, string>> {
+  const rows = await db.planned_days.where("date").aboveOrEqual(today).toArray();
+  const out: Record<string, string> = {};
+  for (const d of rows) if (d.status === "planned" && isValidTime(d.reminder_time)) out[d.date] = d.reminder_time;
+  return out;
+}
+
+/** Live own reminder times of the marked gym days (empty while loading). */
+export function useMarkedReminderTimes(today: string): Record<string, string> {
+  return useLiveQuery(() => getMarkedReminderTimes(today), [today], {} as Record<string, string>);
 }
 
 /** Live marked gym dates from today on (empty while loading). */

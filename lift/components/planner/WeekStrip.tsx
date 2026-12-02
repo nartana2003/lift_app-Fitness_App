@@ -37,6 +37,7 @@ import { useSettings } from "@/lib/settings";
 import { useSplit, type Split } from "@/lib/splits";
 import { lastDoneByRoutine, nextRoutineForDay, routinesForDay, splitDayIds, type LastDone } from "@/lib/splitRoutines";
 import { canDrag, dropAction, isGymDay } from "@/lib/autofill";
+import { DayReminderTime } from "./DayReminderTime";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -459,6 +460,8 @@ function DayPanel({
           {row.skip_reason ? ` · ${SKIP_LABEL[row.skip_reason]}` : ""}
         </p>
       )}
+
+      {!moving && row && <DayReminderTime date={date} row={row} />}
 
       {moving ? (
         <div className="space-y-2">

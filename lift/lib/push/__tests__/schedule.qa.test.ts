@@ -17,7 +17,7 @@ describe("reminderDue invalid input", () => {
   });
   it("junk days/time/skip/snooze are normalised, not trusted", () => {
     const n = normalizeServerReminder({ days: [7, -1, 1.5, NaN, "1", null, 3, 3], time: "24:00", skipDate: "tomorrow", snoozedUntil: "nope" });
-    expect(n).toEqual({ days: [3], time: "18:00", skipDate: null, snoozedUntil: null });
+    expect(n).toEqual({ days: [3], time: "18:00", dayTimes: {}, skipDate: null, snoozedUntil: null });
     expect(normalizeServerReminder(undefined).days).toEqual([]);
   });
   it("non-positive window never fires", () => {

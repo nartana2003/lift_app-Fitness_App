@@ -15,6 +15,8 @@ const server = vi.hoisted(() => {
     failSelect: new Set<string>(),
     failUpload: new Set<string>(),
     failUpsert: new Set<string>(),
+    // table -> a column the database does not have (a migration not applied yet)
+    missingColumn: new Map<string, string>(),
     calls: [] as string[],
     session: true,
   };
@@ -22,23 +24,27 @@ const server = vi.hoisted(() => {
     if (!state.tables.has(name)) state.tables.set(name, new Map());
     return state.tables.get(name)!;
   };
-  const query = (name: string, filters: [string, unknown][] = []) => {
+  const query = (name: string, filters: [string, unknown][] = [], columns = "") => {
     const run = async () => {
       if (state.failSelect.has(name)) return { data: null, error: { message: "boom" } };
+      const missing = state.missingColumn.get(name);
+      if (missing && columns.includes(missing)) return { data: null, error: { message: `column ${missing} does not exist`, code: "42703" } };
       const rows = [...table(name).values()].filter((r) => filters.every(([c, v]) => r[c] === v));
       return { data: rows.map((r) => ({ ...r })), error: null };
     };
     return {
-      eq: (c: string, v: unknown) => query(name, [...filters, [c, v]]),
+      eq: (c: string, v: unknown) => query(name, [...filters, [c, v]], columns),
       then: (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => run().then(ok, bad),
     };
   };
   const client = {
     auth: { getSession: async () => ({ data: { session: state.session ? { user: { id: UID } } : null } }) },
     from: (name: string) => ({
-      select: () => query(name),
+      select: (columns?: string) => query(name, [], columns),
       upsert: async (row: Record<string, unknown>) => {
         state.calls.push(`upsert ${name} ${row.id}`);
+        const missing = state.missingColumn.get(name);
+        if (missing && missing in row) return { error: { message: `no column ${missing}`, code: "PGRST204" } };
         if (state.failUpsert.has(String(row.id))) return { error: { message: "fk" } };
         table(name).set(row.id as string, { ...row });
         return { error: null };
@@ -99,6 +105,7 @@ beforeEach(async () => {
   server.state.failSelect.clear();
   server.state.failUpload.clear();
   server.state.failUpsert.clear();
+  server.state.missingColumn.clear();
   server.state.calls.length = 0;
   server.state.session = true;
   net.onLine = true;
@@ -116,6 +123,47 @@ describe("flush maps rows to the server schema", () => {
     expect(server.table("planned_days").get("d1")).toMatchObject({ moved_to: "2026-10-28", was_marked: false });
     expect(server.table("routines").get("r1")).toMatchObject({ split_day_id: null });
     expect(server.table("exercises").get("custom-1")).toEqual({ id: "custom-1", name: "X", owner_id: UID });
+  });
+});
+
+describe("planned day reminder_time", () => {
+  const day = { id: "d1", date: "2026-10-26", status: "planned", moved_to: null, moved_from: null };
+
+  it("a time set on this device reaches the server, and clearing it sends null", async () => {
+    await db.outbox.add({ table: "planned_days", op: "upsert", row: { ...day, reminder_time: "06:00" }, created_at: "t" });
+    await flush();
+    expect(server.table("planned_days").get("d1")).toMatchObject({ reminder_time: "06:00" });
+    await db.outbox.add({ table: "planned_days", op: "upsert", row: { ...day, reminder_time: null }, created_at: "t" });
+    await flush();
+    expect(server.table("planned_days").get("d1")).toMatchObject({ reminder_time: null });
+  });
+
+  it("a database without the column (migration 0005 not applied) still takes planned day writes that have no time", async () => {
+    server.state.missingColumn.set("planned_days", "reminder_time");
+    await db.outbox.add({ table: "planned_days", op: "upsert", row: day, created_at: "t" });
+    expect(await flush()).toBe(1);
+    expect(server.table("planned_days").get("d1")).toMatchObject({ id: "d1", status: "planned" });
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("pull brings the time down as HH:MM", async () => {
+    put("planned_days", { ...day, routine_id: null, workout_id: null, skip_reason: null, skip_note: null, was_marked: false, created_at: "2026-10-20T00:00:00Z", user_id: UID, reminder_time: "06:00:00" });
+    await pullTables();
+    expect((await db.planned_days.get("d1"))?.reminder_time).toBe("06:00");
+  });
+
+  it("pull clears a local time when the server copy has none", async () => {
+    await db.planned_days.put({ ...day, routine_id: null, workout_id: null, skip_reason: null, skip_note: null, created_at: "2026-10-20T00:00:00Z", reminder_time: "06:00" } as never);
+    put("planned_days", { ...day, routine_id: null, workout_id: null, skip_reason: null, skip_note: null, was_marked: false, created_at: "2026-10-20T00:00:00Z", user_id: UID, reminder_time: null });
+    await pullTables();
+    expect("reminder_time" in ((await db.planned_days.get("d1")) as object)).toBe(false);
+  });
+
+  it("pull still brings planned days down from a database without the column", async () => {
+    server.state.missingColumn.set("planned_days", "reminder_time");
+    put("planned_days", { ...day, routine_id: null, workout_id: null, skip_reason: null, skip_note: null, was_marked: false, created_at: "2026-10-20T00:00:00Z", user_id: UID });
+    await pullTables();
+    expect(await db.planned_days.get("d1")).toMatchObject({ date: "2026-10-26", status: "planned" });
   });
 });
 

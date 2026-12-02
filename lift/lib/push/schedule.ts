@@ -18,7 +18,7 @@
  */
 import type { ReminderSettings } from "../reminders";
 
-export type ServerReminder = Pick<ReminderSettings, "days" | "time" | "skipDate" | "snoozedUntil">;
+export type ServerReminder = Pick<ReminderSettings, "days" | "time" | "dayTimes" | "skipDate" | "snoozedUntil">;
 
 /**
  * Default cron interval. /api/cron/reminders must be called hourly with
@@ -37,9 +37,16 @@ const isDay = (d: unknown): d is number => typeof d === "number" && Number.isInt
  */
 export function normalizeServerReminder(raw: unknown): ServerReminder {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const dayTimes: Record<number, string> = {};
+  if (r.dayTimes && typeof r.dayTimes === "object" && !Array.isArray(r.dayTimes)) {
+    for (const [k, v] of Object.entries(r.dayTimes as Record<string, unknown>)) {
+      if (isDay(Number(k)) && typeof v === "string" && TIME_RE.test(v)) dayTimes[Number(k)] = v;
+    }
+  }
   return {
     days: Array.isArray(r.days) ? [...new Set(r.days.filter(isDay))].sort((a, b) => a - b) : [],
     time: typeof r.time === "string" && TIME_RE.test(r.time) ? r.time : "18:00",
+    dayTimes,
     skipDate: typeof r.skipDate === "string" && DATE_RE.test(r.skipDate) ? r.skipDate : null,
     snoozedUntil: typeof r.snoozedUntil === "string" && !Number.isNaN(Date.parse(r.snoozedUntil)) ? r.snoozedUntil : null,
   };
@@ -139,13 +146,29 @@ export function shiftDate(date: string, n: number): string {
 
 export type DueReminder = { kind: "gym"; date: string } | { kind: "snooze" };
 
-/** The reminder due in the window ending at `now`, or null. */
+/**
+ * The reminder time ("HH:MM") for `date`: its own time in `dateTimes` (planned
+ * day), else its weekday's in `r.dayTimes`, else `r.time`. Same order as
+ * reminderTimeFor() in lib/reminders.ts.
+ */
+export function timeForDate(r: ServerReminder, date: string, dateTimes: Readonly<Record<string, string>> = {}): string {
+  const own = dateTimes[date];
+  if (typeof own === "string" && TIME_RE.test(own)) return own;
+  const [y, m, d] = date.split("-").map(Number);
+  return r.dayTimes[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? r.time;
+}
+
+/**
+ * The reminder due in the window ending at `now`, or null. `dateTimes` holds
+ * the planned days' own reminder times (date to "HH:MM"); see timeForDate.
+ */
 export function reminderDue(
   raw: unknown,
   gymDates: readonly string[],
   now: Date,
   timeZone: string,
   windowMin: number = DEFAULT_WINDOW_MIN,
+  dateTimes: Readonly<Record<string, string>> = {},
 ): DueReminder | null {
   const r = normalizeServerReminder(raw);
   const tz = safeTimeZone(timeZone);
@@ -161,14 +184,13 @@ export function reminderDue(
     return { kind: "snooze" };
   }
 
-  const [hh, mm] = r.time.split(":").map(Number);
-  const reminderMin = hh * 60 + mm;
   const today = localParts(now, tz).date;
   // Today's reminder, or yesterday's when the window crosses midnight. Each
   // date's reminder is one instant, so DST changes never fire it twice or skip it.
   for (const back of [0, 1]) {
     const date = shiftDate(today, -back);
-    const at = zonedInstant(date, reminderMin, tz);
+    const [hh, mm] = timeForDate(r, date, dateTimes).split(":").map(Number);
+    const at = zonedInstant(date, hh * 60 + mm, tz);
     if (nowMs - at < 0 || nowMs - at >= windowMs) continue;
     const [y, m, d] = date.split("-").map(Number);
     const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();

@@ -163,7 +163,7 @@ describe("supabaseReminderStore (fake admin client)", () => {
     });
     const targets = await supabaseReminderStore(client).loadTargets(NOW);
     expect(targets).toEqual([
-      { userId: "u1", timezone: "Europe/Berlin", reminders: { days: [1] }, gymDates: ["2026-10-27"], subscriptions: [sub(1)] },
+      { userId: "u1", timezone: "Europe/Berlin", reminders: { days: [1] }, gymDates: ["2026-10-27"], dateTimes: {}, subscriptions: [sub(1)] },
     ]);
     const planned = log.find((q) => q.table === "planned_days")!;
     expect(planned.filters).toContain('eq:["status","planned"]');

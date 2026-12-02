@@ -6,6 +6,7 @@ import { flush, writeAndQueue } from "./offline/sync";
 import { addDays, startOfWeek } from "./stats";
 import { isCatchUpRoutine } from "./catchUp";
 import { deleteRoutine } from "./routines";
+import { isValidTime } from "./reminders";
 
 export const SKIP_REASONS: { v: SkipReason; label: string }[] = [
   { v: "busy", label: "Busy / work" },
@@ -102,6 +103,26 @@ export async function markGymDay(date: string): Promise<boolean> {
   return writeDayAtomic(date, (cur) => (cur ? null : blank(date)));
 }
 
+/**
+ * Set (or with null clear) a planned day's own reminder time, "HH:MM". Only a
+ * planned day has one. Returns true when the row changed.
+ */
+export async function setReminderTime(date: string, time: string | null): Promise<boolean> {
+  if (time !== null && !isValidTime(time)) return false;
+  return writeDayAtomic(date, (cur) => {
+    if (!cur || cur.status !== "planned" || (cur.reminder_time ?? null) === time) return null;
+    // A cleared time is kept as null so the clear reaches the server.
+    return { ...cur, reminder_time: time };
+  });
+}
+
+/** The row with `time` as its own reminder time. With none, a time it had is cleared (null) so the server copy is cleared too. */
+function withReminderTime(row: PlannedDayRow, time: string | null | undefined): PlannedDayRow {
+  if (time) return { ...row, reminder_time: time };
+  if (row.reminder_time) return { ...row, reminder_time: null };
+  return row;
+}
+
 /** A routine-less planned row: a date the user marked as a gym day. */
 const isMarkedOnly = (row: PlannedDayRow | undefined) => !!row && row.status === "planned" && !row.routine_id;
 
@@ -153,7 +174,10 @@ export async function moveDay(from: string, to: string, reason: SkipReason | nul
     const existing = await getDay(to);
     const target = existing ?? blank(to);
     const origin: PlannedDayRow = { ...cur, status: "moved", skip_reason: reason, skip_note: note?.trim() || null, moved_to: to };
-    const dest: PlannedDayRow = { ...target, routine_id: cur.routine_id, status: "planned", skip_reason: null, skip_note: null, moved_from: from };
+    const dest: PlannedDayRow = withReminderTime(
+      { ...target, routine_id: cur.routine_id, status: "planned", skip_reason: null, skip_note: null, moved_from: from },
+      cur.reminder_time ?? target.reminder_time,
+    );
     // Remember that the user had marked this date, so undo keeps the mark.
     if (isMarkedOnly(existing)) dest.was_marked = true;
     await db.planned_days.put(origin);
@@ -198,15 +222,18 @@ export async function rescheduleDay(from: string, to: string): Promise<boolean> 
     const at = new Date().toISOString();
     const out: OutboxItem[] = [];
     await relink(src, to, out, at);
-    const dest: PlannedDayRow = {
-      ...(target ?? blank(to)),
-      routine_id: src.routine_id,
-      status: "planned",
-      skip_reason: null,
-      skip_note: null,
-      moved_to: null,
-      moved_from: src.moved_from,
-    };
+    const dest: PlannedDayRow = withReminderTime(
+      {
+        ...(target ?? blank(to)),
+        routine_id: src.routine_id,
+        status: "planned",
+        skip_reason: null,
+        skip_note: null,
+        moved_to: null,
+        moved_from: src.moved_from,
+      },
+      src.reminder_time ?? target?.reminder_time,
+    );
     // A mark on the drop date survives an undo of the move that now points here.
     if (isMarkedOnly(target)) dest.was_marked = true;
     else delete dest.was_marked;
@@ -237,8 +264,8 @@ export async function swapDays(a: string, b: string): Promise<boolean> {
     const out: OutboxItem[] = [];
     await relink(ra, b, out, at);
     await relink(rb, a, out, at);
-    const na: PlannedDayRow = { ...ra, routine_id: rb.routine_id, moved_from: rb.moved_from, skip_reason: null, skip_note: null, moved_to: null };
-    const nb: PlannedDayRow = { ...rb, routine_id: ra.routine_id, moved_from: ra.moved_from, skip_reason: null, skip_note: null, moved_to: null };
+    const na: PlannedDayRow = withReminderTime({ ...ra, routine_id: rb.routine_id, moved_from: rb.moved_from, skip_reason: null, skip_note: null, moved_to: null }, rb.reminder_time);
+    const nb: PlannedDayRow = withReminderTime({ ...rb, routine_id: ra.routine_id, moved_from: ra.moved_from, skip_reason: null, skip_note: null, moved_to: null }, ra.reminder_time);
     await db.planned_days.put(na);
     await db.planned_days.put(nb);
     out.push(

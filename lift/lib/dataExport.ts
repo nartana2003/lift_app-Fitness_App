@@ -237,6 +237,7 @@ const SCHEMAS: Record<RowTable, Schema> = {
     moved_from: "string?",
     created_at: "string",
     was_marked: "optboolean",
+    reminder_time: "optstring?",
   },
 };
 

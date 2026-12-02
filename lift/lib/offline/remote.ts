@@ -19,7 +19,7 @@ type Row = Record<string, unknown>;
  * The row the outbox sends for `table`. Fills columns the server would
  * otherwise keep stale on an upsert (PostgREST only updates the columns sent):
  * - exercises: owned by the user, local-only `custom` marker dropped;
- * - planned_days: `was_marked` always explicit (the app deletes the field to clear it);
+ * - planned_days: `was_marked` always explicit (the app deletes the field to clear it); `reminder_time` only when set or cleared (null);
  * - routines: `split_day_id` always explicit (absent = unassigned).
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
@@ -28,7 +28,12 @@ export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
     delete rest.custom;
     return { ...rest, owner_id: uid };
   }
-  if (table === "planned_days") return { ...row, was_marked: row.was_marked === true };
+  if (table === "planned_days") {
+    // reminder_time is sent only when set, or as null when it was cleared. A row that never had one leaves the
+    // column out, so a database without migration 0005 keeps accepting every other planned day write.
+    const { reminder_time: at, ...rest } = row;
+    return { ...rest, was_marked: row.was_marked === true, ...(time(at) ? { reminder_time: time(at) } : at === null ? { reminder_time: null } : {}) };
+  }
   if (table === "routines") return { ...row, split_day_id: typeof row.split_day_id === "string" && row.split_day_id ? row.split_day_id : null };
   return row;
 }
@@ -40,6 +45,9 @@ const num = (v: unknown, d = 0): number => {
 };
 const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** "HH:MM" (a server time column may add seconds), or null. */
+const time = (v: unknown): string | null => (typeof v === "string" && TIME_RE.test(v.slice(0, 5)) ? v.slice(0, 5) : null);
 const date = (v: unknown): string | null => (typeof v === "string" && DATE_RE.test(v.slice(0, 10)) ? v.slice(0, 10) : null);
 
 const PLAN_STATUS = ["planned", "done", "skipped", "moved"] as const;
@@ -64,6 +72,8 @@ export function plannedDayFromRemote(r: Row): PlannedDayRow | null {
     created_at: str(r.created_at) ?? new Date(0).toISOString(),
   };
   if (r.was_marked === true) out.was_marked = true;
+  const at = time(r.reminder_time);
+  if (at) out.reminder_time = at;
   return out;
 }
 
@@ -103,14 +113,17 @@ export function splitPlannedDays(rows: readonly PlannedDayRow[]): { keep: Planne
   // lost: the loser's workout itself is never deleted (workouts are separate
   // rows), it stays in History and in every stat; only the planner tile for
   // that date points at one of the two sessions. (BLK-04, documented by design.)
+  // The same goes for the day's own reminder time.
   const relinked = new Map<string, PlannedDayRow>();
   for (const l of losers) {
     const w = byDate.get(l.date)!;
-    if (!w.workout_id && l.workout_id) {
-      const next = { ...w, workout_id: l.workout_id };
-      byDate.set(l.date, next);
-      relinked.set(next.id, next);
-    }
+    const link = !w.workout_id && !!l.workout_id;
+    const at = time(l.reminder_time);
+    const carryTime = !time(w.reminder_time) && !!at;
+    if (!link && !carryTime) continue;
+    const next: PlannedDayRow = { ...w, ...(link ? { workout_id: l.workout_id } : {}), ...(carryTime ? { reminder_time: at } : {}) };
+    byDate.set(l.date, next);
+    relinked.set(next.id, next);
   }
   return { keep: [...byDate.values()], losers, relinked: [...relinked.values()] };
 }
