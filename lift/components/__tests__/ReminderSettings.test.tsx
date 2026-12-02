@@ -43,10 +43,18 @@ describe("ReminderSettings", () => {
     render(<ReminderSettings />);
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:30" } });
     await waitFor(async () => expect((await stored())?.time).toBe("07:30"));
-    fireEvent.click(screen.getByRole("switch", { name: "Smart reminders" }));
-    await waitFor(async () => expect((await stored())?.smart).toBe(true));
     fireEvent.click(screen.getByRole("switch", { name: "You're behind nudge" }));
     await waitFor(async () => expect((await stored())?.behindNudge).toBe(false));
+  });
+
+  it("has no Smart reminders switch, and old saved smart settings still load", async () => {
+    await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true } });
+    render(<ReminderSettings />);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Wed" })).toHaveAttribute("aria-checked", "true"));
+    expect(screen.queryByRole("switch", { name: "Smart reminders" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Smart reminders/)).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "You're behind nudge" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Rest timer alerts" })).toBeInTheDocument();
   });
 
   it("has no Skip today, Snooze or Snooze length controls", () => {

@@ -201,12 +201,6 @@ export function ReminderSettings() {
         on={r.behindNudge}
         onChange={(v) => void updateReminders((cur) => ({ ...cur, behindNudge: v }))}
       />
-      <Switch
-        label="Smart reminders"
-        hint="Learns your usual training time and nudges an hour after it"
-        on={r.smart}
-        onChange={(v) => void updateReminders((cur) => ({ ...cur, smart: v }))}
-      />
 
       <p className="text-sm" aria-live="polite">
         {r.days.length === 0 && marked.length === 0 ? (

@@ -8,7 +8,7 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 // by Vercel Cron on a Pro plan (vercel.json snippet in lib/push/reminderJob.ts; Hobby
 // only allows daily crons) or by an external scheduler (Supabase pg_cron + pg_net, or a
 // free cron service). See lib/push/reminderJob.ts.
-// Also sends the "haven't gone yet" and "behind on weekly goal" nudges (lib/push/nudges.ts)
+// Also sends the "behind on weekly goal" nudge (lib/push/nudges.ts)
 // and adds Skip today / Snooze buttons handled by /api/push/action.
 export const dynamic = "force-dynamic";
 

@@ -2,7 +2,7 @@
 
 /**
  * Reminder settings (Profile → Reminders): which days and at what time to be
- * nudged, plus the "you're behind" and smart-reminder switches and the
+ * nudged, plus the "you're behind" switch and the
  * Skip today / Snooze choices. Saved on this device in Dexie meta (so it is
  * part of backups).
  *
@@ -30,8 +30,6 @@ export type ReminderSettings = {
   dayTimes: Record<number, string>;
   /** Send a "you're behind" nudge if weekly sessions are under goal by Thursday. */
   behindNudge: boolean;
-  /** Learn the usual training time and nudge an hour after it on planned days. */
-  smart: boolean;
   /** How long "Snooze" pushes a reminder back. */
   snoozeMin: SnoozeMin;
   /** Local date "YYYY-MM-DD" whose reminders are skipped, or null. */
@@ -45,7 +43,6 @@ export const DEFAULT_REMINDERS: ReminderSettings = {
   time: "18:00",
   dayTimes: {},
   behindNudge: true,
-  smart: false,
   snoozeMin: 60,
   skipDate: null,
   snoozedUntil: null,
@@ -93,7 +90,6 @@ export function normalizeReminders(raw: unknown): ReminderSettings {
     time: isValidTime(r.time) ? r.time : DEFAULT_REMINDERS.time,
     dayTimes: normalizeDayTimes(r.dayTimes),
     behindNudge: typeof r.behindNudge === "boolean" ? r.behindNudge : DEFAULT_REMINDERS.behindNudge,
-    smart: typeof r.smart === "boolean" ? r.smart : DEFAULT_REMINDERS.smart,
     snoozeMin: (SNOOZE_OPTIONS as readonly unknown[]).includes(r.snoozeMin) ? (r.snoozeMin as SnoozeMin) : DEFAULT_REMINDERS.snoozeMin,
     skipDate: typeof r.skipDate === "string" && DATE_RE.test(r.skipDate) ? r.skipDate : null,
     snoozedUntil,

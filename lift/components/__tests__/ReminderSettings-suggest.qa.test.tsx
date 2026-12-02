@@ -34,13 +34,13 @@ describe("ReminderSettings suggestion QA", () => {
 
   it("Use changes only the time, keeps other settings, hides suggestion; double click safe", async () => {
     await seed(6, 6, 45);
-    await saveReminders({ ...DEFAULT_REMINDERS, days: [1, 3], smart: true, behindNudge: false, snoozeMin: 30 });
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [1, 3], behindNudge: false, snoozeMin: 30 });
     render(<ReminderSettings />);
     const use = await screen.findByRole("button", { name: "Use 06:45" });
     fireEvent.click(use);
     fireEvent.click(use);
     await waitFor(async () => expect((await stored())?.time).toBe("06:45"));
-    expect(await stored()).toMatchObject({ days: [1, 3], smart: true, behindNudge: false, snoozeMin: 30 });
+    expect(await stored()).toMatchObject({ days: [1, 3], behindNudge: false, snoozeMin: 30 });
     await waitFor(() => expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument());
     expect(screen.getByLabelText("Reminder time")).toHaveValue("06:45");
   });

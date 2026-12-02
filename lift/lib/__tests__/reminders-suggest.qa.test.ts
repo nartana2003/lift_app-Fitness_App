@@ -121,9 +121,9 @@ describe("suggestedReminderTime QA", () => {
     expect(suggestedReminderTime(r({ time: "07:00" }), same(5, 7))).toBeNull();
     expect(suggestedReminderTime(r({ time: "07:01" }), same(5, 7))).toBe("07:00");
   });
-  it("independent of smart switch, days and skip", () => {
-    expect(suggestedReminderTime(r({ smart: true, days: [] }), same(5, 7))).toBe("07:00");
-    expect(suggestedReminderTime(r({ smart: false, skipDate: "2026-10-26" }), same(5, 7))).toBe("07:00");
+  it("independent of days and skip", () => {
+    expect(suggestedReminderTime(r({ days: [] }), same(5, 7))).toBe("07:00");
+    expect(suggestedReminderTime(r({ skipDate: "2026-10-26" }), same(5, 7))).toBe("07:00");
   });
 });
 

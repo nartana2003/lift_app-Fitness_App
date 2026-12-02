@@ -45,12 +45,18 @@ describe("normalizeReminders", () => {
       days: [5, 1, 1, 7, -1, 2.5, "3", 0],
       time: "25:00",
       behindNudge: "yes",
-      smart: true,
       snoozeMin: 45,
       skipDate: "today",
       snoozedUntil: "not a date",
     });
-    expect(n).toEqual({ ...DEFAULT_REMINDERS, days: [0, 1, 5], smart: true });
+    expect(n).toEqual({ ...DEFAULT_REMINDERS, days: [0, 1, 5] });
+  });
+
+  it("drops the old smart key (the removed Smart reminders switch)", () => {
+    const n = normalizeReminders({ days: [1], time: "07:00", behindNudge: false, smart: true, snoozeMin: 30 });
+    expect(n).toEqual({ ...DEFAULT_REMINDERS, days: [1], time: "07:00", behindNudge: false, snoozeMin: 30 });
+    expect(n).not.toHaveProperty("smart");
+    expect(DEFAULT_REMINDERS).not.toHaveProperty("smart");
   });
 
   it("keeps valid values", () => {
@@ -167,6 +173,18 @@ describe("storage", () => {
     const next = await updateReminders((cur) => ({ ...cur, time: "07:00", days: toggleDayIn(cur.days, 2) }));
     expect(next).toEqual({ ...DEFAULT_REMINDERS, days: [4], time: "07:00" });
     expect(await getReminders()).toEqual(next);
+  });
+
+  it("old saved settings with smart: true still load, and the next save drops the key", async () => {
+    const old = { days: [1, 3], time: "06:30", behindNudge: false, smart: true, snoozeMin: 30, skipDate: null, snoozedUntil: null };
+    await db.meta.put({ key: REMINDERS_KEY, value: old });
+    const loaded = await getReminders();
+    expect(loaded).toEqual({ ...DEFAULT_REMINDERS, days: [1, 3], time: "06:30", behindNudge: false, snoozeMin: 30 });
+    expect(loaded).not.toHaveProperty("smart");
+    await updateReminders((cur) => ({ ...cur, time: "07:00" }));
+    const stored = (await db.meta.get(REMINDERS_KEY))?.value;
+    expect(stored).toEqual({ ...DEFAULT_REMINDERS, days: [1, 3], time: "07:00", behindNudge: false, snoozeMin: 30 });
+    expect(stored).not.toHaveProperty("smart");
   });
 });
 

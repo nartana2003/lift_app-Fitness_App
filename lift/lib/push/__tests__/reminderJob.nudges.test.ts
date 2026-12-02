@@ -25,7 +25,7 @@ const THU = new Date("2026-10-29T18:05:00Z"); // Thursday
 const target = (o: Partial<ReminderTarget> = {}): ReminderTarget => ({
   userId: "u1",
   timezone: "UTC",
-  reminders: { days: [4], time: "18:00", smart: true, behindNudge: true, snoozeMin: 30 },
+  reminders: { days: [4], time: "18:00", behindNudge: true, snoozeMin: 30 },
   gymDates: [],
   subscriptions: [sub(1)],
   ...o,
@@ -38,7 +38,6 @@ const capture = () => {
   return { sent, send };
 };
 const muscleOf = (id: string) => (id === "curl" ? ["Biceps"] : []);
-const usual17 = Array.from({ length: 5 }, (_, i) => `2026-10-1${i}T17:00:00Z`);
 
 describe("runReminderJob with extras", () => {
   it("without extras nothing changes: gym reminder only, no buttons", async () => {
@@ -47,31 +46,29 @@ describe("runReminderJob with extras", () => {
     expect(sent[0].payload).toEqual({ title: "Lift", body: "Gym day today. Your workout is ready when you are.", url: "/", tag: "lift-reminder-2026-10-29", kind: "reminder" });
   });
 
-  it("sends gym reminder, haven't gone yet and behind, with buttons on the planned-day ones", async () => {
+  it("sends gym reminder and behind, with buttons on the planned-day one", async () => {
     const { sent, send } = capture();
-    const data = { workoutStarts: usual17, weekSets: [], targets: { Biceps: 6 } };
+    const data = { weekSets: [], targets: { Biceps: 6 } };
     const r = await runReminderJob(store([target()]), send, THU, 60, {
       nudges: nudges({ u1: data }),
       muscleOf,
       signAction: actionSigner(SECRET, THU),
     });
-    expect(r).toEqual({ users: 1, due: 3, sent: 3, failed: 0, removed: 0 });
-    expect(sent.map((s) => s.payload.tag)).toEqual(["lift-reminder-2026-10-29", "lift-not-yet-2026-10-29", "lift-behind-2026-10-29"]);
-    const [gym, notYet, behind] = sent.map((s) => s.payload);
+    expect(r).toEqual({ users: 1, due: 2, sent: 2, failed: 0, removed: 0 });
+    expect(sent.map((s) => s.payload.tag)).toEqual(["lift-reminder-2026-10-29", "lift-behind-2026-10-29"]);
+    const [gym, behind] = sent.map((s) => s.payload);
     expect(gym.actions).toEqual([
       { action: "skip", title: "Skip today" },
       { action: "snooze", title: "Snooze 30 min" },
     ]);
     expect(verifyActionToken(gym.token, SECRET, THU)).toMatchObject({ u: "u1", d: "2026-10-29" });
-    expect(notYet.body).toBe("You usually train at 17:00 and haven't gone yet today.");
-    expect(notYet.actions).toBeDefined();
     expect(behind.body).toBe("You're behind on your weekly goal: 6 sets left across 1 muscle.");
     expect(behind.actions).toBeUndefined();
     expect(behind.token).toBeUndefined();
   });
 
   it("no behind nudge without muscleOf; nudge-store failure still sends the gym reminder", async () => {
-    const data = { workoutStarts: ["2026-10-29T06:00:00Z", ...usual17], weekSets: [], targets: { Biceps: 6 } };
+    const data = { weekSets: [], targets: { Biceps: 6 } };
     const a = capture();
     await runReminderJob(store([target()]), a.send, THU, 60, { nudges: nudges({ u1: data }) });
     expect(a.sent.map((s) => s.payload.tag)).toEqual(["lift-reminder-2026-10-29"]);
@@ -85,9 +82,9 @@ describe("runReminderJob with extras", () => {
     const removed: string[] = [];
     const st: ReminderStore = { loadTargets: async () => [target({ subscriptions: [sub(1), sub(2)] })], removeSubscription: async (e) => void removed.push(e) };
     const send = vi.fn<PushSender>(async (s) => (s.endpoint.endsWith("/1") ? { ok: false, gone: true } : { ok: true }));
-    const data = { workoutStarts: usual17, weekSets: [], targets: { Biceps: 6 } };
+    const data = { weekSets: [], targets: { Biceps: 6 } };
     const r = await runReminderJob(st, send, THU, 60, { nudges: nudges({ u1: data }), muscleOf });
-    expect(r).toEqual({ users: 1, due: 3, sent: 3, failed: 1, removed: 1 });
+    expect(r).toEqual({ users: 1, due: 2, sent: 2, failed: 1, removed: 1 });
     expect(removed).toEqual([sub(1).endpoint]);
   });
 });
@@ -104,12 +101,13 @@ describe("handleReminderCron extras", () => {
   const req = (auth?: string) => new Request("http://localhost/api/cron/reminders", auth ? { headers: { authorization: auth } } : undefined);
 
   it("passes extras to the job, and never builds them before the secret check", async () => {
-    const extras = vi.fn(() => ({ nudges: nudges({ u1: { workoutStarts: usual17, weekSets: [], targets: {} } }) }));
+    const extras = vi.fn(() => ({ nudges: nudges({ u1: { weekSets: [], targets: {} } }) }));
     const deps = { env: ENV, store: () => store([target()]), send: () => capture().send, now: () => THU, extras };
     expect((await handleReminderCron(req("Bearer wrong"), deps)).status).toBe(401);
     expect(extras).not.toHaveBeenCalled();
     const res = await handleReminderCron(req(`Bearer ${SECRET}`), deps);
-    expect(await res.json()).toEqual({ users: 1, due: 2, sent: 2, failed: 0, removed: 0 });
+    expect(extras).toHaveBeenCalledTimes(1);
+    expect(await res.json()).toEqual({ users: 1, due: 1, sent: 1, failed: 0, removed: 0 });
   });
 });
 
@@ -126,7 +124,7 @@ describe("supabaseNudgeStore (fake admin client)", () => {
     return { client: { from } as unknown as SupabaseClient, tables };
   }
 
-  it("groups starts, this week's sets and targets per user", async () => {
+  it("groups this week's sets and targets per user", async () => {
     const { client } = fakeAdmin({
       workouts: [
         { id: "w1", user_id: "u1", started_at: "2026-10-27T17:00:00Z" },
@@ -152,7 +150,6 @@ describe("supabaseNudgeStore (fake admin client)", () => {
     });
     const out = await supabaseNudgeStore(client).loadNudgeData(["u1", "u2", "u3"], THU);
     expect(out.get("u1")).toEqual({
-      workoutStarts: ["2026-10-27T17:00:00Z", "2026-10-01T17:00:00Z"],
       weekSets: [
         { started_at: "2026-10-27T17:00:00Z", exercise_id: "curl", is_warmup: false },
         { started_at: "2026-10-27T17:00:00Z", exercise_id: "curl", is_warmup: true },
@@ -160,7 +157,17 @@ describe("supabaseNudgeStore (fake admin client)", () => {
       targets: { Biceps: 8 },
     });
     expect(out.get("u2")?.weekSets).toEqual([{ started_at: "2026-10-28T07:00:00Z", exercise_id: "squat", is_warmup: false }]);
-    expect(out.get("u3")).toEqual({ workoutStarts: [], weekSets: [], targets: {} });
+    expect(out.get("u3")).toEqual({ weekSets: [], targets: {} });
+  });
+
+  it("loads workouts from the last 8 days only", async () => {
+    const gte: unknown[][] = [];
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "in", "eq", "order", "limit"]) chain[m] = () => chain;
+    chain.gte = (...args: unknown[]) => (gte.push(args), chain);
+    chain.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+    await supabaseNudgeStore({ from: () => chain } as unknown as SupabaseClient).loadNudgeData(["u1"], THU);
+    expect(gte).toEqual([["started_at", "2026-10-21T18:05:00.000Z"]]);
   });
 
   it("no workouts this week: no exercise or set queries", async () => {

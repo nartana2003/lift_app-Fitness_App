@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { reminderDue, timeForDate, normalizeServerReminder } from "../schedule";
-import { behindDue, notYetDue } from "../nudges";
+import { behindDue } from "../nudges";
 import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import type { PushSub } from "../endpoint";
@@ -82,24 +82,16 @@ describe("reminderDue with a time for one date", () => {
 });
 
 describe("nudges follow the day's time", () => {
-  const data = { workoutStarts: [] as string[] };
-  it("'haven't gone yet' is an hour after that day's own time, not the default", () => {
-    const smart = { ...weekday, smart: true };
-    const due = notYetDue(smart, [], data, at("2026-10-14T07:10:00Z"), "UTC");
-    expect(due).toMatchObject({ kind: "not-yet", date: WED, time: "06:00", learned: false });
-    expect(notYetDue(smart, [], data, at("2026-10-14T19:10:00Z"), "UTC")).toBeNull();
-  });
-  it("a date time moves it too", () => {
-    const smart = { ...weekday, smart: true };
-    expect(notYetDue(smart, [WED], data, at("2026-10-14T10:10:00Z"), "UTC", 60, { [WED]: "09:00" })).toMatchObject({ date: WED, time: "09:00" });
-    expect(notYetDue(smart, [WED], data, at("2026-10-14T07:10:00Z"), "UTC", 60, { [WED]: "09:00" })).toBeNull();
-  });
+  const behind = { ...weekday, behindNudge: true };
+  const d = { weekSets: [], targets: { Biceps: 5 } };
+  const muscleOf = (id: string) => (id === "curl" ? ["Biceps"] : []);
   it("'behind' on Thursday goes out at Thursday's own time", () => {
-    const behind = { ...weekday, behindNudge: true };
-    const d = { weekSets: [], targets: { Biceps: 5 } };
-    const muscleOf = (id: string) => (id === "curl" ? ["Biceps"] : []);
     expect(behindDue(behind, d, muscleOf, at("2026-10-15T17:05:00Z"), "UTC")).toMatchObject({ kind: "behind", date: THU });
     expect(behindDue(behind, d, muscleOf, at("2026-10-15T18:05:00Z"), "UTC")).toBeNull();
+  });
+  it("a date time moves 'behind' too", () => {
+    expect(behindDue(behind, d, muscleOf, at("2026-10-15T09:05:00Z"), "UTC", 60, { [THU]: "09:00" })).toMatchObject({ kind: "behind", date: THU });
+    expect(behindDue(behind, d, muscleOf, at("2026-10-15T17:05:00Z"), "UTC", 60, { [THU]: "09:00" })).toBeNull();
   });
 });
 

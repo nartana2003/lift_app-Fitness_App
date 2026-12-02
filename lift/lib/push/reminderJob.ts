@@ -19,7 +19,7 @@
  * sends the gym-day reminder push to every subscribed user whose reminder is
  * due (lib/push/schedule.ts). Subscriptions the push service reports gone
  * (404/410) are deleted. With `extras` (the route wires them) it also sends
- * the "haven't gone yet" and "behind on weekly goal" nudges (lib/push/nudges.ts)
+ * the "behind on weekly goal" nudge (lib/push/nudges.ts)
  * and puts signed Skip today / Snooze buttons on planned-day pushes
  * (lib/push/reminderAction.ts).
  *
@@ -30,7 +30,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCronAuthorized } from "../cronAuth";
 import { adminConfiguredFrom, toPushSub, vapidConfiguredFrom, type PushEnv, type PushSub } from "./endpoint";
-import { behindDue, normalizeNudgeReminder, notYetDue, nudgePayload, reminderActions, type NudgeData } from "./nudges";
+import { behindDue, normalizeNudgeReminder, nudgePayload, reminderActions, type NudgeData } from "./nudges";
 import { signActionToken } from "./reminderAction";
 import { DEFAULT_WINDOW_MIN, localParts, reminderDue, reminderPayload, safeTimeZone, shiftDate } from "./schedule";
 import type { PushSender } from "./send";
@@ -57,7 +57,7 @@ export type ReminderJobResult = { users: number; due: number; sent: number; fail
 /** Cap on pushes in one run, so a bad row set cannot fan out without limit. */
 export const MAX_SENDS_PER_RUN = 5000;
 
-/** Loads the nudge inputs (workout starts, this week's sets, targets) per user. */
+/** Loads the nudge inputs (this week's sets, targets) per user. */
 export interface NudgeStore {
   loadNudgeData(userIds: string[], now: Date): Promise<Map<string, NudgeData>>;
 }
@@ -103,8 +103,6 @@ export async function runReminderJob(
     }
     const data = nudgeData.get(t.userId);
     if (data) {
-      const notYet = notYetDue(t.reminders, t.gymDates, data, now, t.timezone, windowMin, t.dateTimes);
-      if (notYet) payloads.push(JSON.stringify(withActions(nudgePayload(notYet), notYet.date)));
       const behind = extras.muscleOf ? behindDue(t.reminders, data, extras.muscleOf, now, t.timezone, windowMin, t.dateTimes) : null;
       if (behind) payloads.push(JSON.stringify(nudgePayload(behind)));
     }
@@ -201,32 +199,26 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
   };
 }
 
-/** Days of workout start times loaded for the usual training time. */
-export const NUDGE_HISTORY_DAYS = 60;
-
 /** NudgeStore backed by the service-role Supabase client (server only). */
 export function supabaseNudgeStore(admin: SupabaseClient): NudgeStore {
   return {
     async loadNudgeData(userIds, now) {
       const out = new Map<string, NudgeData>();
-      for (const id of userIds) out.set(id, { workoutStarts: [], weekSets: [], targets: {} });
+      for (const id of userIds) out.set(id, { weekSets: [], targets: {} });
       if (!userIds.length) return out;
-      const since = new Date(now.getTime() - NUDGE_HISTORY_DAYS * 864e5).toISOString();
       const weekSince = now.getTime() - 8 * 864e5;
       const { data: workouts, error } = await admin
         .from("workouts")
         .select("id, user_id, started_at")
         .in("user_id", userIds)
-        .gte("started_at", since)
+        .gte("started_at", new Date(weekSince).toISOString())
         .order("started_at", { ascending: false })
         .limit(MAX_ROWS);
       if (error) throw new Error("workouts unavailable");
       const startOf = new Map<string, { user: string; started_at: string }>();
       for (const w of (workouts ?? []) as { id: unknown; user_id: unknown; started_at: unknown }[]) {
         if (typeof w.id !== "string" || typeof w.user_id !== "string" || typeof w.started_at !== "string") continue;
-        const d = out.get(w.user_id);
-        if (!d) continue;
-        d.workoutStarts.push(w.started_at);
+        if (!out.has(w.user_id)) continue;
         if (Date.parse(w.started_at) >= weekSince) startOf.set(w.id, { user: w.user_id, started_at: w.started_at });
       }
 
