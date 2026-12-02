@@ -4,47 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { authCallbackUrl, NEXT_PARAM, safeNext } from "@/lib/authRedirect";
-
-function PasswordField({
-  value,
-  onChange,
-  placeholder,
-  autoComplete,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-  autoComplete: string;
-}) {
-  const [shown, setShown] = useState(false);
-  return (
-    <div className="relative">
-      <input
-        className="field pr-12"
-        type={shown ? "text" : "password"}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        minLength={6}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required
-      />
-      <button
-        type="button"
-        aria-label={shown ? "Hide password" : "Show password"}
-        aria-pressed={shown}
-        onClick={() => setShown(!shown)}
-        className="absolute inset-y-0 right-0 w-12 flex items-center justify-center text-muted"
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-          <circle cx="12" cy="12" r="3" />
-          {shown && <path d="M3 3l18 18" />}
-        </svg>
-      </button>
-    </div>
-  );
-}
+import { PasswordField } from "@/components/PasswordField";
+import { supabaseConfigured } from "@/lib/supabase/configured";
+import { requestPasswordReset, RESET_LINK_FAILED, RESET_NEEDS_EMAIL, RESET_PATH } from "@/lib/passwordReset";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -55,12 +17,24 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  // /auth/callback sends an expired or reused confirmation link back here.
+  // /auth/callback sends an expired or reused confirmation or reset link back here.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("error") === "link") {
-      setMsg("That link did not work. Sign in, or create the account again.");
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("error") === "link") {
+      setMsg(q.get(NEXT_PARAM) === RESET_PATH ? RESET_LINK_FAILED : "That link did not work. Sign in, or create the account again.");
+    } else if (q.get("reset") === "done") {
+      setMsg("Password updated. Sign in with your new password.");
     }
   }, []);
+
+  async function forgot() {
+    setMsg(null);
+    if (!supabaseConfigured) return setMsg("Sign-in is not set up yet.");
+    if (!email.trim()) return setMsg(RESET_NEEDS_EMAIL);
+    setBusy(true);
+    setMsg(await requestPasswordReset(supabaseBrowser().auth, email, window.location.origin));
+    setBusy(false);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -122,6 +96,12 @@ export default function LoginPage() {
       </form>
 
       {msg && <p className="mt-4 text-sm text-warn">{msg}</p>}
+
+      {mode === "signin" && (
+        <button type="button" className="mt-4 text-sm text-muted self-start" disabled={busy} onClick={() => void forgot()}>
+          Forgot password?
+        </button>
+      )}
 
       <button
         className="mt-6 text-sm text-muted"
