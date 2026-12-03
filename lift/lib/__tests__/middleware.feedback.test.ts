@@ -22,8 +22,17 @@ describe("middleware and the feedback route", () => {
     }
   });
 
+  it("answers 401 JSON on the reply route", async () => {
+    expect((await hit("/api/feedback/12/reply")).status).toBe(401);
+  });
+
+  it("leaves the GitHub webhook to its signature check", async () => {
+    const res = await hit("/api/webhooks/github");
+    expect(res.status).toBe(200);
+  });
+
   it("never lets a lookalike path through unauthenticated", async () => {
-    for (const p of ["/api/feedbackx", "/api/feedback/x"]) {
+    for (const p of ["/api/feedbackx", "/api/feedback/x", "/api/feedback/1/reply/x", "/api/feedback/a/reply"]) {
       const res = await hit(p);
       expect([307, 308]).toContain(res.status);
       expect(new URL(res.headers.get("location")!).pathname).toBe("/login");

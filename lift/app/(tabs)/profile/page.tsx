@@ -53,6 +53,9 @@ export default function ProfilePage() {
   const [weight, setWeight] = useState("");
   const [rest, setRest] = useState(90);
   const [signedIn, setSignedIn] = useState(false);
+  // The feedback push opens /profile?feedback=open.
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  useEffect(() => setFeedbackOpen(new URLSearchParams(window.location.search).get("feedback") === "open"), []);
   const [status, setStatus] = useState<string | null>(null);
   const avatar = useAvatar();
   // The profile as last loaded or saved; null until a load could be trusted. Autosave waits for it.
@@ -382,7 +385,7 @@ export default function ProfilePage() {
         </label>
       </Collapsible>
 
-      <Collapsible grouped title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">
+      <Collapsible key={feedbackOpen ? "open" : "closed"} defaultOpen={feedbackOpen} grouped title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">
         <FeedbackForm />
       </Collapsible>
       </div>

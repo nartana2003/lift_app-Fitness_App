@@ -36,11 +36,14 @@ function setup(o: Partial<FeedbackDeps> = {}, gh: Partial<FeedbackGithub> = {}, 
   const github: FeedbackGithub = {
     create: async (i) => (created.push(i), 42),
     states: async () => [],
+    comments: async () => [],
+    reply: async () => {},
     ...gh,
   };
   const store: FeedbackStore = {
     save: async (n, m) => void saved.push([n, m]),
     list: async () => rows,
+    owns: async () => true,
     ...st,
   };
   const deps: FeedbackDeps = {
@@ -209,7 +212,7 @@ describe("handleFeedbackList", () => {
       [3, "closed"],
       [4, "unknown"],
     ]);
-    expect(items[0]).toEqual({ number: 1, message: "m1", created_at: "2026-11-01T10:00:00Z", status: "open" });
+    expect(items[0]).toEqual({ number: 1, message: "m1", created_at: "2026-11-01T10:00:00Z", status: "open", replies: [] });
   });
 
   it("every item is unknown when GitHub fails or no token is set", async () => {

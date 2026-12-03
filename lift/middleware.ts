@@ -11,7 +11,10 @@ import { NEXT_PARAM, safeNext } from "@/lib/authRedirect";
 // the token (lib/push/reminderAction.ts).
 const PUSH_ACTION_PATH = "/api/push/action";
 const FEEDBACK_PATH = "/api/feedback";
-const PUBLIC = ["/login", "/auth", "/manifest.webmanifest", "/sw.js", "/icon", PUSH_ACTION_PATH];
+const FEEDBACK_REPLY = /^\/api\/feedback\/\d+\/reply$/;
+// GitHub calls this with an HMAC signature instead of a session (lib/feedback/webhook.ts checks it).
+const GITHUB_WEBHOOK_PATH = "/api/webhooks/github";
+const PUBLIC = ["/login", "/auth", "/manifest.webmanifest", "/sw.js", "/icon", PUSH_ACTION_PATH, GITHUB_WEBHOOK_PATH];
 
 export async function middleware(request: NextRequest) {
   // Cron routes: require `Authorization: Bearer <CRON_SECRET>` in every mode,
@@ -54,7 +57,7 @@ export async function middleware(request: NextRequest) {
   // Same for the feedback route (lib/feedback/submit.ts checks again).
   if (
     !user &&
-    (path.startsWith("/api/ai/") || (path.startsWith("/api/push/") && path !== PUSH_ACTION_PATH) || path === FEEDBACK_PATH)
+    (path.startsWith("/api/ai/") || (path.startsWith("/api/push/") && path !== PUSH_ACTION_PATH) || path === FEEDBACK_PATH || FEEDBACK_REPLY.test(path))
   ) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }

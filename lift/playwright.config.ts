@@ -36,6 +36,7 @@ export default defineConfig({
       SUPABASE_SERVICE_ROLE_KEY: "",
       ANTHROPIC_API_KEY: "",
       GITHUB_FEEDBACK_TOKEN: "",
+      GITHUB_WEBHOOK_SECRET: "e2e-webhook-secret",
     },
     timeout: 900_000,
   },

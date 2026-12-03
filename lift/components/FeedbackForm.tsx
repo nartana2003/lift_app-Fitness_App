@@ -1,12 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Collapsible } from "@/components/Collapsible";
 
 // Mirrors MAX_FEEDBACK_CHARS in lib/feedback/submit.ts (server-only, not imported here).
 export const FEEDBACK_MAX = 2000;
 
 type Status = "open" | "fixed" | "closed" | "unknown";
-type Item = { number: number; message: string; created_at: string; status: Status };
+type Reply = { from: "developer" | "you"; body: string; created_at: string };
+type Item = { number: number; message: string; created_at: string; status: Status; replies?: Reply[] };
+
+const SEEN_KEY = "lift.feedbackSeen";
+
+/** Developer comments per issue the user has already seen. */
+function readSeen(): Record<string, number> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const devCount = (i: Item) => (i.replies ?? []).filter((r) => r.from === "developer").length;
 
 const STATUS_LABEL: Record<Status, string> = { open: "Open", fixed: "Fixed", closed: "Closed", unknown: "Status unavailable" };
 
@@ -94,22 +110,129 @@ export function FeedbackForm() {
         </p>
       )}
 
-      {items.length > 0 && (
-        <div>
-          <span className="font-semibold block mb-2">Your feedback</span>
-          <ul className="space-y-2" aria-label="Your feedback">
-            {items.map((i) => (
-              <li key={i.number} className="flex items-center justify-between gap-3">
-                <span className="min-w-0">
-                  <span className="block text-sm truncate">{i.message.split("\n")[0]}</span>
-                  <span className="block text-xs text-muted">{new Date(i.created_at).toLocaleDateString()}</span>
-                </span>
-                <span className={`${i.status === "fixed" ? "chip-on" : "chip"} shrink-0 text-xs`}>{STATUS_LABEL[i.status] ?? STATUS_LABEL.unknown}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {items.length > 0 && <FeedbackList items={items} onChanged={load} />}
     </>
+  );
+}
+
+/** "Your feedback (N)": collapsed, but open when the developer answered something new. */
+function FeedbackList({ items, onChanged }: { items: Item[]; onChanged: () => void }) {
+  const [seen, setSeen] = useState<Record<string, number>>({});
+  const [ready, setReady] = useState(false);
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSeen(readSeen());
+    setReady(true);
+  }, []);
+
+  const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
+  const markSeen = (i: Item) => {
+    const next = { ...readSeen(), [i.number]: devCount(i) };
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    } catch {
+      // storage full or blocked: the badge just shows again
+    }
+    setSeen(next);
+  };
+  const toggle = (i: Item) => {
+    if (expanded === i.number) return setExpanded(null);
+    setExpanded(i.number);
+    markSeen(i);
+  };
+
+  if (!ready) return null;
+  // Remounted on the first load so defaultOpen follows what is unseen; ?feedback=open comes from the push.
+  const fromPush = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("feedback") === "open";
+  return (
+    <Collapsible title={`Your feedback (${items.length})`} defaultOpen={fromPush || items.some(unseen)}>
+      <ul className="space-y-2" aria-label="Your feedback">
+        {items.map((i) => (
+          <li key={i.number}>
+            <button type="button" className="w-full flex items-center justify-between gap-3 text-left" aria-expanded={expanded === i.number} onClick={() => toggle(i)}>
+              <span className="min-w-0">
+                <span className="block text-sm truncate">{i.message.split("\n")[0]}</span>
+                <span className="block text-xs text-muted">{new Date(i.created_at).toLocaleDateString()}</span>
+              </span>
+              <span className="flex items-center gap-2 shrink-0">
+                {unseen(i) && <span className="chip-on text-xs">New reply</span>}
+                <span className={`${i.status === "fixed" ? "chip-on" : "chip"} text-xs`}>{STATUS_LABEL[i.status] ?? STATUS_LABEL.unknown}</span>
+              </span>
+            </button>
+            {expanded === i.number && <Thread item={i} onSent={onChanged} />}
+          </li>
+        ))}
+      </ul>
+    </Collapsible>
+  );
+}
+
+function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [sentLocal, setSentLocal] = useState<Reply[]>([]);
+
+  const reply = async () => {
+    const body = text.trim();
+    setSending(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/feedback/${item.number}/reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: body }),
+      });
+      if (res.ok) {
+        setText("");
+        setSentLocal((l) => [...l, { from: "you", body, created_at: new Date().toISOString() }]);
+        onSent();
+      } else {
+        setErr(errorText(res.status));
+      }
+    } catch {
+      setErr(errorText(0));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Replies from the server replace the local echo once they arrive.
+  const server = item.replies ?? [];
+  const echo = sentLocal.filter((l) => !server.some((r) => r.from === "you" && r.body === l.body));
+  const thread = [...server, ...echo];
+  return (
+    <div className="mt-2 space-y-2 rounded-xl bg-surface-2 p-3">
+      <p className="text-sm whitespace-pre-wrap break-words">{item.message}</p>
+      {thread.map((r, n) => (
+        <div key={n} className="border-t border-border pt-2">
+          <span className="block text-xs text-muted">
+            {r.from === "developer" ? "Developer" : "You"} - {new Date(r.created_at).toLocaleDateString()}
+          </span>
+          <p className="text-sm whitespace-pre-wrap break-words">{r.body}</p>
+        </div>
+      ))}
+      <textarea
+        className="field text-sm"
+        rows={2}
+        maxLength={FEEDBACK_MAX}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setErr(null);
+        }}
+        aria-label="Reply"
+        placeholder="Write a reply"
+      />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-muted" role="status">
+          {err}
+        </span>
+        <button type="button" className="btn-primary px-5 py-2" disabled={sending || !text.trim()} onClick={reply}>
+          {sending ? "Sending..." : "Reply"}
+        </button>
+      </div>
+    </div>
   );
 }

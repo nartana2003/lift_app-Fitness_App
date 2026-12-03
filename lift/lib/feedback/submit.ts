@@ -28,17 +28,26 @@ export const DEFAULT_FEEDBACK_REPO = "nartana2003/lift_app-Fitness_App";
 export type FeedbackIssue = { title: string; body: string; labels: string[] };
 export type FeedbackStatus = "open" | "fixed" | "closed" | "unknown";
 export type FeedbackRow = { issue_number: number; message: string; created_at: string };
-export type FeedbackItem = { number: number; message: string; created_at: string; status: FeedbackStatus };
-export type GithubIssueState = { number: number; state: string; state_reason?: string | null };
+export type FeedbackReply = { from: "developer" | "you"; body: string; created_at: string };
+export type FeedbackItem = { number: number; message: string; created_at: string; status: FeedbackStatus; replies: FeedbackReply[] };
+export type GithubIssueState = { number: number; state: string; state_reason?: string | null; comments?: number };
+export type GithubComment = { author: string; body: string; created_at: string };
+
+/** Prefix of a reply posted from the app (the token is the owner's, so the author alone cannot tell). */
+export const USER_REPLY_PREFIX = "User:";
 
 export interface FeedbackStore {
   save(issueNumber: number, message: string): Promise<void>;
   list(): Promise<FeedbackRow[]>;
+  /** True when the signed-in user's own row links this issue. */
+  owns(issueNumber: number): Promise<boolean>;
 }
 
 export interface FeedbackGithub {
   create(issue: FeedbackIssue): Promise<number>;
   states(): Promise<GithubIssueState[]>;
+  comments(issueNumber: number): Promise<GithubComment[]>;
+  reply(issueNumber: number, body: string): Promise<void>;
 }
 
 export type FeedbackDeps = {
@@ -51,6 +60,9 @@ export type FeedbackDeps = {
 
 /** Small limiter: feedback is a rare, user-initiated action. */
 export const createFeedbackLimiter = () => createRateLimiter([{ windowMs: 60_000, max: 5 }]);
+
+/** One limiter for feedback and replies, so both share the same cap. */
+export const feedbackLimiter = createFeedbackLimiter();
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -74,6 +86,22 @@ export function buildFeedbackIssue(message: string, userId: string | null): Feed
     labels: [...FEEDBACK_LABELS],
   };
 }
+
+/**
+ * Thread of an issue: only comments by the repo owner count (strangers are
+ * dropped). An owner comment starting with "User:" is the user's own reply.
+ */
+export function buildReplies(comments: GithubComment[], owner: string): FeedbackReply[] {
+  const out: FeedbackReply[] = [];
+  for (const c of comments) {
+    if (c.author.toLowerCase() !== owner.toLowerCase()) continue;
+    const mine = c.body.startsWith(USER_REPLY_PREFIX);
+    out.push({ from: mine ? "you" : "developer", body: (mine ? c.body.slice(USER_REPLY_PREFIX.length) : c.body).trim(), created_at: c.created_at });
+  }
+  return out;
+}
+
+export const repoOwner = (env: FeedbackEnv) => (env.GITHUB_FEEDBACK_REPO?.trim() || DEFAULT_FEEDBACK_REPO).split("/")[0];
 
 export function feedbackStatus(issue: GithubIssueState | undefined): FeedbackStatus {
   if (!issue) return "unknown";
@@ -142,13 +170,48 @@ export async function handleFeedbackList(deps: FeedbackDeps): Promise<Response> 
     }
   }
   const byNumber = new Map(states.map((s) => [s.number, s]));
-  const items: FeedbackItem[] = rows.map((r) => ({
+  // One call per issue that has comments; a failed one just shows no replies.
+  const owner = repoOwner(deps.env);
+  const threads = await Promise.all(
+    rows.map(async (r) => {
+      if (!byNumber.get(r.issue_number)?.comments) return [];
+      try {
+        return buildReplies(await deps.github().comments(r.issue_number), owner);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  const items: FeedbackItem[] = rows.map((r, i) => ({
     number: r.issue_number,
     message: r.message,
     created_at: r.created_at,
     status: feedbackStatus(byNumber.get(r.issue_number)),
+    replies: threads[i],
   }));
   return Response.json({ items });
+}
+
+/** POST /api/feedback/[number]/reply { message }: adds a "User:" comment to the user's own feedback issue. */
+export async function handleFeedbackReply(req: Request, issueNumber: number, deps: FeedbackDeps): Promise<Response> {
+  const { env } = deps;
+  if (!feedbackConfigured(env)) return Response.json({ unavailable: true }, { status: 503 });
+  const user = await signedInUser(deps);
+  if (!user) return aiUnauthorized();
+  const limited = deps.limiter.check(user.id);
+  if (!limited.ok) return aiRateLimited(limited.retryAfterSec);
+
+  const body = await readJsonBody(req, MAX_FEEDBACK_BYTES);
+  if (!body.ok) return invalidRequest(body.status);
+  const message = parseFeedbackBody(body.value);
+  if (!message || !Number.isSafeInteger(issueNumber) || issueNumber < 1) return invalidRequest();
+  try {
+    if (!(await (await deps.store()).owns(issueNumber))) return Response.json({ error: "not_found" }, { status: 404 });
+    await deps.github().reply(issueNumber, `${USER_REPLY_PREFIX} ${message}`);
+  } catch {
+    return Response.json({ error: "failed" }, { status: 500 });
+  }
+  return Response.json({ ok: true });
 }
 
 /** FeedbackGithub on the GitHub REST API with a fine-grained token (Issues: read and write). */
@@ -174,6 +237,22 @@ export function githubFeedback(token: string, repo: string, fetchFn: typeof fetc
       if (!Array.isArray(data)) throw new Error("github: not a list");
       return data.filter((i): i is GithubIssueState => isObj(i) && typeof i.number === "number" && typeof i.state === "string");
     },
+    async comments(issueNumber) {
+      const res = await fetchFn(`${base}/${issueNumber}/comments?per_page=100`, { headers });
+      if (!res.ok) throw new Error(`github ${res.status}`);
+      const data = (await res.json()) as unknown;
+      if (!Array.isArray(data)) throw new Error("github: not a list");
+      const out: GithubComment[] = [];
+      for (const c of data) {
+        if (!isObj(c) || !isObj(c.user) || typeof c.user.login !== "string" || typeof c.body !== "string" || typeof c.created_at !== "string") continue;
+        out.push({ author: c.user.login, body: c.body, created_at: c.created_at });
+      }
+      return out;
+    },
+    async reply(issueNumber, body) {
+      const res = await fetchFn(`${base}/${issueNumber}/comments`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ body }) });
+      if (!res.ok) throw new Error(`github ${res.status}`);
+    },
   };
 }
 
@@ -192,6 +271,11 @@ export function supabaseFeedbackStore(client: SupabaseClient): FeedbackStore {
         .limit(20);
       if (error) throw new Error("select failed");
       return (data ?? []) as FeedbackRow[];
+    },
+    async owns(issueNumber) {
+      const { data, error } = await client.from("feedback").select("issue_number").eq("issue_number", issueNumber).limit(1);
+      if (error) throw new Error("select failed");
+      return (data ?? []).length > 0;
     },
   };
 }
