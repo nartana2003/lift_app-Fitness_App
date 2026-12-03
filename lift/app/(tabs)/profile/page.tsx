@@ -63,6 +63,8 @@ export default function ProfilePage() {
   // What an untrusted load put on screen, so edits made meanwhile survive the later trusted load.
   const shown = useRef<Profile>(emptyProfile());
   const [loadFailed, setLoadFailed] = useState(false);
+  // False until the first load lands, so the header shows a stable skeleton instead of placeholder text.
+  const [ready, setReady] = useState(false);
 
   const latestHeight = useLiveQuery(() => latestMeasurement("height"), []);
   const latestWeight = useLiveQuery(() => latestMeasurement("body_weight"), []);
@@ -82,6 +84,7 @@ export default function ProfilePage() {
     // Keep anything typed before this load arrived; after a trusted load autosave sends just that.
     const before = shown.current;
     shown.current = p;
+    setReady(true);
     setProfile((cur) => {
       const merged = { ...p };
       for (const k of changedFields(before, cur)) (merged as Record<string, string>)[k] = cur[k];
@@ -228,10 +231,17 @@ export default function ProfilePage() {
           </button>
         )}
         </div>
-        <div className="min-w-0">
-          <p className="text-lg font-bold truncate">{profile.name.trim() || "Add your name"}</p>
-          <p className="text-xs text-muted truncate">{profile.email || (supabaseConfigured ? "Not signed in" : "Saved on this device")}</p>
-        </div>
+        {ready ? (
+          <div className="min-w-0">
+            <p className="text-lg font-bold truncate">{profile.name.trim() || "Add your name"}</p>
+            <p className="text-xs text-muted truncate">{profile.email || (supabaseConfigured ? "Not signed in" : "Saved on this device")}</p>
+          </div>
+        ) : (
+          <div className="min-w-0 space-y-2" aria-hidden>
+            <div className="h-5 w-32 rounded bg-black/10" />
+            <div className="h-3 w-44 rounded bg-black/10" />
+          </div>
+        )}
       </div>
 
       {(num(weight) > 0 || h > 0 || age !== null) && (
