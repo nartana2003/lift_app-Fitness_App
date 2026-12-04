@@ -72,14 +72,7 @@ export default function ProfilePage() {
   const load = useCallback(async () => {
     if (baseline.current) return;
     const r = await loadProfileStatus();
-    let p = r.profile;
-    if (supabaseConfigured) {
-      try {
-        const { data } = await supabaseBrowser().auth.getUser();
-        setSignedIn(!!data.user);
-        p = { ...p, email: p.email || data.user?.email || "" };
-      } catch {}
-    }
+    const p = r.profile;
     if (baseline.current) return;
     // Keep anything typed before this load arrived; after a trusted load autosave sends just that.
     const before = shown.current;
@@ -100,6 +93,22 @@ export default function ProfilePage() {
     // Fields an earlier save could not push go up now.
     if (r.pending.length) void saveProfile(p, p);
   }, []);
+
+  // The session email fills in after the profile is already on screen, so the header never waits on the network.
+  useEffect(() => {
+    if (!ready || !supabaseConfigured) return;
+    void (async () => {
+      try {
+        const { data } = await supabaseBrowser().auth.getUser();
+        setSignedIn(!!data.user);
+        const email = data.user?.email;
+        if (!email || shown.current.email) return;
+        shown.current = { ...shown.current, email };
+        if (baseline.current) baseline.current = { ...baseline.current, email };
+        setProfile((cur) => (cur.email ? cur : { ...cur, email }));
+      } catch {}
+    })();
+  }, [ready]);
 
   useEffect(() => {
     void load();
@@ -192,7 +201,7 @@ export default function ProfilePage() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={avatar} alt="Profile picture" className="size-full object-cover" />
           ) : (
-            (profile.name.trim()[0] ?? "L").toUpperCase()
+            (ready ? profile.name.trim()[0] ?? "L" : "").toUpperCase()
           )}
           <input
             type="file"
