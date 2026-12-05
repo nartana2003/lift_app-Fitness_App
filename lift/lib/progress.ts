@@ -62,16 +62,17 @@ export function weeklyBuckets(
 }
 
 /**
- * What the readout above the bar chart shows: the picked bar's week and value,
- * or the total for the whole range (no label) when no bar is picked.
+ * What the readout above the chart shows: the picked point's week and value,
+ * or the last point (the current week) when no valid point is picked.
  */
 export function chartSummary(
   data: readonly { label: string; value: number }[],
   active: number | null,
-): { label: string | null; value: number } {
-  const bar = active !== null && Number.isInteger(active) ? data[active] : undefined;
-  if (bar) return { label: bar.label, value: bar.value };
-  return { label: null, value: data.reduce((a, d) => a + d.value, 0) };
+): { index: number; label: string | null; value: number } {
+  const index = active !== null && Number.isInteger(active) && data[active] ? active : data.length - 1;
+  const point = data[index];
+  if (!point) return { index: -1, label: null, value: 0 };
+  return { index, label: point.label, value: point.value };
 }
 
 export const RANGES = [

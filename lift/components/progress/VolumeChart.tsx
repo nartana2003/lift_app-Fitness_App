@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RANGES, chartSummary, weeklyBuckets, weeksForRange, type Metric, type RangeKey, type WorkoutLite } from "@/lib/progress";
 import { dispNum, type Unit } from "@/lib/units";
 import { Segmented } from "./Segmented";
@@ -15,8 +15,10 @@ const minfmt = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${Math.round(m %
 export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLite[]; unit: Unit; weekStart: 0 | 1 }) {
   const [metric, setMetric] = useState<Metric>("volume");
   const [range, setRange] = useState<RangeKey>("1m");
-  // The bar under the pointer (or last tapped); null shows the total for the range.
-  const [active, setActive] = useState<number | null>(null);
+  // The tapped or clicked point; null is the last point (the current week).
+  const [selected, setSelected] = useState<number | null>(null);
+  // The point under the pointer, previewed in the readout until the pointer leaves.
+  const [hover, setHover] = useState<number | null>(null);
 
   const data = useMemo(() => {
     const weeks = weeksForRange(range, workouts, weekStart);
@@ -29,8 +31,8 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
   const ticks = data.length ? [data[0].label, data[Math.floor(data.length / 2)].label, data[data.length - 1].label] : [];
   const fmt = (v: number) => (metric === "volume" ? `${kfmt(v)} ${unit}` : metric === "duration" ? minfmt(v) : String(v));
   const empty = data.every((d) => d.value === 0);
-  const shown = chartSummary(data, active);
-  const rangeLabel = RANGES.find((r) => r.key === range)?.label ?? "";
+  const shown = chartSummary(data, hover ?? selected);
+  const picked = chartSummary(data, selected);
   const metricLabel = metric === "volume" ? "Volume" : metric === "workouts" ? "Workouts" : "Duration";
 
   return (
@@ -40,7 +42,8 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
           value={metric}
           onChange={(m) => {
             setMetric(m);
-            setActive(null);
+            setSelected(null);
+            setHover(null);
           }}
           options={[
             { value: "volume", label: "Volume" },
@@ -50,7 +53,8 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
         />
         <select className="field w-auto py-1.5 text-sm" value={range} onChange={(e) => {
             setRange(e.target.value as RangeKey);
-            setActive(null);
+            setSelected(null);
+            setHover(null);
           }}
         >
           {RANGES.map((r) => (
@@ -59,7 +63,7 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
         </select>
       </div>
       <div className="mb-2" aria-live="polite" data-testid="chart-readout">
-        <p className="text-xs text-muted">{shown.label ?? `${metricLabel} · ${rangeLabel}`}</p>
+        <p className="text-xs text-muted">{shown.label ?? metricLabel}</p>
         <p className="text-2xl font-bold tabular-nums">{fmt(shown.value)}</p>
       </div>
       <div className="h-52 relative">
@@ -72,9 +76,14 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
           <AreaChart
             data={data}
             margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
-            onMouseMove={(s) => setActive(s?.activeTooltipIndex == null ? null : Number(s.activeTooltipIndex))}
-            onClick={(s) => setActive(s?.activeTooltipIndex == null ? null : Number(s.activeTooltipIndex))}
-            onMouseLeave={() => setActive(null)}
+            // Mousemove is not throttled so a click or tap (which follows its own
+            // mousemove at once) reads the point under the pointer, not a stale one.
+            throttledEvents={["touchmove", "pointermove", "scroll", "wheel"]}
+            onMouseMove={(s) => setHover(s?.activeTooltipIndex == null ? null : Number(s.activeTooltipIndex))}
+            onClick={(s) => {
+              if (s?.activeTooltipIndex != null) setSelected(Number(s.activeTooltipIndex));
+            }}
+            onMouseLeave={() => setHover(null)}
           >
             <XAxis dataKey="label" ticks={ticks} interval={0} tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={{ stroke: "#e5e7eb" }} />
             <YAxis width={44} tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={false} tickFormatter={(v: number) => (metric === "volume" ? kfmt(v) : metric === "duration" ? minfmt(v) : String(v))} allowDecimals={false} />
@@ -85,6 +94,9 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
               contentStyle={{ borderRadius: 12, border: "1px solid #e5e7eb", fontSize: 12 }}
             />
             <Area type="monotone" dataKey="value" stroke={INK} strokeWidth={2} fill="#e5e7eb" fillOpacity={0.6} dot={{ r: 2, fill: INK, strokeWidth: 0 }} activeDot={{ r: 4, fill: INK, strokeWidth: 0 }} />
+            {!empty && picked.label !== null && (
+              <ReferenceDot x={picked.label} y={picked.value} r={5} fill={INK} strokeWidth={0} />
+            )}
           </AreaChart>
         </ResponsiveContainer>
       </div>
