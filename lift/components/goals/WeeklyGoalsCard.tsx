@@ -11,6 +11,7 @@ import { periodStats, type WorkoutLite } from "@/lib/progress";
 import { useSettings } from "@/lib/settings";
 import { getEquipment } from "@/lib/equipment";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
+import { fmtSets } from "@/lib/muscleCredit";
 import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/routines";
@@ -33,7 +34,8 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
 
   const rows = useMemo(() => {
     const from = startOfWeek(new Date(), weekStart);
-    const stats = periodStats(workouts, from, addDays(from, 7), (id) => get(id)?.muscle_groups ?? []);
+    // Primary muscles get a full set, secondary ones half (lib/muscleCredit.ts).
+    const stats = periodStats(workouts, from, addDays(from, 7), (id) => get(id));
     return goalProgress(stats.sets_by_muscle, allTargets(goals));
   }, [workouts, goals, weekStart, get]);
 
@@ -133,7 +135,7 @@ function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean;
       </span>
       <span
         className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
-        aria-label={ahead > 0 ? `${row.done} of ${row.target} done, ${ahead} more projected` : undefined}
+        aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
       >
         {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
         <span
@@ -142,7 +144,7 @@ function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean;
         />
       </span>
       <span className="w-14 text-right text-xs text-muted tabular-nums">
-        {row.done}/{row.target}
+        {fmtSets(row.done)}/{row.target}
       </span>
     </li>
   );
@@ -386,7 +388,7 @@ function NoteBlock({ title, text, items, check }: { title: string; text: string;
             )}
             {c.muscle}
             <span className="text-muted font-normal tabular-nums">
-              {c.sets} set{c.sets === 1 ? "" : "s"}
+              {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
             </span>
           </li>
         ))}

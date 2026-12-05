@@ -1,14 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Collapsible } from "@/components/Collapsible";
+import { loadFeedbackList, readFeedbackCache, writeFeedbackCache, type FeedbackListItem } from "@/lib/feedback/listCache";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { supabaseConfigured } from "@/lib/supabase/configured";
 
 // Mirrors MAX_FEEDBACK_CHARS in lib/feedback/submit.ts (server-only, not imported here).
 export const FEEDBACK_MAX = 2000;
 
-type Status = "open" | "fixed" | "closed" | "unknown";
-type Reply = { from: "developer" | "you"; body: string; created_at: string };
-type Item = { number: number; message: string; created_at: string; status: Status; replies?: Reply[] };
+type Status = FeedbackListItem["status"];
+type Item = FeedbackListItem;
+type Reply = NonNullable<Item["replies"]>[number];
+
+/**
+ * Who the feedback list belongs to: the session user id, "" in local-only mode
+ * (no accounts), null when signed out. Reads the stored session, no network.
+ */
+export async function feedbackUser(): Promise<string | null> {
+  if (!supabaseConfigured) return "";
+  try {
+    const { data } = await supabaseBrowser().auth.getSession();
+    return data.session?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const SEEN_KEY = "lift.feedbackSeen";
 
@@ -38,21 +55,29 @@ export function FeedbackForm() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
+  // Local-only mode knows its user ("") at once, so the saved list is there on the first render.
+  const [items, setItems] = useState<Item[]>(() => (supabaseConfigured ? [] : (readFeedbackCache("") ?? [])));
+  const user = useRef<Promise<string | null> | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/feedback");
-      if (!res.ok) return;
-      const data = (await res.json()) as { items?: Item[] };
-      setItems(Array.isArray(data.items) ? data.items : []);
-    } catch {
-      // offline or not signed in: no list, the form still works
-    }
+  const load = useCallback(async (fresh = false) => {
+    user.current ??= feedbackUser();
+    const u = await user.current;
+    const r = await loadFeedbackList(u ?? "", { fresh });
+    // Offline or not signed in: keep what is shown, the form still works.
+    if (!r.ok) return;
+    setItems(r.items);
+    if (u !== null) writeFeedbackCache(u, r.items);
   }, []);
 
   useEffect(() => {
-    void load();
+    void (async () => {
+      // The list saved on this device shows straight away; the server copy replaces it when it lands.
+      user.current ??= feedbackUser();
+      const u = await user.current;
+      const cached = u === null ? null : readFeedbackCache(u);
+      if (cached) setItems((cur) => (cur.length ? cur : cached));
+      await load();
+    })();
   }, [load]);
 
   const send = async () => {
@@ -67,7 +92,7 @@ export function FeedbackForm() {
       if (res.ok) {
         setText("");
         setMsg({ ok: true, text: "Thanks, your feedback was sent." });
-        void load();
+        void load(true);
       } else {
         setMsg({ ok: false, text: errorText(res.status) });
       }
@@ -110,21 +135,16 @@ export function FeedbackForm() {
         </p>
       )}
 
-      {items.length > 0 && <FeedbackList items={items} onChanged={load} />}
+      {items.length > 0 && <FeedbackList items={items} onChanged={() => void load(true)} />}
     </>
   );
 }
 
 /** "Your feedback (N)": collapsed, but open when the developer answered something new. */
 function FeedbackList({ items, onChanged }: { items: Item[]; onChanged: () => void }) {
-  const [seen, setSeen] = useState<Record<string, number>>({});
-  const [ready, setReady] = useState(false);
+  // Only rendered in the browser (the Feedback section opens after load), so storage is read at once.
+  const [seen, setSeen] = useState<Record<string, number>>(readSeen);
   const [expanded, setExpanded] = useState<number | null>(null);
-
-  useEffect(() => {
-    setSeen(readSeen());
-    setReady(true);
-  }, []);
 
   const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
   const markSeen = (i: Item) => {
@@ -142,11 +162,14 @@ function FeedbackList({ items, onChanged }: { items: Item[]; onChanged: () => vo
     markSeen(i);
   };
 
-  if (!ready) return null;
-  // Remounted on the first load so defaultOpen follows what is unseen; ?feedback=open comes from the push.
+  // ?feedback=open comes from the push. The saved list shows first and the server copy can bring a
+  // new answer, so the list opens then too (remounted once, only ever from closed to open).
   const fromPush = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("feedback") === "open";
+  const wantOpen = fromPush || items.some(unseen);
+  const [autoOpen, setAutoOpen] = useState(wantOpen);
+  if (wantOpen && !autoOpen) setAutoOpen(true);
   return (
-    <Collapsible title={`Your feedback (${items.length})`} defaultOpen={fromPush || items.some(unseen)}>
+    <Collapsible key={autoOpen ? "open" : "closed"} title={`Your feedback (${items.length})`} defaultOpen={autoOpen}>
       <ul className="space-y-2" aria-label="Your feedback">
         {items.map((i) => (
           <li key={i.number}>

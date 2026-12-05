@@ -4,6 +4,7 @@
 import type { PlannedDayRow } from "./offline/db";
 import type { Exercise } from "./exercises";
 import type { Equipment, MuscleGroup } from "./muscles";
+import { creditSets } from "./muscleCredit";
 import { suggestForMuscle } from "./suggest";
 import { addDays, startOfWeek } from "./stats";
 
@@ -11,6 +12,8 @@ import { addDays, startOfWeek } from "./stats";
 export const MAX_PER_DAY = 6;
 /** Most sets one addition carries. */
 export const MAX_SETS = 6;
+/** A day with this many sets (its routine plus what the plan adds) takes no more. Tunable. */
+export const MAX_SETS_PER_DAY = 24;
 /** Sets per addition before a muscle's remaining sets are split across days. */
 const SETS_PER_PIECE = 3;
 
@@ -83,6 +86,7 @@ export function sessionsThisWeek(workouts: { started_at: string }[], weekStart: 
 }
 
 const dayNumber = (key: string) => Math.round(Date.parse(`${key}T00:00:00Z`) / 86_400_000);
+const shiftDay = (key: string, n: number) => new Date((dayNumber(key) + n) * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The days to plan on: every planned day left this week (the user chose them),
@@ -132,6 +136,13 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const dayRoutine = new Map(trainingDays.map((d) => [d, input.routines.get(input.planned.find((p) => p.date === d)?.routine_id ?? "")]));
   const onDay = new Map(trainingDays.map((d) => [d, new Set(dayRoutine.get(d)?.exercises.map((e) => e.exercise_id) ?? [])]));
   const added = new Map<string, CatchUpAddition[]>(trainingDays.map((d) => [d, []]));
+  /** Sets on a training day: its routine's target sets plus what this plan has added there. */
+  const setsOn = (d: string) =>
+    (dayRoutine.get(d)?.exercises.reduce((n, e) => n + e.target_sets, 0) ?? 0) + added.get(d)!.reduce((n, a) => n + a.sets, 0);
+  // Days already done this week count for recovery too, through the routine they used.
+  const doneRoutine = new Map(input.planned.filter((p) => p.status === "done").map((p) => [p.date, input.routines.get(p.routine_id ?? "")]));
+  const trainsOn = (d: string, m: MuscleGroup) =>
+    [...((dayRoutine.get(d) ?? doneRoutine.get(d))?.exercises ?? []), ...(added.get(d) ?? [])].some((e) => trains(byId.get(e.exercise_id), m));
   // The user's own routines only: earlier catch-up copies must not feed the next plan.
   const routineIds = [...new Set([...input.routines.values()].filter((r) => !isCatchUpRoutine(r.name)).flatMap((r) => r.exercises.map((e) => e.exercise_id)))];
 
@@ -147,19 +158,19 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
     return [...new Set([...mine, ...logged, ...fav, ...ranked])];
   };
 
-  // Sets already planned on the training days count toward the targets even though they are not done yet.
-  const planned = new Map<MuscleGroup, number>();
+  // Sets already planned on the training days count toward the targets even though they are not done yet,
+  // credited like done sets (creditSets: half a set for a secondary muscle) so goals and the plan agree.
+  const planned: Record<string, number> = {};
   for (const d of trainingDays) {
-    for (const e of dayRoutine.get(d)?.exercises ?? []) {
-      for (const m of byId.get(e.exercise_id)?.muscle_groups ?? []) planned.set(m, (planned.get(m) ?? 0) + e.target_sets);
-    }
+    for (const e of dayRoutine.get(d)?.exercises ?? []) creditSets(planned, byId.get(e.exercise_id), e.target_sets);
   }
   const covered: CatchUpPlan["covered"] = [];
   const needs = input.behind
     .map((b) => {
-      const c = Math.min(b.remaining, planned.get(b.muscle) ?? 0);
+      const c = Math.min(b.remaining, planned[b.muscle] ?? 0);
       if (c > 0) covered.push({ muscle: b.muscle, sets: c });
-      return { muscle: b.muscle, remaining: b.remaining - c };
+      // Half sets left over from secondary credit round up: only whole sets can be added.
+      return { muscle: b.muscle, remaining: Math.ceil(b.remaining - c) };
     })
     .filter((n) => n.remaining > 0);
 
@@ -178,18 +189,22 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
       picks = picks.map((id, i) => ({ id, i, n: extra(id) })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.id);
     }
     for (const sets of splitSets(left.get(need.muscle) ?? 0)) {
-      // Days whose routine already trains the muscle come first, then free days, then other routines.
+      // Days whose routine already trains the muscle come first, then free days, then other routines,
+      // then days next to a day that trains the muscle (recovery; still used when nothing else fits).
       const open = trainingDays
         .map((d, i) => {
           const r = dayRoutine.get(d);
           const has = r?.exercises.some((e) => trains(byId.get(e.exercise_id), need.muscle));
-          return { d, i, rank: has ? 0 : r ? 2 : 1, load: added.get(d)!.length };
+          const near = trainsOn(shiftDay(d, -1), need.muscle) || trainsOn(shiftDay(d, 1), need.muscle);
+          return { d, i, rank: has ? 0 : near ? 3 : r ? 2 : 1, load: added.get(d)!.length };
         })
         .sort((a, b) => a.rank - b.rank || a.load - b.load || a.i - b.i);
 
       let gave = 0;
       let item: CatchUpAddition | null = null;
       for (const { d } of open) {
+        // A day at the set cap takes nothing more, not even extra sets; the piece goes to the next day.
+        if (setsOn(d) >= MAX_SETS_PER_DAY) continue;
         const list = added.get(d)!;
         const mineHere = dayRoutine.get(d)?.exercises.find((e) => trains(byId.get(e.exercise_id), need.muscle) && usable(byId.get(e.exercise_id)));
         // A full day (routine plus additions) only takes more sets on an exercise it already has for this muscle.

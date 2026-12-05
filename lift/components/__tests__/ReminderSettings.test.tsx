@@ -114,15 +114,17 @@ describe("Profile reminders section", () => {
   it("is collapsed, summarises the schedule and opens", async () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1, 5], time: "06:00" });
     render(<ProfilePage />);
-    const header = screen.getByRole("button", { name: /^Reminders/ });
+    // The Profile page shows a skeleton until its data has loaded, so wait for the sections.
+    const header = await screen.findByRole("button", { name: /^Reminders/ });
     expect(header).toHaveAttribute("aria-expanded", "false");
     await waitFor(() => expect(header).toHaveTextContent("Mon, Fri at 06:00"));
     fireEvent.click(header);
     expect(screen.getByRole("button", { name: "Enable notifications" })).toBeInTheDocument();
   });
 
-  it("keeps the existing Profile sections", () => {
+  it("keeps the existing Profile sections", async () => {
     render(<ProfilePage />);
+    await screen.findByRole("button", { name: /^Personal information/ });
     for (const name of ["Personal information", "Body", "Preferences"]) {
       expect(screen.getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     }

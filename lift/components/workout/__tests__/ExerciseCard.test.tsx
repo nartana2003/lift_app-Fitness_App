@@ -105,6 +105,12 @@ function renderCard(closed = false) {
   return onPr;
 }
 
+/**
+ * Waits until the Harness has opened the card. The heading shows while the card is still
+ * collapsed, so waiting for it alone races the effect that opens the card.
+ */
+const opened = () => screen.findByRole("button", { name: "Collapse Bench Press" });
+
 /** Set rows, in order, found via their tick button. */
 const rows = () =>
   screen.getAllByRole("button", { name: /^(Complete|Undo) set$/ }).map((b) => b.parentElement as HTMLElement);
@@ -177,7 +183,7 @@ describe("ExerciseCard: collapse", () => {
   it("tapping the title folds the card to the picture and name, and again unfolds it", async () => {
     await seedActive([set("a"), set("b")]);
     renderCard();
-    await screen.findByRole("heading", { name: "Bench Press" });
+    await opened();
     expect(rows()).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Collapse Bench Press" }));
     expect(screen.queryByRole("button", { name: /^(Complete|Undo) set$/ })).toBeNull();
@@ -190,7 +196,7 @@ describe("ExerciseCard: collapse", () => {
   it("shows how many sets are done while folded, and updates as sets are ticked", async () => {
     await seedActive([set("a", { weight: 50, reps: 8, done: true }), set("b"), set("c")]);
     renderCard();
-    await screen.findByRole("heading", { name: "Bench Press" });
+    await opened();
     expect(screen.queryByLabelText(/sets done/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Collapse Bench Press" }));
     expect(screen.getByLabelText("1 of 3 sets done")).toHaveTextContent("1/3");
@@ -204,7 +210,7 @@ describe("ExerciseCard: collapse", () => {
   it("keeps the entered values while folded", async () => {
     await seedActive([set("a", { reps: 8, weight: 50 })]);
     renderCard();
-    await screen.findByRole("heading", { name: "Bench Press" });
+    await opened();
     fireEvent.click(screen.getByRole("button", { name: "Collapse Bench Press" }));
     fireEvent.click(screen.getByRole("button", { name: "Expand Bench Press" }));
     expect(screen.getByDisplayValue("8")).toBeInTheDocument();
@@ -215,7 +221,7 @@ describe("ExerciseCard: logging a set", () => {
   it("entering weight and reps then ticking marks the set done and starts the rest timer", async () => {
     await seedActive([set("a"), set("b")]);
     const onPr = renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
 
     const [weight, reps] = within(rows()[0]).getAllByRole("textbox");
     fireEvent.change(weight, { target: { value: "62.5" } });
@@ -286,7 +292,7 @@ describe("ExerciseCard: warm-up toggle", () => {
   it("tapping the set number marks it a warm-up, renumbers working sets, and toggles back", async () => {
     await seedActive([set("a"), set("b"), set("c")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     const numbers = () => rows().map((r) => within(r).getByTitle("Tap to toggle warm-up").textContent);
     expect(numbers()).toEqual(["1", "2", "3"]);
 
@@ -690,7 +696,7 @@ describe("ExerciseCard: options menu", () => {
   it("is closed at first and opens with Rest, Swap exercise and Remove exercise, no Move up or Move down", async () => {
     await seedActive([set("a")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     expect(screen.queryByRole("button", { name: /Swap exercise/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Options" }));
@@ -704,7 +710,7 @@ describe("ExerciseCard: options menu", () => {
   it("opens as a floating popover under the dots and shows the current rest time", async () => {
     await seedActive([set("a")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     const dots = screen.getByRole("button", { name: "Options" });
     expect(dots).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(dots);
@@ -721,7 +727,7 @@ describe("ExerciseCard: options menu", () => {
   it("closes on Escape and on a tap outside, but not on a tap inside", async () => {
     await seedActive([set("a")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     const dots = screen.getByRole("button", { name: "Options" });
 
     fireEvent.click(dots);
@@ -738,7 +744,7 @@ describe("ExerciseCard: options menu", () => {
   it("changing the rest timer saves it for the exercise and shows the new value", async () => {
     await seedActive([set("a")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     fireEvent.click(screen.getByRole("button", { name: "Options" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Rest timer" }), { target: { value: "120" } });
     const popover = screen.getByRole("group", { name: "Exercise options" });
@@ -755,7 +761,7 @@ describe("ExerciseCard: options menu", () => {
     try {
       await seedActive([set("a")]);
       renderCard();
-      await screen.findByText("Bench Press");
+      await opened();
       fireEvent.click(screen.getByRole("button", { name: "Options" }));
       fireEvent.click(screen.getByRole("button", { name: /Swap exercise/ }));
       expect(screen.queryByRole("group", { name: "Exercise options" })).not.toBeInTheDocument();
@@ -768,7 +774,7 @@ describe("ExerciseCard: options menu", () => {
   it("Remove exercise removes the card from the workout", async () => {
     await seedActive([set("a")]);
     renderCard();
-    await screen.findByText("Bench Press");
+    await opened();
     fireEvent.click(screen.getByRole("button", { name: "Options" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove exercise" }));
     await waitFor(async () => expect((await db.active.get("active"))?.exercises ?? []).toHaveLength(0));

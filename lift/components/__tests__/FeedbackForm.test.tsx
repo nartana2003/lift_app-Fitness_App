@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { FeedbackForm, FEEDBACK_MAX } from "@/components/FeedbackForm";
 import { MAX_FEEDBACK_CHARS } from "@/lib/feedback/submit";
+import { FEEDBACK_CACHE_KEY, resetFeedbackList } from "@/lib/feedback/listCache";
 
 type Reply = { status: number; body?: unknown } | Error;
 
@@ -16,6 +17,9 @@ function respond(r: Reply) {
 }
 
 beforeEach(() => {
+  // The list request is shared for a short while (lib/feedback/listCache.ts); each test starts fresh.
+  resetFeedbackList();
+  localStorage.removeItem(FEEDBACK_CACHE_KEY);
   getReply = { status: 200, body: { items: [] } };
   postReplies = [];
   posted.length = 0;
@@ -178,5 +182,62 @@ describe("FeedbackForm conversation", () => {
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "x" } });
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     expect(await screen.findByText("Too many messages, try again in a minute.")).toBeInTheDocument();
+  });
+});
+
+describe("FeedbackForm saved list (issue: list showed about 10 s after opening)", () => {
+  const item = (n: number, message: string, extra: object = {}) => ({ number: n, message, created_at: "2026-11-01T10:00:00Z", status: "open", ...extra });
+  const save = (items: unknown[]) => localStorage.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "", items }));
+
+  beforeEach(() => localStorage.removeItem("lift.feedbackSeen"));
+
+  it("shows the list saved on this device on the first render, then the server copy", async () => {
+    save([item(1, "Saved idea")]);
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => (answer = res))));
+    render(<FeedbackForm />);
+    // Before the server has answered.
+    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    answer(Response.json({ items: [item(2, "Fresh idea"), item(1, "Saved idea")] }));
+    expect(await screen.findByRole("button", { name: /Your feedback \(2\)/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(FEEDBACK_CACHE_KEY)!).items).toHaveLength(2);
+  });
+
+  it("keeps the saved list when the server cannot be reached", async () => {
+    save([item(1, "Saved idea")]);
+    getReply = new Error("offline");
+    render(<FeedbackForm />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+  });
+
+  it("opens the list when the server copy brings a new developer answer", async () => {
+    save([item(1, "Saved idea")]);
+    getReply = { status: 200, body: { items: [item(1, "Saved idea", { replies: [{ from: "developer", body: "On it", created_at: "2026-11-02T10:00:00Z" }] })] } };
+    render(<FeedbackForm />);
+    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByText("New reply")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("uses the request Profile started instead of sending a second one", async () => {
+    getReply = { status: 200, body: { items: [item(3, "Prefetched")] } };
+    const { loadFeedbackList } = await import("@/lib/feedback/listCache");
+    void loadFeedbackList("");
+    render(<FeedbackForm />);
+    expect(await screen.findByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a saved list that belongs to another account", async () => {
+    localStorage.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "someone-else", items: [item(1, "Not mine")] }));
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => (answer = res))));
+    render(<FeedbackForm />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByText(/Your feedback/)).toBeNull();
+    answer(Response.json({ items: [] }));
   });
 });

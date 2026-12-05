@@ -231,6 +231,35 @@ describe("handleFeedbackList", () => {
     const { deps } = setup({}, {}, { list: async () => Promise.reject(new Error("db")) });
     expect((await handleFeedbackList(deps)).status).toBe(500);
   });
+
+  it("500 when the store fails even while GitHub also fails (no unhandled rejection)", async () => {
+    const { deps } = setup({}, { states: async () => Promise.reject(new Error("down")) }, { list: async () => Promise.reject(new Error("db")) });
+    expect((await handleFeedbackList(deps)).status).toBe(500);
+  });
+
+  it("reads the rows and the GitHub states side by side, not one after the other", async () => {
+    const started: string[] = [];
+    let releaseRows!: () => void;
+    const { deps, rows } = setup(
+      {},
+      { states: async () => (started.push("states"), [{ number: 1, state: "open" }]) },
+      { list: () => (started.push("list"), new Promise<FeedbackRow[]>((res) => (releaseRows = () => res(rows)))) },
+    );
+    rows.push(row(1));
+    const pending = handleFeedbackList(deps);
+    // GitHub is already asked while the rows are still loading.
+    await vi.waitFor(() => expect(started.sort()).toEqual(["list", "states"]));
+    releaseRows();
+    const { items } = await (await pending).json();
+    expect(items[0].status).toBe("open");
+  });
+
+  it("does not ask GitHub before the user is known to be signed in", async () => {
+    const states = vi.fn(async () => []);
+    const { deps } = setup({ resolveUser: async () => null }, { states });
+    expect((await handleFeedbackList(deps)).status).toBe(401);
+    expect(states).not.toHaveBeenCalled();
+  });
 });
 
 describe("githubFeedback", () => {

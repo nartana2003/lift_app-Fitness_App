@@ -12,7 +12,7 @@ import { supabaseAdmin } from "@/lib/supabase/server";
 // and adds Skip today / Snooze buttons handled by /api/push/action.
 export const dynamic = "force-dynamic";
 
-const musclesById = new Map((catalogueJson as unknown as Exercise[]).map((e) => [e.id, e.muscle_groups]));
+const exercisesById = new Map((catalogueJson as unknown as Exercise[]).map((e) => [e.id, e]));
 
 export async function GET(req: Request) {
   return handleReminderCron(req, {
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     send: () => getPushSender(process.env),
     extras: () => ({
       nudges: supabaseNudgeStore(supabaseAdmin()),
-      muscleOf: (id) => musclesById.get(id) ?? [],
+      muscleOf: (id) => exercisesById.get(id),
       signAction: actionSigner(process.env.CRON_SECRET ?? "", new Date()),
     }),
   });

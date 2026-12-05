@@ -2,7 +2,7 @@
 // Usage (project root):
 //   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--no-e2e]
 // Writes .claude/last-verify.json. Exits 1 when any step failed.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -31,20 +31,46 @@ const run = (cmd, timeout) => {
 const tail = (s, n) => s.trim().split("\n").slice(-n).join("\n");
 const steps = [];
 
-steps.push({ name: "tsc", ...run("npx tsc --noEmit", 10 * MIN) });
-steps.push({ name: "lint", ...run("npm run lint", 10 * MIN) });
+// tsc and lint only read files, so they run side by side.
+const runAsync = (cmd, timeout) =>
+  new Promise((done) => {
+    const t0 = Date.now();
+    let out = "";
+    const p = spawn(cmd, { cwd: app, shell: true });
+    const timer = setTimeout(() => p.kill(), timeout);
+    p.stdout.on("data", (d) => (out += d));
+    p.stderr.on("data", (d) => (out += d));
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      done({ cmd, code: code ?? 1, secs: Math.round((Date.now() - t0) / 1000), out });
+    });
+  });
+const [tscRun, lintRun] = await Promise.all([runAsync("npx tsc --noEmit", 10 * MIN), runAsync("npm run lint", 10 * MIN)]);
+steps.push({ name: "tsc", ...tscRun }, { name: "lint", ...lintRun });
 
-const unitCmd = unit.length ? `npx vitest run ${unit.join(" ")}` : "npm test";
-let u = { name: unit.length ? "unit (files)" : "unit (full)", ...run(unitCmd, 30 * MIN) };
+// The full run is the coverage run: one pass over the suite checks the tests and the thresholds in lift/vitest.config.ts.
+// A partial --unit run cannot meet the thresholds, so it runs the files only.
+// --changed runs only the tests related to files changed since HEAD: a fast loop while building, not a finish line.
+const changed = args.includes("--changed");
+const partial = changed || unit.length > 0;
+const unitCmd = changed ? "npx vitest run --changed" : unit.length ? `npx vitest run ${unit.join(" ")}` : "npm run test:coverage";
+let u = { name: changed ? "unit (changed)" : unit.length ? "unit (files)" : "unit + coverage", ...run(unitCmd, 30 * MIN) };
+let reran = false;
 // A file that fails in the full suite but passes alone is reported as flaky, not hidden.
-if (u.code !== 0 && !unit.length) {
+if (u.code !== 0 && !partial) {
   const failed = [...new Set([...u.out.matchAll(/FAIL\s+(\S+\.test\.tsx?)/g)].map((m) => m[1]))];
   if (failed.length && failed.length <= 10) {
     const again = run(`npx vitest run ${failed.join(" ")}`, 10 * MIN);
-    if (again.code === 0) u = { ...u, code: 0, note: `FLAKY under full load, passed alone: ${failed.join(", ")}` };
+    if (again.code === 0) {
+      u = { ...u, code: 0, note: `FLAKY under full load, passed alone: ${failed.join(", ")}` };
+      reran = true;
+    }
   }
 }
 steps.push(u);
+
+// Failing tests stop vitest writing the coverage report, so after a flaky pass the thresholds are still unchecked.
+if (reran) steps.push({ name: "coverage", ...run("npm run test:coverage", 30 * MIN) });
 
 if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
 else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });
@@ -55,11 +81,12 @@ for (const s of steps) {
   console.log(`${s.name.padEnd(14)} ${status}${s.secs ? `  ${s.secs}s` : ""}${s.note ? `  ${s.note}` : ""}`);
 }
 for (const s of steps) if (s.code) console.log(`\n--- ${s.name}: ${s.cmd}\n${tail(s.out, 30)}`);
-console.log(`\nOVERALL ${ok ? "PASS" : "NOT DONE (a step failed or e2e did not run)"}`);
+if (partial) console.log("\nPARTIAL: the full suite and the coverage thresholds were not run. Run verify.mjs without --changed or --unit before commit.");
+console.log(`\nOVERALL ${ok ? "PASS" : "NOT DONE (a step failed or e2e did not run)"}${ok && partial ? " (partial)" : ""}`);
 
 mkdirSync(join(root, ".claude"), { recursive: true });
 writeFileSync(
   join(root, ".claude", "last-verify.json"),
-  JSON.stringify({ at: Date.now(), ok, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
+  JSON.stringify({ at: Date.now(), ok, partial, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
 );
 process.exit(ok ? 0 : 1);

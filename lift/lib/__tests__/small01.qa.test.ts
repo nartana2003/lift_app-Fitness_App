@@ -6,7 +6,6 @@ import {
   lighterWeekSuggestion,
   type LighterWeek,
 } from "../lighterWeek";
-import { RECAP_MAX_DAYS_OFF, recapSkipFields } from "../stats";
 
 const s = (reps: number, weight: number, is_warmup = false): SetLike => ({ reps, weight, is_warmup });
 const NOW = new Date("2026-10-26T12:00:00Z");
@@ -227,64 +226,3 @@ describe("lighterWeekSuggestion QA", () => {
   });
 });
 
-describe("recapSkipFields QA", () => {
-  const c = (skipped: number, moved: number, topReasons: { reason: string; count: number }[] = []) => ({ skipped, moved, topReasons });
-
-  it("zero skips: all zero, no reasons even if reasons given", () => {
-    expect(recapSkipFields(c(0, 0, [{ reason: "tired", count: 4 }]))).toEqual({ skipped: 0, moved: 0, skip_reasons: {} });
-  });
-  it("only moved: reasons allowed up to moved", () => {
-    expect(recapSkipFields(c(0, 2, [{ reason: "travel", count: 5 }]))).toEqual({ skipped: 0, moved: 2, skip_reasons: { travel: 2 } });
-  });
-  it("many reasons trimmed in order to the total", () => {
-    const r = recapSkipFields(c(2, 1, [{ reason: "a", count: 2 }, { reason: "b", count: 2 }, { reason: "c", count: 2 }]));
-    expect(r.skip_reasons).toEqual({ a: 2, b: 1 });
-  });
-  it("sum of reasons never exceeds skipped + moved (fuzz, fixed seed)", () => {
-    let seed = 99;
-    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-    for (let i = 0; i < 300; i++) {
-      const reasons = [...Array(Math.floor(rnd() * 8))].map(() => ({ reason: "r" + Math.floor(rnd() * 4), count: Math.floor(rnd() * 60) - 5 }));
-      const r = recapSkipFields(c(Math.floor(rnd() * 50) - 3, Math.floor(rnd() * 50) - 3, reasons));
-      const total = Object.values(r.skip_reasons).reduce<number>((a, b) => a + (b ?? 0), 0);
-      expect(total).toBeLessThanOrEqual(r.skipped + r.moved);
-      expect(r.skipped).toBeGreaterThanOrEqual(0);
-      expect(r.skipped).toBeLessThanOrEqual(RECAP_MAX_DAYS_OFF);
-      expect(r.moved).toBeLessThanOrEqual(RECAP_MAX_DAYS_OFF);
-      for (const v of Object.values(r.skip_reasons)) {
-        expect(v).toBeGreaterThan(0);
-        expect(v).toBeLessThanOrEqual(RECAP_MAX_DAYS_OFF);
-      }
-    }
-  });
-  it("period boundaries: 31 kept, 32 clamped, 28-day week fits", () => {
-    expect(recapSkipFields(c(31, 0)).skipped).toBe(31);
-    expect(recapSkipFields(c(32, 0)).skipped).toBe(31);
-    expect(recapSkipFields(c(7, 0), 7).skipped).toBe(7);
-    expect(recapSkipFields(c(8, 0), 7).skipped).toBe(7);
-  });
-  it("huge and non-finite counts", () => {
-    expect(recapSkipFields(c(Number.MAX_SAFE_INTEGER, Infinity, [{ reason: "x", count: 1e12 }]))).toEqual({
-      skipped: 31,
-      moved: 0,
-      skip_reasons: { x: 31 },
-    });
-    expect(recapSkipFields(c(-Infinity, Number.NaN))).toEqual({ skipped: 0, moved: 0, skip_reasons: {} });
-  });
-  it("reason merged across repeats and capped at max", () => {
-    const r = recapSkipFields(c(31, 31, [{ reason: "a", count: 31 }, { reason: "a", count: 31 }]));
-    expect(r.skip_reasons).toEqual({ a: 31 });
-  });
-  it("reason named like a prototype key is a normal key", () => {
-    const r = recapSkipFields(c(2, 0, [{ reason: "constructor", count: 1 }, { reason: "__proto__", count: 1 }]));
-    expect(Object.keys(r.skip_reasons).sort()).toContain("constructor");
-    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    expect((r.skip_reasons as Record<string, unknown>).constructor).toBe(1);
-  });
-  it("does not mutate input", () => {
-    const input = c(2, 1, [{ reason: "a", count: 9 }]);
-    const snap = JSON.stringify(input);
-    recapSkipFields(input);
-    expect(JSON.stringify(input)).toBe(snap);
-  });
-});

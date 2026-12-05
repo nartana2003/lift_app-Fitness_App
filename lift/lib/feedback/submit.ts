@@ -155,20 +155,20 @@ export async function handleFeedbackSubmit(req: Request, deps: FeedbackDeps): Pr
 export async function handleFeedbackList(deps: FeedbackDeps): Promise<Response> {
   if (!supabaseConfiguredFrom(deps.env)) return Response.json({ items: [] });
   if (!(await signedInUser(deps))) return aiUnauthorized();
+  // The rows and the GitHub states are read side by side, not one after the other:
+  // each is a network round trip and the list waits on both.
+  const statesP: Promise<GithubIssueState[]> = feedbackConfigured(deps.env)
+    ? Promise.resolve()
+        .then(() => deps.github().states())
+        .catch(() => []) // every item shows as unknown
+    : Promise.resolve([]);
   let rows: FeedbackRow[];
   try {
     rows = await (await deps.store()).list();
   } catch {
     return Response.json({ error: "failed" }, { status: 500 });
   }
-  let states: GithubIssueState[] = [];
-  if (rows.length && feedbackConfigured(deps.env)) {
-    try {
-      states = await deps.github().states();
-    } catch {
-      // every item shows as unknown
-    }
-  }
+  const states = rows.length ? await statesP : [];
   const byNumber = new Map(states.map((s) => [s.number, s]));
   // One call per issue that has comments; a failed one just shows no replies.
   const owner = repoOwner(deps.env);

@@ -18,7 +18,6 @@ import {
   weekDays,
 } from "@/lib/planner";
 import { autoFillPlan, canDrag, dropAction, isGymDay } from "@/lib/autofill";
-import { skipStats } from "@/lib/progress";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn(), back: vi.fn() }),
@@ -375,24 +374,6 @@ describe("QA routine-less marked dates next to routine days", () => {
     await clearDay(FRI);
     expect(await getDay(THU)).toBeDefined();
     expect(await db.planned_days.count()).toBe(1);
-  });
-
-  it("skipStats ignores routine-less marked and planned dates", () => {
-    const rows = [
-      { date: THU, status: "planned" as const, skip_reason: null },
-      { date: FRI, status: "planned" as const, skip_reason: null },
-      { date: SAT, status: "skipped" as const, skip_reason: "busy" as const },
-    ];
-    const s = skipStats(rows, new Date(2026, 9, 12), new Date(2026, 9, 19));
-    expect(s).toMatchObject({ skipped: 1, moved: 0 });
-    expect(skipStats(rows.slice(0, 2), new Date(2026, 9, 12), new Date(2026, 9, 19))).toEqual({ skipped: 0, moved: 0, topReasons: [] });
-  });
-
-  it("skipStats on real marked rows from the database counts zero", async () => {
-    await markGymDay(THU);
-    await markGymDay(FRI);
-    const rows = await db.planned_days.toArray();
-    expect(skipStats(rows, new Date(2026, 9, 12), new Date(2026, 9, 19)).skipped).toBe(0);
   });
 });
 

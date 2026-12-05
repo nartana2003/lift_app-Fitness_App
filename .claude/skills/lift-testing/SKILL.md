@@ -23,11 +23,11 @@ CLAUDE.md Rule 3 applies to every feature, bug fix or code change. This skill is
 - Skip, delete, loosen or ignore a failing test. Find the cause and fix the code or the test. A flaky test that passes alone and fails only in the full suite is reported as flaky, never hidden.
 
 ## Running
-From the project root run the one script. It runs `tsc`, lint, unit tests and the e2e spec(s) you name, prints each command's real exit code, and writes `.claude/last-verify.json`:
+From the project root run the one script. It runs `tsc`, lint, the unit tests with coverage in one pass (`npm run test:coverage`, thresholds in `lift/vitest.config.ts`; with `--unit` it runs only those files and skips the thresholds) and the e2e spec(s) you name, prints each command's real exit code, and writes `.claude/last-verify.json`:
 
     node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<name>.e2e.ts
 
-Options: `--e2e <spec> [<spec>...]`, `--unit <file> [<file>...]` (only those unit files instead of the full suite), `--no-e2e`. Never pipe the command through `tail`, `head` or `grep`: that hides the exit code. A full unit run takes several minutes and the e2e run builds the app, so use a long timeout (600000 ms) or run it in the background.
+Options: `--e2e <spec> [<spec>...]`, `--unit <file> [<file>...]` (only those unit files instead of the full suite), `--changed` (only the unit tests related to files changed since HEAD, about 1 to 2 minutes), `--no-e2e`. `--changed` and `--unit` are a fast loop while building: the result is marked PARTIAL and the full suite and coverage thresholds are not run. Do one full run without them before reporting done or committing. Never pipe the command through `tail`, `head` or `grep`: that hides the exit code. A full unit run takes several minutes and the e2e run builds the app, so use a long timeout (600000 ms) or run it in the background.
 
 ## Done means
 Every check ran and passed, or you say plainly which did not and why. In your final message list: unit, regression, e2e, `tsc`, lint, each with its result. Never say a feature works without a passing e2e run.

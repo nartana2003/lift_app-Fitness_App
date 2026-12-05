@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
+import { MUSCLE_GROUPS } from "@/lib/muscles";
 import { moveDay, planDay, skipDay } from "@/lib/planner";
 
 vi.mock("@/lib/catalogue", () => ({
-  useCatalogue: () => ({ loading: false, exercises: [], get: () => undefined }),
+  useCatalogue: () => ({
+    loading: false,
+    exercises: [],
+    get: (id: string) => (id === "bench" ? { id, muscle_groups: ["Chest"] } : undefined),
+  }),
   loadCatalogue: async () => ({ list: [], byId: new Map() }),
 }));
 
@@ -23,17 +28,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const renderCard = () => render(<PeriodCard workouts={[]} unit="kg" weekStart={1} />);
-const skipped = () => screen.getByRole("region", { name: "Skipped workouts" });
+const w = (iso: string, weight: number, exercise_id = "x") => ({
+  id: iso,
+  started_at: iso,
+  ended_at: iso,
+  exercises: [{ exercise_id, sets: [{ reps: 10, weight, done: true }] }],
+});
 
 describe("PeriodCard change vs last period (issue #36)", () => {
-  const w = (iso: string, weight: number) => ({
-    id: iso,
-    started_at: iso,
-    ended_at: iso,
-    exercises: [{ exercise_id: "x", sets: [{ reps: 10, weight, done: true }] }],
-  });
-
   it("shows numbers, not percentages", () => {
     const workouts = [w("2026-10-13T10:00:00", 100), w("2026-10-14T10:00:00", 100), w("2026-10-06T10:00:00", 100)];
     const { container } = render(<PeriodCard workouts={workouts as never} unit="kg" weekStart={1} />);
@@ -42,44 +44,40 @@ describe("PeriodCard change vs last period (issue #36)", () => {
   });
 });
 
-describe("PeriodCard skip statistics", () => {
-  it("keeps the existing snapshot and says when nothing was skipped", async () => {
-    renderCard();
+describe("PeriodCard snapshot", () => {
+  it("renders the body map, the comparison and muscles hit for the week", () => {
+    render(<PeriodCard workouts={[w("2026-10-13T10:00:00", 60, "bench")] as never} unit="kg" weekStart={1} />);
     expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
+    // Body map labels are <p>; the "Not hit yet" chips (which include the Back muscle group) are <span>.
+    expect(screen.getByText("Front", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Back", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("workouts")).toBeInTheDocument();
-    expect(await screen.findByText("No skipped or moved workouts this week.")).toBeInTheDocument();
+    expect(screen.getByText("vs last week")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: `Muscles hit · 1 of ${MUSCLE_GROUPS.length}` })).toBeInTheDocument();
+    expect(screen.getByText("1 sets")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Not hit yet" })).toBeInTheDocument();
   });
 
-  it("shows skipped and moved counts and the top reasons for the week", async () => {
+  it("switches to the month", () => {
+    render(<PeriodCard workouts={[]} unit="kg" weekStart={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(screen.getByRole("heading", { name: "This month" })).toBeInTheDocument();
+    expect(screen.getByText("vs last month")).toBeInTheDocument();
+    expect(screen.getByText("Nothing logged this month yet.")).toBeInTheDocument();
+  });
+
+  it("has no skipped workouts section, even with skipped and moved days planned", async () => {
     await planDay("2026-10-12", "r1");
     await skipDay("2026-10-12", "busy");
     await planDay("2026-10-13", "r2");
-    await moveDay("2026-10-13", "2026-10-16", "busy");
-    await planDay("2026-10-14", "r3");
-    await skipDay("2026-10-14", "tired", "late night");
-    // Last week: not in this week's snapshot.
-    await skipDay("2026-10-05", "sick");
-
-    renderCard();
-    const reasons = await screen.findByRole("list", { name: "Top skip reasons" });
-    const items = within(reasons).getAllByRole("listitem").map((li) => li.textContent);
-    expect(items).toEqual(["Busy / work · 2", "Tired · 1"]);
-    const box = skipped();
-    expect(within(box).getByText("skipped").previousSibling?.textContent).toBe("2");
-    expect(within(box).getByText("moved").previousSibling?.textContent).toBe("1");
-  });
-
-  it("switches to the month and counts the whole month", async () => {
-    await skipDay("2026-10-05", "sick");
-    await skipDay("2026-10-14", "sick");
-    await skipDay("2026-09-30", "travel"); // previous month
-
-    renderCard();
-    await screen.findByRole("list", { name: "Top skip reasons" });
+    await moveDay("2026-10-13", "2026-10-16", "tired");
+    render(<PeriodCard workouts={[]} unit="kg" weekStart={1} />);
+    expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Skipped workouts" })).toBeNull();
+    expect(screen.queryByText("Skipped workouts")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Top skip reasons" })).toBeNull();
+    expect(screen.queryByText(/skipped or moved/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
-    expect(screen.getByRole("heading", { name: "This month" })).toBeInTheDocument();
-    const reasons = await screen.findByRole("list", { name: "Top skip reasons" });
-    expect(within(reasons).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Sick · 2"]);
-    expect(within(skipped()).getByText("skipped").previousSibling?.textContent).toBe("2");
+    expect(screen.queryByText("Skipped workouts")).toBeNull();
   });
 });

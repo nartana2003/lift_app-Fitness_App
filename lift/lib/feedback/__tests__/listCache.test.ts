@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FEEDBACK_CACHE_KEY, FEEDBACK_REUSE_MS, loadFeedbackList, readFeedbackCache, resetFeedbackList, writeFeedbackCache, type FeedbackListItem } from "../listCache";
+
+function memoryStore() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), map: m };
+}
+
+const item = (n: number): FeedbackListItem => ({ number: n, message: `m${n}`, created_at: "2026-11-01T10:00:00Z", status: "open" });
+const ok = (items: unknown[]) => vi.fn(async () => Response.json({ items }));
+
+describe("feedback list cache", () => {
+  it("round-trips the list for the same user", () => {
+    const s = memoryStore();
+    writeFeedbackCache("u1", [item(1), item(2)], s);
+    expect(readFeedbackCache("u1", s)).toEqual([item(1), item(2)]);
+  });
+
+  it("never returns another user's list", () => {
+    const s = memoryStore();
+    writeFeedbackCache("u1", [item(1)], s);
+    expect(readFeedbackCache("u2", s)).toBeNull();
+  });
+
+  it("uses a lift: key, so an account takeover clears it", () => {
+    expect(FEEDBACK_CACHE_KEY.startsWith("lift:")).toBe(true);
+  });
+
+  it("drops malformed entries and survives broken JSON or no storage", () => {
+    const s = memoryStore();
+    s.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "u1", items: [item(1), { number: "2" }, null, "x"] }));
+    expect(readFeedbackCache("u1", s)).toEqual([item(1)]);
+    s.setItem(FEEDBACK_CACHE_KEY, "{not json");
+    expect(readFeedbackCache("u1", s)).toBeNull();
+    s.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "u1", items: "nope" }));
+    expect(readFeedbackCache("u1", s)).toBeNull();
+    expect(readFeedbackCache("u1", undefined)).toBeNull();
+    expect(() => writeFeedbackCache("u1", [], undefined)).not.toThrow();
+  });
+
+  it("a full or blocked storage does not throw", () => {
+    const s = { getItem: () => null, setItem: () => { throw new Error("quota"); } };
+    expect(() => writeFeedbackCache("u1", [item(1)], s)).not.toThrow();
+  });
+});
+
+describe("loadFeedbackList", () => {
+  beforeEach(() => resetFeedbackList());
+
+  it("shares one request for the same user within the reuse window", async () => {
+    const fetchFn = ok([item(1)]);
+    const a = loadFeedbackList("u1", { now: 1000, fetchFn });
+    const b = loadFeedbackList("u1", { now: 1000 + FEEDBACK_REUSE_MS - 1, fetchFn });
+    expect(b).toBe(a);
+    expect(await a).toEqual({ ok: true, items: [item(1)] });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a new request after the window, for another user, or when fresh", async () => {
+    const fetchFn = ok([]);
+    await loadFeedbackList("u1", { now: 0, fetchFn });
+    await loadFeedbackList("u1", { now: FEEDBACK_REUSE_MS, fetchFn });
+    await loadFeedbackList("u2", { now: FEEDBACK_REUSE_MS, fetchFn });
+    await loadFeedbackList("u2", { now: FEEDBACK_REUSE_MS, fetchFn, fresh: true });
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
+  it("never reuses a failed request", async () => {
+    const fetchFn = vi.fn(async () => new Response(null, { status: 401 }));
+    expect(await loadFeedbackList("u1", { now: 0, fetchFn })).toEqual({ ok: false, status: 401 });
+    const offline = vi.fn(async () => Promise.reject(new Error("offline")));
+    expect(await loadFeedbackList("u1", { now: 1, fetchFn: offline })).toEqual({ ok: false, status: 0 });
+    const good = ok([item(1)]);
+    expect(await loadFeedbackList("u1", { now: 2, fetchFn: good })).toEqual({ ok: true, items: [item(1)] });
+    expect(good).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps only renderable items from the server", async () => {
+    const fetchFn = ok([item(1), { number: 2 }]);
+    expect(await loadFeedbackList("u1", { now: 0, fetchFn })).toEqual({ ok: true, items: [item(1)] });
+    resetFeedbackList();
+    const noList = vi.fn(async () => Response.json({}));
+    expect(await loadFeedbackList("u1", { now: 0, fetchFn: noList })).toEqual({ ok: true, items: [] });
+  });
+});

@@ -9,7 +9,8 @@
     "lint": "eslint",
     "seed": "tsx scripts/seed-exercises.ts",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
@@ -36,6 +37,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "^3.6.4",
+    "@vitest/coverage-v8": "5.0.4",
     "dotenv": "^18.0.7",
     "eslint": "^9",
     "eslint-config-next": "15.5.27",

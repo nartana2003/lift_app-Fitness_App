@@ -43,6 +43,7 @@ After building or changing any feature, fixing any bug, or making any other code
 5. Always fix failing tests. Find the cause and fix the code or the test; never skip, delete, loosen or ignore a failing test to get a pass.
 6. Report real results. Only call a feature done when every test passes: unit, regression and e2e. Never say a feature works without a passing e2e run.
 7. Before saying a task is done, state which tests you ran (unit, regression, e2e, `tsc`, lint) and the result of each. If any was not run, say so.
+8. Keep unit test coverage at 90% or higher at all times on lines and statements, and never let branches or functions drop below their current floors (88% and 87%, set in `lift/vitest.config.ts`). The goal is 90% on all four: raise a floor whenever coverage allows, and set all four to 90 once reached. Check it with `npm run test:coverage`. A change that drops coverage below a threshold is not done: add tests until it is back above.
 
 ## Commands (run from `lift/`)
 `npm test` (vitest run), `npx tsc --noEmit`, `npm run lint`, `npm run build`. Never run bare `vitest` (watch mode hangs) or `npm run dev`.

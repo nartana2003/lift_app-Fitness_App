@@ -1,22 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
 import { Collapsible } from "@/components/Collapsible";
 import { ReminderSettings } from "@/components/ReminderSettings";
-import { FeedbackForm } from "@/components/FeedbackForm";
-import { localDateKey, reminderSummary, useMarkedGymDates, useReminders } from "@/lib/reminders";
+import { FeedbackForm, feedbackUser } from "@/components/FeedbackForm";
+import { DEFAULT_REMINDERS, localDateKey, reminderSummary } from "@/lib/reminders";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { getRestSec, setRestSec } from "@/lib/workout";
+import { setRestSec } from "@/lib/workout";
 import { fmtClock } from "@/lib/restTimer";
 import { ageFrom, changedFields, emptyProfile, loadProfileStatus, saveProfile, type Gender, type Profile } from "@/lib/profile";
-import { resizeAvatar, setAvatar, useAvatar } from "@/lib/avatar";
-import { bmi,bmiLabel, latestMeasurement, saveMeasurement } from "@/lib/measurements";
-import { saveSettings, saveTheme, useSettings, useThemePref } from "@/lib/settings";
-import { THEME_LABELS, THEME_PREFS } from "@/lib/theme";
+import { resizeAvatar, setAvatar } from "@/lib/avatar";
+import { bmi,bmiLabel, saveMeasurement } from "@/lib/measurements";
+import { DEFAULT_SETTINGS, saveSettings, saveTheme } from "@/lib/settings";
+import { loadProfileLocal } from "@/lib/profileScreen";
+import { loadFeedbackList } from "@/lib/feedback/listCache";
+import { normalizeTheme, THEME_LABELS, THEME_PREFS } from "@/lib/theme";
 import { dispNum, fromDisplay } from "@/lib/units";
 
 const ICONS = {
@@ -44,40 +46,49 @@ const GENDERS: { v: Gender; label: string }[] = [
 
 export default function ProfilePage() {
   const router = useRouter();
-  const { unit, weekStart, suggestions, rirPrompt } = useSettings();
-  const theme = useThemePref();
-  const reminders = useReminders();
-  const plannedDates = useMarkedGymDates(localDateKey(new Date()));
+  // Everything shown from this device, read in one live query so it all appears at once.
+  const today = localDateKey(new Date());
+  const local = useLiveQuery(() => loadProfileLocal(today), [today]);
+  const { unit, weekStart, suggestions, rirPrompt } = local?.settings ?? DEFAULT_SETTINGS;
+  const theme = normalizeTheme(local?.settings.theme);
+  const reminders = local?.reminders ?? DEFAULT_REMINDERS;
+  const plannedDates = local?.plannedDates ?? [];
+  const avatar = local?.avatar ?? null;
+  const latestHeight = local?.height;
+  const latestWeight = local?.weight;
   const [profile, setProfile] = useState<Profile>(emptyProfile());
   const [height, setHeight] = useState("");
   const [weight, setWeight] = useState("");
-  const [rest, setRest] = useState(90);
+  // The rest timer picked here, shown before the saved value catches up.
+  const [restPick, setRestPick] = useState<number | null>(null);
+  const rest = restPick ?? local?.rest ?? 90;
   const [signedIn, setSignedIn] = useState(false);
   // The feedback push opens /profile?feedback=open.
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => setFeedbackOpen(new URLSearchParams(window.location.search).get("feedback") === "open"), []);
   const [status, setStatus] = useState<string | null>(null);
-  const avatar = useAvatar();
   // The profile as last loaded or saved; null until a load could be trusted. Autosave waits for it.
   const baseline = useRef<Profile | null>(null);
   // What an untrusted load put on screen, so edits made meanwhile survive the later trusted load.
   const shown = useRef<Profile>(emptyProfile());
   const [loadFailed, setLoadFailed] = useState(false);
-  // False until the first load lands, so the header shows a stable skeleton instead of placeholder text.
+  // False until the first profile load lands, so the header shows a stable skeleton instead of placeholder text.
   const [ready, setReady] = useState(false);
-
-  const latestHeight = useLiveQuery(() => latestMeasurement("height"), []);
-  const latestWeight = useLiveQuery(() => latestMeasurement("body_weight"), []);
+  // The page body waits for the profile and the device data together, then appears in one go.
+  const loaded = ready && local !== undefined;
 
   const load = useCallback(async () => {
     if (baseline.current) return;
-    const r = await loadProfileStatus();
+    // A failed local read must not leave the page on its skeleton: show an empty profile and never save it.
+    const r = await loadProfileStatus().catch(() => ({ profile: emptyProfile(), status: "error" as const, reliable: false, pending: [] as string[] }));
     let p = r.profile;
     if (supabaseConfigured) {
       try {
-        const { data } = await supabaseBrowser().auth.getUser();
-        setSignedIn(!!data.user);
-        p = { ...p, email: p.email || data.user?.email || "" };
+        // The stored session, not a server round trip: it only fills the email and the Sign out button.
+        const { data } = await supabaseBrowser().auth.getSession();
+        const user = data.session?.user;
+        setSignedIn(!!user);
+        p = { ...p, email: p.email || user?.email || "" };
       } catch {}
     }
     if (baseline.current) return;
@@ -103,7 +114,10 @@ export default function ProfilePage() {
 
   useEffect(() => {
     void load();
-    void getRestSec("").then(setRest);
+    // Start the feedback list now: the server reads Supabase and GitHub, so it is ready by the time Feedback is opened.
+    void feedbackUser().then((u) => {
+      if (u !== null) void loadFeedbackList(u);
+    });
   }, [load]);
 
   // A failed or not-ready cloud read is retried once the session appears or the device is back online.
@@ -124,10 +138,13 @@ export default function ProfilePage() {
     };
   }, [loadFailed, load]);
 
-  useEffect(() => {
-    if (latestHeight) setHeight(String(latestHeight.value));
-    if (latestWeight) setWeight(String(dispNum(latestWeight.value, unit)));
-  }, [latestHeight, latestWeight, unit]);
+  // Before paint, so the first frame with data already has the stats row (no row popping in).
+  const heightValue = latestHeight?.value;
+  const weightValue = latestWeight?.value;
+  useLayoutEffect(() => {
+    if (heightValue !== undefined) setHeight(String(heightValue));
+    if (weightValue !== undefined) setWeight(String(dispNum(weightValue, unit)));
+  }, [heightValue, weightValue, unit]);
 
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setProfile((p) => ({ ...p, [k]: v }));
   const num = (s: string) => Number(s.replace(",", "."));
@@ -188,7 +205,8 @@ export default function ProfilePage() {
       <div className="flex items-center gap-3 mb-4">
         <div className="relative shrink-0">
         <label className="size-14 rounded-full bg-accent text-accent-ink grid place-items-center text-xl font-bold shrink-0 overflow-hidden cursor-pointer focus-within:ring-2 focus-within:ring-offset-2">
-          {avatar ? (
+          {/* Empty until loaded, so the initial never flashes before the photo or the real name. */}
+          {!loaded ? null : avatar ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={avatar} alt="Profile picture" className="size-full object-cover" />
           ) : (
@@ -217,7 +235,7 @@ export default function ProfilePage() {
             <circle cx="12" cy="13" r="3.5" />
           </svg>
         </span>
-        {avatar && (
+        {loaded && avatar && (
           <button
             type="button"
             aria-label="Remove photo"
@@ -231,19 +249,21 @@ export default function ProfilePage() {
           </button>
         )}
         </div>
-        {ready ? (
+        {loaded ? (
           <div className="min-w-0">
             <p className="text-lg font-bold truncate">{profile.name.trim() || "Add your name"}</p>
             <p className="text-xs text-muted truncate">{profile.email || (supabaseConfigured ? "Not signed in" : "Saved on this device")}</p>
           </div>
         ) : (
-          <div className="min-w-0 space-y-2" aria-hidden>
-            <div className="h-5 w-32 rounded bg-black/10" />
-            <div className="h-3 w-44 rounded bg-black/10" />
+          <div className="min-w-0 space-y-2" aria-hidden data-testid="profile-skeleton">
+            <div className="h-5 w-32 rounded bg-surface-2" />
+            <div className="h-3 w-44 rounded bg-surface-2" />
           </div>
         )}
       </div>
 
+      {loaded && (
+      <>
       {(num(weight) > 0 || h > 0 || age !== null) && (
         <div className="grid grid-cols-3 gap-2 text-center mb-4">
           <Stat label="Weight" value={num(weight) > 0 ? `${num(weight)} ${unit}` : "—"} />
@@ -384,7 +404,7 @@ export default function ProfilePage() {
             value={rest}
             onChange={async (e) => {
               const v = Number(e.target.value);
-              setRest(v);
+              setRestPick(v);
               await setRestSec(null, v);
             }}
           >
@@ -411,6 +431,8 @@ export default function ProfilePage() {
         >
           Sign out
         </button>
+      )}
+      </>
       )}
     </>
   );

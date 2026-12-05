@@ -21,7 +21,8 @@ beforeEach(async () => {
 
 async function openPreferences() {
   render(<ProfilePage />);
-  fireEvent.click(screen.getByRole("button", { name: /Preferences/ }));
+  // The Profile page shows a skeleton until its data has loaded, so wait for the sections.
+  fireEvent.click(await screen.findByRole("button", { name: /Preferences/ }));
   return screen.getByRole("radiogroup", { name: "Theme" });
 }
 

@@ -19,6 +19,7 @@ const eslintConfig = [
       ".worktrees/**",
       "out/**",
       "build/**",
+      "coverage/**",
       "next-env.d.ts",
     ],
   },

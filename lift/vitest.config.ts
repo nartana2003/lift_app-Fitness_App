@@ -12,5 +12,13 @@ export default defineConfig({
     // The suite has ~170 files; on a loaded machine the 5 s default times out tests that pass alone.
     testTimeout: 20000,
     setupFiles: ["./vitest.setup.ts"],
+    // Only measured by `npm run test:coverage`; plain `npm test` does not collect coverage.
+    coverage: {
+      provider: "v8",
+      include: ["lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "app/**/*.{ts,tsx}"],
+      exclude: ["**/__tests__/**", "**/*.test.{ts,tsx}", "**/*.d.ts"],
+      // Floors at today's level; raise branches and functions to 90 as coverage grows.
+      thresholds: { lines: 90, statements: 90, branches: 88, functions: 87 },
+    },
   },
 });

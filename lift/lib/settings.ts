@@ -27,6 +27,11 @@ export function useSettings(): Settings {
   return { ...DEFAULT_SETTINGS, ...stored };
 }
 
+/** Stored settings over the defaults, read once (useSettings is the live version). */
+export async function getSettings(): Promise<Settings> {
+  return { ...DEFAULT_SETTINGS, ...((await db.meta.get(KEY))?.value as Partial<Settings> | undefined) };
+}
+
 export async function saveSettings(patch: Partial<Settings>) {
   await db.transaction("rw", db.meta, async () => {
     const cur = ((await db.meta.get(KEY))?.value as Partial<Settings> | undefined) ?? {};

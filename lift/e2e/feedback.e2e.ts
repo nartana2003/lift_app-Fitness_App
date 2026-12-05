@@ -115,7 +115,8 @@ test("replies to a feedback item from the app", async ({ page }) => {
   await openFeedback(page);
   await page.getByRole("list", { name: "Your feedback" }).getByRole("button", { name: /Dark mode please/ }).click();
   await page.getByLabel("Reply").fill("I mean a true black theme");
-  await page.getByRole("button", { name: "Reply" }).click();
+  // exact: the "New reply" chip on another item's row would also match "Reply".
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(page.getByText(/^You -/)).toBeVisible();
   expect(replies).toEqual([{ message: "I mean a true black theme" }]);
 });

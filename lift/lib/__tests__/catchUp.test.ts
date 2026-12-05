@@ -7,6 +7,7 @@ import {
   CATCH_UP_NAME,
   MAX_PER_DAY,
   MAX_SETS,
+  MAX_SETS_PER_DAY,
   historyCounts,
   isCatchUpRoutine,
   pickTrainingDays,
@@ -43,6 +44,7 @@ const CATALOGUE = [
 ];
 
 // Week of Mon 12 Oct 2026; "today" is Wednesday.
+const TUE = "2026-10-13";
 const WED = "2026-10-14";
 const THU = "2026-10-15";
 const FRI = "2026-10-16";
@@ -441,6 +443,111 @@ describe("planCatchUp: rules for picks", () => {
     ];
     const plan = planCatchUp(input({ behind, planned: [row(WED, null)] }));
     expect(plan.additions.map((a) => a.muscle)).toEqual(["Glutes", "Chest"]);
+  });
+});
+
+describe("planCatchUp: sets per day", () => {
+  // Row, squat and bench at `sets` each: 3 x 8 = 24 sets is exactly the cap.
+  const heavy = (sets: number) => new Map([["heavy", routine("Heavy", ["row", "squat", "bench"], sets)]]);
+  const total = (p: ReturnType<typeof planCatchUp>) => p.additions.reduce((n, a) => n + a.sets, 0);
+
+  it("is 24 sets", () => {
+    expect(MAX_SETS_PER_DAY).toBe(24);
+  });
+
+  it("skips a day at the cap, even for extra sets, and spills the sets to the next day", () => {
+    const plan = planCatchUp(input({ routines: heavy(8), planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 11 }] }));
+    expect(plan.covered).toEqual([{ muscle: "Chest", sets: 8 }]);
+    expect(plan.additions).toHaveLength(1);
+    expect(plan.additions[0]).toMatchObject({ exercise_id: "bench", date: FRI, sets: 3, in_routine: false });
+    expect(plan.unmet).toEqual([]);
+  });
+
+  it("keeps the old placement on a day under the cap", () => {
+    // 21 planned sets: the chest sets still go to the push exercise on that day, as before.
+    const plan = planCatchUp(input({ routines: heavy(7), planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 10 }] }));
+    expect(plan.additions).toEqual([{ exercise_id: "bench", muscle: "Chest", date: WED, sets: 3, reason: "Brings Chest to target", in_routine: true }]);
+  });
+
+  it("fills a day up to the cap, then reports the rest as unmet", () => {
+    // 21 planned sets: one 3-set piece brings the day to 24, so nothing else fits.
+    const plan = planCatchUp(input({ routines: heavy(7), planned: [row(WED, "heavy")], sessionsPerWeek: 1, behind: [{ muscle: "Biceps", remaining: 6 }, { muscle: "Glutes", remaining: 3 }] }));
+    expect(plan.additions).toEqual([expect.objectContaining({ exercise_id: "curl", date: WED, sets: 3 })]);
+    expect(plan.unmet).toEqual([{ muscle: "Biceps", sets: 3 }, { muscle: "Glutes", sets: 3 }]);
+  });
+
+  it("reports every set as unmet when every day is at the cap", () => {
+    const routines = new Map([...heavy(8), ["heavy2", routine("Heavy 2", ["row", "squat", "bench"], 8)]]);
+    const plan = planCatchUp(input({ routines, planned: [row(WED, "heavy"), row(FRI, "heavy2")], sessionsPerWeek: 2, behind: [{ muscle: "Biceps", remaining: 6 }, { muscle: "Glutes", remaining: 3 }] }));
+    expect(plan.additions).toEqual([]);
+    expect(plan.unmet).toEqual([{ muscle: "Biceps", sets: 6 }, { muscle: "Glutes", sets: 3 }]);
+    expect(plan.noSessionsLeft).toBe(false);
+  });
+
+  it("never plans a day past the cap with a new exercise or extra sets", () => {
+    const behind: CatchUpInput["behind"] = (["Chest", "Back", "Quads", "Glutes", "Biceps"] as MuscleGroup[]).map((muscle) => ({ muscle, remaining: 30 }));
+    const plan = planCatchUp(input({ routines: heavy(6), behind, planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2 }));
+    // A day only takes a piece (at most 3 sets) while it is under the cap, so it ends below cap + 3.
+    const routineSets = new Map([[WED, 18], [FRI, 0]]);
+    for (const d of plan.trainingDays) {
+      const sets = routineSets.get(d)! + plan.additions.filter((a) => a.date === d).reduce((n, a) => n + a.sets, 0);
+      expect(sets).toBeGreaterThanOrEqual(MAX_SETS_PER_DAY);
+      expect(sets).toBeLessThan(MAX_SETS_PER_DAY + 3);
+    }
+    expect(total(plan) + plan.unmet.reduce((n, u) => n + u.sets, 0) + plan.covered.reduce((n, c) => n + c.sets, 0)).toBe(150);
+  });
+});
+
+describe("planCatchUp: recovery", () => {
+  const push = new Map([["push", routine("Push", ["bench"])]]);
+
+  it("puts a second piece on a day that is not next to the first", () => {
+    const plan = planCatchUp(input({ planned: [row(WED, null), row(THU, null), row(SAT, null)], behind: [{ muscle: "Chest", remaining: 6 }] }));
+    expect(plan.trainingDays).toEqual([WED, THU, SAT]);
+    expect(plan.additions.map((a) => a.date)).toEqual([WED, SAT]);
+  });
+
+  it("stacks a second piece on the same day rather than the day after", () => {
+    const plan = planCatchUp(input({ planned: [row(WED, null), row(THU, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 6 }] }));
+    expect(plan.additions.map((a) => a.date)).toEqual([WED, WED]);
+    expect(plan.unmet).toEqual([]);
+  });
+
+  it("avoids the day after a done workout that trained the muscle", () => {
+    const plan = planCatchUp(input({ routines: push, planned: [row(TUE, "push", "done"), row(WED, null), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(plan.additions).toHaveLength(1);
+    expect(plan.additions[0].date).toBe(FRI);
+  });
+
+  it("avoids the day before or after a planned routine that trains the muscle", () => {
+    // Wednesday's routine trains chest but is at the set cap, so Thursday (next to it) loses to Saturday.
+    const routines = new Map([["heavy", routine("Heavy", ["row", "squat", "bench"], 8)]]);
+    const plan = planCatchUp(input({ routines, planned: [row(WED, "heavy"), row(THU, null), row(SAT, null)], behind: [{ muscle: "Chest", remaining: 11 }] }));
+    expect(plan.additions.map((a) => a.date)).toEqual([SAT]);
+    const before = planCatchUp(input({ routines, planned: [row(TUE, null), row(WED, "heavy"), row(SAT, null)], days: [TUE, ...DAYS], behind: [{ muscle: "Chest", remaining: 11 }] }));
+    expect(before.additions.map((a) => a.date)).toEqual([SAT]);
+  });
+
+  it("does not count a missed day that was only planned, never done", () => {
+    // Tuesday was planned but not trained, so Wednesday is still the first choice.
+    const plan = planCatchUp(input({ routines: push, planned: [row(TUE, "push"), row(WED, null), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(plan.additions[0].date).toBe(WED);
+  });
+
+  it("still uses the day next to it when nothing else fits", () => {
+    const only = planCatchUp(input({ routines: push, planned: [row(TUE, "push", "done"), row(WED, null)], sessionsPerWeek: 1, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(only.additions).toEqual([expect.objectContaining({ date: WED, sets: 3 })]);
+    expect(only.unmet).toEqual([]);
+    // The other day is at the set cap, so the day after the chest workout is used.
+    const routines = new Map([...push, ["heavy", routine("Heavy", ["row", "squat", "hip-thrust"], 8)]]);
+    const capped = planCatchUp(input({ routines, planned: [row(TUE, "push", "done"), row(WED, null), row(FRI, "heavy")], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(capped.additions).toEqual([expect.objectContaining({ date: WED, sets: 3 })]);
+  });
+
+  it("keeps the day whose routine trains the muscle first, even next to another one", () => {
+    const routines = new Map([["push", routine("Push", ["bench"])], ["push2", routine("Push 2", ["bench"])]]);
+    const plan = planCatchUp(input({ routines, planned: [row(WED, "push"), row(THU, "push2"), row(SAT, null)], behind: [{ muscle: "Chest", remaining: 5 }] }));
+    expect(plan.additions.every((a) => a.date === WED && a.exercise_id === "bench" && a.in_routine)).toBe(true);
   });
 });
 

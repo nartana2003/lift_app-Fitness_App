@@ -11,6 +11,7 @@
  * once.
  */
 import type { ReminderSettings, SnoozeMin } from "../reminders";
+import { creditSets, type CreditMuscles } from "../muscleCredit";
 import { goalProgress } from "../stats";
 import { DEFAULT_WINDOW_MIN, localParts, normalizeServerReminder, safeTimeZone, shiftDate, timeForDate, zonedInstant, type ServerReminder } from "./schedule";
 
@@ -73,13 +74,14 @@ const snoozing = (r: NudgeReminder, now: Date) => !!r.snoozedUntil && Date.parse
 
 /**
  * "Behind on weekly goal" due in the window ending at `now`, or null.
- * `muscleOf` gives an exercise's primary muscle groups (sets are credited to
- * each, like periodStats() in lib/progress.ts); warm-ups do not count.
+ * `muscleOf` gives an exercise's muscles; sets are credited like periodStats()
+ * in lib/progress.ts (creditSets: 1 per primary, half per secondary muscle);
+ * warm-ups do not count.
  */
 export function behindDue(
   raw: unknown,
   data: Pick<NudgeData, "weekSets" | "targets">,
-  muscleOf: (exerciseId: string) => readonly string[],
+  muscleOf: (exerciseId: string) => CreditMuscles | undefined,
   now: Date,
   timeZone: string,
   windowMin: number = DEFAULT_WINDOW_MIN,
@@ -100,13 +102,14 @@ export function behindDue(
     if (!Number.isFinite(t) || t > nowMs) continue;
     const day = localParts(new Date(t), tz).date;
     if (day < monday || day > date) continue;
-    for (const m of muscleOf(s.exercise_id)) sets[m] = (sets[m] ?? 0) + 1;
+    creditSets(sets, muscleOf(s.exercise_id));
   }
   const targets: Record<string, number> = {};
   for (const [m, n] of Object.entries(data.targets)) if (Number.isInteger(n) && n > 0) targets[m] = n;
   const short = goalProgress(sets, targets).filter((g) => g.remaining > 0);
   if (!short.length) return null;
-  return { kind: "behind", date, setsLeft: short.reduce((a, g) => a + g.remaining, 0), muscles: short.length };
+  // Half sets from secondary muscles round up: only whole sets can be done.
+  return { kind: "behind", date, setsLeft: Math.ceil(short.reduce((a, g) => a + g.remaining, 0)), muscles: short.length };
 }
 
 export type NudgePayload = { title: string; body: string; url: string; tag: string; kind: "reminder" };

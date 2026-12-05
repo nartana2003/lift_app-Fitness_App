@@ -29,6 +29,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCronAuthorized } from "../cronAuth";
+import type { CreditMuscles } from "../muscleCredit";
 import { adminConfiguredFrom, toPushSub, vapidConfiguredFrom, type PushEnv, type PushSub } from "./endpoint";
 import { behindDue, normalizeNudgeReminder, nudgePayload, reminderActions, type NudgeData } from "./nudges";
 import { signActionToken } from "./reminderAction";
@@ -65,8 +66,8 @@ export interface NudgeStore {
 /** Optional parts of the job; without them only the gym-day reminder is sent, with no buttons. */
 export type ReminderJobExtras = {
   nudges?: NudgeStore;
-  /** Primary muscle groups of an exercise id (for the "behind" nudge). */
-  muscleOf?: (exerciseId: string) => readonly string[];
+  /** Muscles of an exercise id (for the "behind" nudge): a list is primary only, an exercise also credits its secondary muscles. */
+  muscleOf?: (exerciseId: string) => CreditMuscles | undefined;
   /** Signs a Skip / Snooze token for a user and local date. */
   signAction?: (userId: string, date: string) => string;
 };

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the unit suite with coverage and blocks the push if a test fails or coverage drops below
+# the thresholds in lift/vitest.config.ts. Slow (several minutes): it runs every unit test.
+root="$(git rev-parse --show-toplevel)"
+cd "$root/lift" || exit 1
+
+echo "pre-push: npm run test:coverage"
+npm run test:coverage || { echo "pre-push: tests or coverage failed, push blocked"; exit 1; }
