@@ -87,7 +87,8 @@ describe("exercise detail page: rename", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText(/Originally/)).toHaveTextContent("Originally “Barbell Squat”");
-    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+    // Focus goes back in the sheet's unmount cleanup, which can land after the heading update under load.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
   });
 
   it("saves with Enter and does not save an empty name", async () => {

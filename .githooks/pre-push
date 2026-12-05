@@ -4,5 +4,11 @@
 root="$(git rev-parse --show-toplevel)"
 cd "$root/lift" || exit 1
 
+# Own report folder per push: Vitest allows one coverage run per folder, so two pushes or a manual
+# coverage run at the same time would otherwise fail with "reports directory is already in use".
+dir="$(mktemp -d)"
+trap 'rm -r "$dir"' EXIT
+out="$(cygpath -m "$dir" 2>/dev/null || echo "$dir")"
+
 echo "pre-push: npm run test:coverage"
-npm run test:coverage || { echo "pre-push: tests or coverage failed, push blocked"; exit 1; }
+npm run test:coverage -- --coverage.reportsDirectory="$out" || { echo "pre-push: tests or coverage failed, push blocked"; exit 1; }
