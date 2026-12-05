@@ -11,7 +11,8 @@ export function AddToWorkoutButton({ exerciseId }: { exerciseId: string }) {
   const [busy, setBusy] = useState(false);
   // null when no workout is running; undefined until the first read.
   const active = useLiveQuery(async () => (await getActive()) ?? null, []);
-  if (active === undefined) return null;
+  // Rendered (disabled) while loading so the page does not shift when it appears.
+  const loading = active === undefined;
   const inWorkout = !!active?.exercises.some((e) => e.exercise_id === exerciseId);
 
   async function add() {
@@ -28,7 +29,7 @@ export function AddToWorkoutButton({ exerciseId }: { exerciseId: string }) {
   }
 
   return (
-    <button className="btn-primary w-full mt-4" disabled={busy || inWorkout} onClick={add}>
+    <button className="btn-primary w-full mt-4" disabled={loading || busy || inWorkout} onClick={add}>
       <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={inWorkout ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
       </svg>

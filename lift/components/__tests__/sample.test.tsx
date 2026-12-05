@@ -19,6 +19,11 @@ describe("component test capability (PageHeader)", () => {
     expect(screen.getByLabelText("Back")).toHaveAttribute("href", "/exercises");
   });
 
+  it("gives the back link a 44px tap target without moving the icon or growing the header", () => {
+    render(<PageHeader title="Exercise" back="/exercises" />);
+    expect(screen.getByLabelText("Back")).toHaveClass("size-11", "-ml-2.5", "-mr-1.5", "-my-1.5");
+  });
+
   it("renders the right slot", () => {
     render(<PageHeader title="Profile" right={<button>Edit</button>} />);
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();

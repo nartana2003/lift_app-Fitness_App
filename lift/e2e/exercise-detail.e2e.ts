@@ -44,7 +44,7 @@ test("exercise detail shows progress, records and history, and adds to a workout
 
   // History is collapsed and says 1 session.
   await expect(page.getByText("1 session", { exact: true })).toBeVisible();
-  await expect(page.locator("details").first()).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("button", { name: /History/ })).toHaveAttribute("aria-expanded", "false");
 
   // The TikTok button is not the old pink.
   const tiktok = page.getByRole("link", { name: "Watch on TikTok" });

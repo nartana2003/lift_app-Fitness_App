@@ -5,7 +5,7 @@ import { exerciseSessions } from "@/lib/history";
 import { useSettings } from "@/lib/settings";
 import { fmtWeight } from "@/lib/units";
 
-type Record = { label: string; value: string; when: string; detail?: string };
+type PrRecord = { label: string; value: string; when: string; detail?: string };
 
 /** Your records for one exercise: heaviest set and most reps. */
 export function PrHistory({ exerciseId }: { exerciseId: string }) {
@@ -30,7 +30,7 @@ export function PrHistory({ exerciseId }: { exerciseId: string }) {
     }
   }
 
-  const records: Record[] = [];
+  const records: PrRecord[] = [];
   if (heaviest.weight > 0)
     records.push({ label: "Heaviest", value: fmtWeight(heaviest.weight, unit), detail: `${heaviest.reps} reps`, when: heaviest.when });
   if (mostReps.reps > 0)

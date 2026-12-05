@@ -73,16 +73,24 @@ describe("SessionLog", () => {
     expect(await screen.findByText("1 session")).toBeInTheDocument();
   });
 
-  it("counts several sessions and lists them inside the collapsed details", async () => {
+  it("counts several sessions in a collapsed Collapsible and lists them when opened", async () => {
     await session("2026-11-03T09:00:00.000Z", [[10, 20]]);
     await session("2026-11-10T09:00:00.000Z", [[8, 23], [9, 23]]);
     const { container } = render(<SessionLog exerciseId={EX} />);
     expect(await screen.findByText("2 sessions")).toBeInTheDocument();
-    const details = container.querySelector("details")!;
-    expect(details.open).toBe(false);
-    expect(within(details).getByText("8×23, 9×23")).toBeInTheDocument();
+    expect(container.querySelector("details")).toBeNull();
+    const toggle = screen.getByRole("button", { name: /History/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("8×23, 9×23")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const list = screen.getByRole("list");
+    expect(within(list).getByText("8×23, 9×23")).toBeInTheDocument();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     // Just the date and the sets: no est. 1RM column.
-    expect(details.textContent).not.toMatch(/30|1RM/);
+    expect(list.textContent).not.toMatch(/30|1RM/);
+    fireEvent.click(toggle);
+    expect(screen.queryByText("8×23, 9×23")).not.toBeInTheDocument();
   });
 });
 
@@ -111,10 +119,22 @@ describe("PrHistory", () => {
   });
 });
 
+/** The button once the running-workout read has finished (it is disabled until then). */
+async function readyButton(name: string) {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe("AddToWorkoutButton", () => {
+  it("is already on the page, disabled, while the workout is still loading so nothing shifts", () => {
+    render(<AddToWorkoutButton exerciseId={EX} />);
+    expect(screen.getByRole("button", { name: "Add to workout" })).toBeDisabled();
+  });
+
   it("starts a workout with the exercise and opens it when none is running", async () => {
     render(<AddToWorkoutButton exerciseId={EX} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add to workout" }));
+    fireEvent.click(await readyButton("Add to workout"));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     expect((await getActive())!.exercises.map((e) => e.exercise_id)).toEqual([EX]);
   });
@@ -122,7 +142,7 @@ describe("AddToWorkoutButton", () => {
   it("adds to the running workout in place, then shows it is in the workout", async () => {
     await startWorkout({ exercises: [{ exercise_id: "bench" }] });
     render(<AddToWorkoutButton exerciseId={EX} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add to workout" }));
+    fireEvent.click(await readyButton("Add to workout"));
     expect(await screen.findByRole("button", { name: "In your workout" })).toBeDisabled();
     expect((await getActive())!.exercises.map((e) => e.exercise_id)).toEqual(["bench", EX]);
     expect(push).not.toHaveBeenCalled();

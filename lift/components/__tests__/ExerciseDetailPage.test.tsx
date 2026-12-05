@@ -1,0 +1,282 @@
+// @vitest-environment jsdom
+import { Suspense } from "react";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { db } from "@/lib/offline/db";
+import { createCustomExercise } from "@/lib/customExercises";
+import { renameExercise } from "@/lib/renames";
+
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace, back: vi.fn() }),
+  usePathname: () => "/exercises/squat",
+}));
+
+const { default: ExerciseDetail } = await import("@/app/(tabs)/exercises/[id]/page");
+
+const SQUAT = {
+  id: "squat", name: "Barbell Squat", muscle_groups: ["Quads"], secondary_groups: ["Glutes"], equipment: "Barbell", category: "strength",
+  mechanic: null, force: null, level: "beginner", instructions: [], image_urls: ["https://img.test/s0.jpg", "https://img.test/s1.jpg"],
+  tiktok_url: "https://www.tiktok.com/search?q=squat",
+};
+
+// The catalogue is fetched once per module; the first test holds it back to see the loading state.
+let releaseCatalogue: () => void = () => {};
+beforeAll(() => {
+  const ready = new Promise<void>((r) => (releaseCatalogue = r));
+  vi.stubGlobal("fetch", vi.fn(() => ready.then(() => ({ json: () => Promise.resolve([SQUAT]) }))));
+});
+afterAll(() => vi.unstubAllGlobals());
+
+beforeEach(async () => {
+  replace.mockReset();
+  await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+async function open(id: string, from?: string) {
+  await act(async () => {
+    render(
+      <Suspense fallback={null}>
+        <ExerciseDetail params={Promise.resolve({ id })} searchParams={Promise.resolve({ from })} />
+      </Suspense>,
+    );
+  });
+}
+
+const dialog = () => screen.getByRole("dialog");
+
+describe("exercise detail page: loading and not found", () => {
+  it("shows the header with a back link and a loading message until the catalogue arrives", async () => {
+    await open("squat", "workout");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading exercise");
+    expect(screen.getByLabelText("Back")).toHaveAttribute("href", "/workout");
+    await act(async () => releaseCatalogue());
+    expect(await screen.findByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("says the exercise was not found under the header", async () => {
+    await open("nope");
+    expect(await screen.findByText(/Exercise not found/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Not found" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Back")).toHaveAttribute("href", "/exercises");
+  });
+});
+
+describe("exercise detail page: rename", () => {
+  it("Rename is a real pill button without an underline", async () => {
+    await open("squat");
+    const rename = await screen.findByRole("button", { name: "Rename" });
+    expect(rename).toHaveAttribute("type", "button");
+    expect(rename).toHaveClass("rounded-full", "bg-surface-2", "min-h-11", "text-sm", "font-semibold");
+    expect(rename).not.toHaveClass("underline");
+  });
+
+  it("opens a labelled modal dialog with focus in the name field, saves, and gives focus back", async () => {
+    await open("squat");
+    const rename = await screen.findByRole("button", { name: "Rename" });
+    rename.focus();
+    fireEvent.click(rename);
+    expect(dialog()).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("dialog", { name: "Rename exercise" })).toBeInTheDocument();
+    const input = screen.getByRole("textbox", { name: "Exercise name" });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Barbell Squat");
+    fireEvent.change(input, { target: { value: "  Back Squat  " } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save name" })));
+    expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/Originally/)).toHaveTextContent("Originally “Barbell Squat”");
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  it("saves with Enter and does not save an empty name", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "Exercise name" });
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    expect(dialog()).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "Low Bar Squat" } });
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Low Bar Squat" })).toBeInTheDocument();
+  });
+
+  it("Cancel, Escape and a tap outside all close without renaming", async () => {
+    await open("squat");
+    const rename = await screen.findByRole("button", { name: "Rename" });
+
+    rename.focus();
+    fireEvent.click(rename);
+    fireEvent.change(screen.getByRole("textbox", { name: "Exercise name" }), { target: { value: "Nope" } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(rename).toHaveFocus();
+
+    fireEvent.click(rename);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(rename).toHaveFocus();
+
+    fireEvent.click(rename);
+    fireEvent.click(dialog()); // inside the sheet: stays open
+    expect(dialog()).toBeInTheDocument();
+    fireEvent.click(dialog().parentElement!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    expect(screen.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
+    expect(await db.meta.get("renames")).toBeUndefined();
+  });
+
+  it("keeps Tab and Shift+Tab inside the dialog", async () => {
+    await renameExercise("squat", "Back Squat");
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "Exercise name" });
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    const save = within(dialog()).getByRole("button", { name: "Save name" });
+    expect(input).toHaveFocus();
+
+    // Shift+Tab on the first control wraps to the last.
+    expect(fireEvent.keyDown(document, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(cancel).toHaveFocus();
+    // Tab on the last control wraps to the first.
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(false);
+    expect(input).toHaveFocus();
+    // In the middle the browser moves focus as usual.
+    save.focus();
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(document, { key: "Tab", shiftKey: true })).toBe(true);
+    // Focus that escaped the sheet is pulled back in, either way.
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(input).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(cancel).toHaveFocus();
+  });
+
+  it("skips a disabled Save when wrapping", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Exercise name" }), { target: { value: "" } });
+    within(dialog()).getByRole("button", { name: "Cancel" }).focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(screen.getByRole("textbox", { name: "Exercise name" })).toHaveFocus();
+  });
+
+  it("other keys do not close the sheet", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    fireEvent.keyDown(document, { key: "a" });
+    expect(dialog()).toBeInTheDocument();
+  });
+
+  it("resets a renamed exercise to its original name", async () => {
+    await renameExercise("squat", "Back Squat");
+    await open("squat");
+    expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset to “Barbell Squat”" })));
+    expect(await screen.findByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
+    expect(screen.queryByText(/Originally/)).not.toBeInTheDocument();
+  });
+
+  it("offers no reset for an exercise that was never renamed", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    expect(within(dialog()).queryByRole("button", { name: /Reset to/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("exercise detail page: delete and links", () => {
+  it("a built-in exercise has no delete button and links to TikTok", async () => {
+    await open("squat");
+    await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    expect(screen.queryByRole("button", { name: "Delete exercise" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Watch on TikTok" })).toHaveAttribute("href", SQUAT.tiktok_url);
+  });
+
+  it("deletes a custom exercise from a destructive, labelled sheet", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
+    await open(row.id);
+    const del = await screen.findByRole("button", { name: "Delete exercise" });
+    expect(del).toHaveClass("text-bad");
+    fireEvent.click(del);
+    expect(screen.getByRole("dialog", { name: "Delete Cable Kickback?" })).toHaveAttribute("aria-modal", "true");
+    const confirm = within(dialog()).getByRole("button", { name: "Delete" });
+    expect(confirm).toHaveClass("text-bad");
+    expect(confirm).not.toHaveClass("btn-primary");
+    // Focus starts on Cancel, not on the destructive button.
+    expect(within(dialog()).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await act(async () => fireEvent.click(confirm));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/exercises"));
+    expect(await db.custom_exercises.get(row.id)).toBeUndefined();
+  });
+
+  it("Enter on the opened delete sheet does not delete", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback" });
+    await open(row.id);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete exercise" }));
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    // Enter activates the focused button: Cancel.
+    fireEvent.keyDown(cancel, { key: "Enter" });
+    fireEvent.click(cancel);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await db.custom_exercises.get(row.id)).toBeDefined();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("Cancel and Escape keep the custom exercise", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback" });
+    await open(row.id);
+    const del = await screen.findByRole("button", { name: "Delete exercise" });
+    del.focus();
+    fireEvent.click(del);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(del).toHaveFocus();
+    fireEvent.click(del);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await db.custom_exercises.get(row.id)).toBeDefined();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("the original-video link has an icon, not a text glyph", async () => {
+    const row = await createCustomExercise({ name: "Video Press", video_url: "https://www.tiktok.com/@a/video/1" });
+    await open(row.id);
+    const link = await screen.findByRole("link", { name: "Watch original TikTok video" });
+    expect(link).toHaveAttribute("href", "https://www.tiktok.com/@a/video/1");
+    expect(link.textContent).not.toContain("▶");
+    expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("link", { name: "Watch on TikTok" })).not.toBeInTheDocument();
+  });
+
+  it("an unknown video platform still gets a plain watch link", async () => {
+    const row = await createCustomExercise({ name: "Video Row", video_url: "https://example.com/v.mp4" });
+    await open(row.id);
+    expect(await screen.findByRole("link", { name: "Watch the original video" })).toHaveAttribute("href", "https://example.com/v.mp4");
+  });
+});
+
+describe("exercise detail page: secondary muscles", () => {
+  it("shows the secondary muscles after the primary ones", async () => {
+    await open("squat");
+    await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    const group = screen.getByRole("group", { name: "Secondary muscles" });
+    expect(within(group).getByText("Secondary")).toBeInTheDocument();
+    expect(within(group).getByText("Glutes")).toBeInTheDocument();
+    expect(screen.getByText("Quads")).toBeInTheDocument();
+  });
+
+  it("shows nothing extra when there are none", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
+    await open(row.id);
+    await screen.findByRole("heading", { level: 1, name: "Cable Kickback" });
+    expect(screen.queryByRole("group", { name: "Secondary muscles" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Secondary")).not.toBeInTheDocument();
+  });
+});
