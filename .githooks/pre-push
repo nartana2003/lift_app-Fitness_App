@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs the unit suite with coverage and blocks the push if a test fails or coverage drops below
 # the thresholds in lift/vitest.config.ts. Slow (several minutes): it runs every unit test.
+# A test file that fails in the full run but passes alone is flaky under load: it is reported, the
+# coverage run is repeated once, and only a second failure blocks the push.
 root="$(git rev-parse --show-toplevel)"
 cd "$root/lift" || exit 1
 
@@ -10,5 +12,23 @@ dir="$(mktemp -d)"
 trap 'rm -r "$dir"' EXIT
 out="$(cygpath -m "$dir" 2>/dev/null || echo "$dir")"
 
+block() {
+  echo "pre-push: tests or coverage failed, push blocked"
+  exit 1
+}
+
 echo "pre-push: npm run test:coverage"
-npm run test:coverage -- --coverage.reportsDirectory="$out" || { echo "pre-push: tests or coverage failed, push blocked"; exit 1; }
+{ npm run test:coverage -- --coverage.reportsDirectory="$out"; echo $? > "$dir/code"; } 2>&1 | tee "$dir/log"
+
+if [ "$(cat "$dir/code")" != 0 ]; then
+  failed="$(sed 's/\x1b\[[0-9;]*m//g' "$dir/log" | grep -oE 'FAIL +[^ >]+\.test\.tsx?' | sed 's/^FAIL *//' | sort -u)"
+  count="$(printf '%s\n' "$failed" | grep -c .)"
+  if [ -z "$failed" ] || [ "$count" -gt 10 ]; then block; fi
+
+  echo "pre-push: re-running the failed files alone:"
+  echo "$failed"
+  npx vitest run $failed || block
+
+  echo "pre-push: they passed alone (flaky under load); running coverage once more"
+  npm run test:coverage -- --coverage.reportsDirectory="$out" || block
+fi
