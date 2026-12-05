@@ -64,7 +64,8 @@ describe("Profile > Reminders: time for each day", () => {
     expect(buttons).toHaveLength(2);
     fireEvent.click(buttons[0]); // Wed comes first (Monday-first order)
     await waitFor(async () => expect((await stored())?.dayTimes).toEqual({ 4: "17:00" }));
-    expect((screen.getByLabelText("Time on Wed") as HTMLInputElement).value).toBe("18:00");
+    // The stored value lands before the input re-renders, so wait for the screen too.
+    await waitFor(() => expect((screen.getByLabelText("Time on Wed") as HTMLInputElement).value).toBe("18:00"));
   });
 
   it("changing the default time changes only the days without their own time", async () => {
@@ -73,7 +74,7 @@ describe("Profile > Reminders: time for each day", () => {
     fireEvent.change(await screen.findByLabelText("Reminder time"), { target: { value: "19:00" } });
     await waitFor(async () => expect((await stored())?.time).toBe("19:00"));
     expect((await screen.findByLabelText("Time on Wed") as HTMLInputElement).value).toBe("06:00");
-    expect((screen.getByLabelText("Time on Thu") as HTMLInputElement).value).toBe("19:00");
+    await waitFor(() => expect((screen.getByLabelText("Time on Thu") as HTMLInputElement).value).toBe("19:00"));
   });
 
   it("unpicking a day drops its own time", async () => {
