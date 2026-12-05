@@ -143,15 +143,17 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-[1.5rem_1fr] gap-x-3 px-2 mt-4 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <div className="grid grid-cols-[1.5rem_1fr_auto] gap-x-3 px-2 mt-4 text-[11px] font-semibold uppercase tracking-wide text-muted">
                 <span>Set</span>
                 <span>Weight &amp; reps</span>
+                <span />
               </div>
               <ul className="mt-1">
                 {e.sets.map((s, i) => (
-                  <li key={s.id} className={`grid grid-cols-[1.5rem_1fr] gap-x-3 items-start rounded-lg px-2 py-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
+                  <li key={s.id} className={`grid grid-cols-[1.5rem_1fr_auto] gap-x-3 items-center rounded-lg px-2 py-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
                     <span className="text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
-                    <div className="min-w-0">
+                    {/* No min-w-0: the weight cell keeps its content width and the badges wrap instead. */}
+                    <div>
                       {editing ? (
                         <div className="flex items-center gap-2">
                           <WeightInput
@@ -165,19 +167,22 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                             onBlur={(ev) => saveSet(s, { reps: Number(ev.target.value) || 0 })} />
                         </div>
                       ) : (
-                        <p className="text-sm font-medium">{dispNum(s.weight, unit)}{unit} × {s.reps}</p>
-                      )}
-                      {!!earned?.[i]?.filter(shown).length && (
-                        <ul className="flex flex-wrap gap-1 mt-1" aria-label="Records">
-                          {earned[i].filter(shown).map((t) => (
-                            <li key={t} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium">
-                              <TrophyIcon />
-                              {PR_SHORT[t]}
-                            </li>
-                          ))}
-                        </ul>
+                        <p className="text-sm font-medium whitespace-nowrap">{dispNum(s.weight, unit)}{unit} × {s.reps}</p>
                       )}
                     </div>
+                    {/* Record badges sit on the right of the set row, so the row keeps its height. */}
+                    {earned?.[i]?.filter(shown).length ? (
+                      <ul className="flex flex-wrap justify-end gap-1" aria-label="Records">
+                        {earned[i].filter(shown).map((t) => (
+                          <li key={t} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium">
+                            <TrophyIcon />
+                            {PR_SHORT[t]}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span />
+                    )}
                   </li>
                 ))}
               </ul>
