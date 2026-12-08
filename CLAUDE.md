@@ -63,8 +63,18 @@ When creating or updating any prompt `.md` file, always follow these guidelines:
 
 ## How to work on an issue or feature
 When asked to fix a GitHub issue or build a feature, do not write the code in the main conversation. Follow these steps:
+0. Batch related work. When several requests are queued, group those that touch the same screen, files or area into one builder run, one final gate, one review and one merge. Keep these safeguards so a batch stays safe:
+   - Cap a batch at about 3 related changes, or whatever one reviewer can read in one pass. Split a larger one.
+   - Keep risky work out of a batch: sync, login or email links, AI routes, migrations. Those run alone.
+   - The builder makes one logical piece at a time and tells the committer how to split the files, so each piece is its own commit when the files are separable.
+   - The reviewer reports blockers per piece. Only the piece with a blocker goes back to the builder; the passing pieces are not redone or held up.
+   - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
 1. For anything bigger than a small fix, plan first and get the user's approval.
-2. Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
+2. Choose the builder's model when you start it (the Agent tool's `model` setting; the agent file defaults to opus):
+   - Use `sonnet` (Sonnet 5.5) for simple work: label, wording, spacing or styling changes, small UI tweaks, easy changes in one or two files, and simple bug fixes with an obvious cause.
+   - Use `opus` (Opus 5.5) for complex work: new features, changes across several files or screens, logic in `lib/`, sync, login, AI routes, migrations, hard or unclear bugs, and anything where the cause is not yet known.
+   - When unsure, use `opus`. If a `sonnet` run fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
+   Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
 3. Run the `reviewer` agent on the diff. Fix every blocker, then review again.
 4. If the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`, also run the `offline-sync-reviewer` agent. For risky work (sync, login or email links, AI routes, migrations) also run the `qa` agent.
 5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task, pushes the branch, then merges it into `main` and pushes `main` (the user's standing instruction). If the reviewer says REWORK, go back to step 2 and do not commit.
