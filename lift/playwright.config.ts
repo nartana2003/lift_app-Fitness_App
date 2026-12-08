@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 // E2E runs against the PRODUCTION build (`npm run build` first), served by
-// `next start`. Never `next dev` (project rule). Uses the installed Edge, so
-// no browser download is needed. Specs are named *.e2e.ts so Vitest ignores them.
+// `next start`. Never `next dev` (project rule). Uses the installed Chrome
+// (the cloud workspace has Chrome but not Edge), so no browser download is needed. Specs are named *.e2e.ts so Vitest ignores them.
 // Parallel testers each use their own port (E2E_PORT); the default is 3100.
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 
@@ -15,7 +15,7 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: `http://localhost:${PORT}`,
-    channel: "msedge",
+    channel: "chrome",
     viewport: { width: 390, height: 844 },
     trace: "off",
   },

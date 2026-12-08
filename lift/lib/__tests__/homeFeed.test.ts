@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exerciseCaption, exerciseThumb, recordsBySet, recordsByWorkout, type FeedWorkout } from "../homeFeed";
+import { exerciseCaption, exerciseThumb, recordGainsBySet, recordsBySet, recordsByWorkout, type FeedWorkout } from "../homeFeed";
 import type { SetLike } from "../prs";
 
 const sets = (n: number, weight: number, reps = 8, is_warmup = false): SetLike[] =>
@@ -148,5 +148,70 @@ describe("records per set", () => {
     const b = wk("b", 8, [ex("b1", "bench", sets(1, 60))]);
     expect(recordsBySet([b, a]).get("b1")![0].length).toBeGreaterThan(0);
     expect(recordsBySet([b, a]).get("a1")).toEqual([[]]);
+  });
+});
+
+describe("record gains per set", () => {
+  const ex = (id: string, exercise_id: string, s: SetLike[]) => ({ id, exercise_id, sets: s });
+  const wk = (id: string, day: number, exercises: ReturnType<typeof ex>[]) => ({ id, started_at: `2026-10-${String(day).padStart(2, "0")}T10:00:00.000Z`, exercises });
+  const one = (reps: number, weight: number, is_warmup = false): SetLike => ({ reps, weight, is_warmup });
+
+  it("gives no gains the first time an exercise is logged", () => {
+    expect(recordGainsBySet([wk("a", 1, [ex("a1", "bench", sets(2, 50))])]).get("a1")).toEqual([[], []]);
+  });
+
+  it("gives the amount over the old best for weight, est. 1RM and volume", () => {
+    // 10 x 5 beats 8 x 5: +2 kg, est. 1RM 11.7 over 9.3, session volume 50 over 40.
+    const r = recordGainsBySet([wk("a", 1, [ex("a1", "situp", [one(5, 8)])]), wk("b", 8, [ex("b1", "situp", [one(5, 10)])])]);
+    expect(r.get("b1")).toEqual([[{ type: "weight", by: 2 }, { type: "e1rm", by: 2.4 }, { type: "volume", by: 10 }]]);
+  });
+
+  it("gives a reps record the extra reps at that weight", () => {
+    // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 11 is one more rep at 140.
+    const r = recordGainsBySet([
+      wk("a", 1, [ex("a1", "situp", [one(10, 140)])]),
+      wk("b", 8, [ex("b1", "situp", [one(12, 142.5), one(11, 140)])]),
+    ]);
+    const [first, second] = r.get("b1")!;
+    expect(first).toContainEqual({ type: "weight", by: 2.5 });
+    expect(first).toContainEqual({ type: "volume", by: 310 });
+    expect(second).toEqual([{ type: "reps", by: 1 }]);
+  });
+
+  it("measures against earlier sets of the same session too", () => {
+    // Set 2 is 5 kg over set 1, not 10 kg over the last workout.
+    const r = recordGainsBySet([
+      wk("a", 1, [ex("a1", "bench", [one(8, 50)])]),
+      wk("b", 8, [ex("b1", "bench", [one(8, 55), one(8, 60)])]),
+    ]);
+    const [first, second] = r.get("b1")!;
+    expect(first).toContainEqual({ type: "weight", by: 5 });
+    expect(second).toContainEqual({ type: "weight", by: 5 });
+  });
+
+  it("puts the volume gain on the set that beats the old session, leaving out warm-ups", () => {
+    // Old session 3 x 50 x 8 = 1200. The warm-up adds nothing; 3 x 50 x 9 = 1350 beats it on set 3.
+    const r = recordGainsBySet([
+      wk("a", 1, [ex("a1", "bench", sets(3, 50))]),
+      wk("b", 8, [ex("b1", "bench", [one(10, 100, true), ...sets(3, 50, 9)])]),
+    ]);
+    const per = r.get("b1")!;
+    expect(per[0]).toEqual([]);
+    expect(per[1]).toContainEqual({ type: "reps", by: 1 });
+    expect(per[3]).toEqual([{ type: "volume", by: 150 }]);
+  });
+
+  it("drops float noise from the gain", () => {
+    const r = recordGainsBySet([wk("a", 1, [ex("a1", "bench", [one(5, 20.1)])]), wk("b", 8, [ex("b1", "bench", [one(5, 20.2)])])]);
+    expect(r.get("b1")![0]).toContainEqual({ type: "weight", by: 0.1 });
+  });
+
+  it("has the same record types as recordsBySet", () => {
+    const all = [
+      wk("a", 1, [ex("a1", "bench", sets(3, 50)), ex("a2", "row", sets(2, 40))]),
+      wk("b", 8, [ex("b1", "bench", sets(3, 60)), ex("b2", "row", sets(2, 45, 10))]),
+    ];
+    const types = recordsBySet(all);
+    for (const [id, gains] of recordGainsBySet(all)) expect(gains.map((g) => g.map((x) => x.type))).toEqual(types.get(id));
   });
 });

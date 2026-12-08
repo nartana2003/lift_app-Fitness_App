@@ -11,13 +11,15 @@ import { allWorkouts, workoutDetail } from "@/lib/history";
 import { formatDuration } from "@/lib/stats";
 import { WeightInput } from "@/components/WeightInput";
 import { useSettings } from "@/lib/settings";
-import { dispNum, fmtVolume } from "@/lib/units";
+import { dispNum, fmtVolume, fmtWeight, type Unit } from "@/lib/units";
 import { SaveRoutineSheet } from "@/components/routines/SaveRoutineSheet";
 import { repRangeFrom } from "@/lib/routines";
-import { exerciseThumb, recordsBySet } from "@/lib/homeFeed";
+import { exerciseThumb, recordGainsBySet, type RecordGain } from "@/lib/homeFeed";
 import type { PrType } from "@/lib/prs";
 import { BodyMap } from "@/components/MuscleIcon";
 import { TrophyIcon } from "@/components/HistoryList";
+import { MuscleCharts } from "@/components/MuscleCharts";
+import { muscleTotals } from "@/lib/muscleSplit";
 
 export default function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -34,7 +36,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   // Records compare against every earlier workout, like the Home list.
   const records = useLiveQuery(async () => {
     const all = await allWorkouts();
-    return { perSet: recordsBySet(all) };
+    return { perSet: recordGainsBySet(all) };
   }, []);
 
   if (w === null) return null;
@@ -42,7 +44,9 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
 
   // Est. 1RM is not shown on this page, so it is not counted or badged either.
   const shown = (t: PrType) => t !== "e1rm";
-  const recordCount = w.exercises.reduce((n, e) => n + (records?.perSet.get(e.id) ?? []).reduce((a, p) => a + p.filter(shown).length, 0), 0);
+  const recordCount = w.exercises.reduce((n, e) => n + (records?.perSet.get(e.id) ?? []).reduce((a, p) => a + p.filter((g) => shown(g.type)).length, 0), 0);
+  // Same count as each exercise card: working sets, or all sets if every one is a warm-up.
+  const setCount = w.exercises.reduce((n, e) => n + (e.sets.filter((x) => !x.is_warmup).length || e.sets.length), 0);
 
   const start = new Date(w.started_at);
   const dur = (Date.parse(w.ended_at!) - start.getTime()) / 1000;
@@ -51,6 +55,8 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     const n = e.sets.filter((s) => !s.is_warmup).length;
     for (const m of get(e.exercise_id)?.muscle_groups ?? []) muscles.set(m, (muscles.get(m) ?? 0) + n);
   }
+  // Most worked first; muscles with only warm-up sets are not highlighted on the map, so not listed.
+  const worked = [...muscles].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([m]) => m);
 
   async function saveSet(s: SetRow, patch: Partial<SetRow>) {
     const row = { ...s, ...patch };
@@ -68,10 +74,17 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
         back="/"
         right={
           <div className="flex items-center gap-2">
-            <button className="text-sm text-accent" onClick={() => setEditing(!editing)}>
-              {editing ? "Done" : "Edit"}
-            </button>
-            <button className="p-1 text-muted" onClick={() => setMenu(!menu)} aria-label="More options">
+            {editing && (
+              <button className="btn-primary -my-1.5 min-h-11 py-2 text-sm" onClick={() => setEditing(false)}>
+                Done
+              </button>
+            )}
+            <button
+              className="-my-1.5 -mr-2.5 grid size-11 shrink-0 place-items-center text-muted"
+              onClick={() => setMenu(!menu)}
+              aria-label="More options"
+              aria-expanded={menu}
+            >
               <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
                 <circle cx="12" cy="5" r="1.8" />
                 <circle cx="12" cy="12" r="1.8" />
@@ -83,6 +96,17 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
       />
       {menu && (
         <div className="card p-2 mb-3">
+          {!editing && (
+            <button
+              className="w-full text-left px-3 py-2.5 rounded-lg active:bg-surface-2"
+              onClick={() => {
+                setMenu(false);
+                setEditing(true);
+              }}
+            >
+              Edit
+            </button>
+          )}
           <button
             className="w-full text-left px-3 py-2.5 rounded-lg active:bg-surface-2"
             onClick={() => {
@@ -100,21 +124,33 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
         {start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
       </p>
 
-      <div className="flex items-center gap-3 mb-6">
-        <div className="min-w-0 flex-1">
-          <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-44" />
+      <div className="flex justify-between gap-3 mb-4">
+        <Stat label="Duration" value={formatDuration(dur)} />
+        <Stat label="Volume" value={fmtVolume(w.volume, unit)} />
+        <Stat label="Sets" value={String(setCount)} />
+        <div>
+          <p className="text-[11px] text-muted">Records</p>
+          <p className="text-lg font-semibold inline-flex items-center gap-1">
+            <TrophyIcon />
+            {recordCount}
+          </p>
         </div>
-        <div className="w-[36%] shrink-0 space-y-4">
-          <Stat label="Duration" value={formatDuration(dur)} />
-          <Stat label="Volume" value={fmtVolume(w.volume, unit)} />
-          <div>
-            <p className="text-[11px] text-muted">Records</p>
-            <p className="text-lg font-semibold inline-flex items-center gap-1">
-              <TrophyIcon />
-              {recordCount}
-            </p>
-          </div>
-        </div>
+      </div>
+
+      <div className="mb-6">
+        <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-44" />
+        {worked.length > 0 && (
+          <>
+            <p className="text-[11px] text-muted mt-4 mb-2">Muscles worked</p>
+            <ul className="flex flex-wrap gap-2" aria-label="Muscles worked">
+              {worked.map((m) => (
+                <li key={m} className="chip">
+                  {m}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
 
       <h2 className="text-lg font-semibold mb-3">Exercises</h2>
@@ -149,47 +185,52 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 <span />
               </div>
               <ul className="mt-1">
-                {e.sets.map((s, i) => (
-                  <li key={s.id} className={`grid grid-cols-[1.5rem_1fr_auto] gap-x-3 items-center rounded-lg px-2 py-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
-                    <span className="text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
-                    {/* No min-w-0: the weight cell keeps its content width and the badges wrap instead. */}
-                    <div>
-                      {editing ? (
-                        <div className="flex items-center gap-2">
-                          <WeightInput
-                            className="field w-20 py-1 text-center"
-                            kg={s.weight}
-                            unit={unit}
-                            onChangeKg={(kg) => void saveSet(s, { weight: kg === "" ? 0 : kg })}
-                          />
-                          <span className="text-muted">×</span>
-                          <input className="field w-16 py-1 text-center" inputMode="numeric" defaultValue={s.reps}
-                            onBlur={(ev) => saveSet(s, { reps: Number(ev.target.value) || 0 })} />
-                        </div>
-                      ) : (
-                        <p className="text-sm font-medium whitespace-nowrap">{dispNum(s.weight, unit)}{unit} × {s.reps}</p>
+                {e.sets.map((s, i) => {
+                  const gains = earned?.[i]?.filter((g) => shown(g.type)) ?? [];
+                  // Flex with wrap: the badge is pushed right by ml-auto and drops to its own line when the row is too narrow.
+                  return (
+                    <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
+                      <span className="w-6 shrink-0 text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
+                      <div>
+                        {editing ? (
+                          <div className="flex items-center gap-2">
+                            <WeightInput
+                              className="field w-20 py-1 text-center"
+                              kg={s.weight}
+                              unit={unit}
+                              onChangeKg={(kg) => void saveSet(s, { weight: kg === "" ? 0 : kg })}
+                            />
+                            <span className="text-muted">×</span>
+                            <input className="field w-16 py-1 text-center" inputMode="numeric" defaultValue={s.reps}
+                              onBlur={(ev) => saveSet(s, { reps: Number(ev.target.value) || 0 })} />
+                          </div>
+                        ) : (
+                          <p className="text-sm font-medium whitespace-nowrap">{dispNum(s.weight, unit)}{unit} × {s.reps}</p>
+                        )}
+                      </div>
+                      {/* One combined record badge per set, on one line, right-aligned. */}
+                      {gains.length > 0 && (
+                        <p className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium">
+                          <TrophyIcon />
+                          <span className="sr-only">Records: </span>
+                          {badgeText(gains, unit)}
+                        </p>
                       )}
-                    </div>
-                    {/* Record badges sit on the right of the set row, so the row keeps its height. */}
-                    {earned?.[i]?.filter(shown).length ? (
-                      <ul className="flex flex-wrap justify-end gap-1" aria-label="Records">
-                        {earned[i].filter(shown).map((t) => (
-                          <li key={t} className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium">
-                            <TrophyIcon />
-                            {PR_SHORT[t]}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <span />
-                    )}
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );
         })}
       </div>
+
+      <MuscleCharts
+        totals={muscleTotals(w.exercises.map((e) => ({ name: get(e.exercise_id)?.name ?? e.exercise_id, muscles: get(e.exercise_id), sets: e.sets })))}
+        totalSets={setCount}
+        totalVolume={w.volume}
+        unit={unit}
+      />
 
       <button
         className="w-full mt-8 flex items-center justify-center gap-2 rounded-xl border border-border text-sm font-semibold text-bad py-3.5"
@@ -224,7 +265,14 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   );
 }
 
-const PR_SHORT: Record<PrType, string> = { weight: "Weight", reps: "Reps", e1rm: "1RM", volume: "Volume" };
+/** "+5kg · +150kg vol": each record's gain over the old best, in display units. */
+function badgeText(gains: RecordGain[], unit: Unit): string {
+  return gains
+    .map(({ type, by }) =>
+      type === "reps" ? `+${by} rep${by === 1 ? "" : "s"}` : type === "volume" ? `+${fmtVolume(by, unit)} vol` : `+${fmtWeight(by, unit)}`,
+    )
+    .join(" · ");
+}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

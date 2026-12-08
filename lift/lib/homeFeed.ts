@@ -1,5 +1,5 @@
 // Data helpers for the history cards on Home (Lyfta-style feed).
-import { applySet, bestsFromHistory, emptyBests, prsForNewSets, type Bests, type PrType, type SetLike } from "./prs";
+import { applySet, bestsFromHistory, e1rm, emptyBests, prsForNewSets, type Bests, type PrType, type SetLike } from "./prs";
 
 export type FeedWorkout = {
   id: string;
@@ -38,14 +38,45 @@ export function recordsByWorkout(workouts: FeedWorkout[]): Map<string, number> {
  * Same replay as recordsByWorkout, so the counts agree.
  */
 export function recordsBySet(workouts: (FeedWorkout & { exercises: { id: string }[] })[]): Map<string, PrType[][]> {
+  const out = new Map<string, PrType[][]>();
+  for (const [id, sets] of recordGainsBySet(workouts)) out.set(id, sets.map((g) => g.map((x) => x.type)));
+  return out;
+}
+
+/** A record and how far it beat the old best: kg for weight, e1rm and volume, reps for reps. */
+export type RecordGain = { type: PrType; by: number };
+
+/**
+ * Like recordsBySet, plus the amount over the old best for each record. The old
+ * best includes earlier sets of the same session, as in prsForNewSets.
+ */
+export function recordGainsBySet(workouts: (FeedWorkout & { exercises: { id: string }[] })[]): Map<string, RecordGain[][]> {
   const sorted = [...workouts].sort((a, b) => a.started_at.localeCompare(b.started_at));
   const bests = new Map<string, Bests>();
-  const out = new Map<string, PrType[][]>();
+  const out = new Map<string, RecordGain[][]>();
   for (const w of sorted) {
     for (const e of w.exercises) {
       const prior = bests.get(e.exercise_id) ?? emptyBests();
       const hadHistory = prior.weight > 0 || Object.keys(prior.repsAtWeight).length > 0;
-      out.set(e.id, prsForNewSets(e.sets, prior, hadHistory));
+      const types = prsForNewSets(e.sets, prior, hadHistory);
+      let b = prior;
+      let vol = 0;
+      out.set(
+        e.id,
+        e.sets.map((s, i) => {
+          const working = !s.is_warmup && s.reps > 0;
+          if (working) vol += s.reps * s.weight;
+          const by: Record<PrType, number> = {
+            weight: s.weight - b.weight,
+            reps: s.reps - (b.repsAtWeight[String(s.weight)] ?? 0),
+            e1rm: e1rm(s.weight, s.reps) - b.e1rm,
+            volume: vol - b.volume,
+          };
+          if (working) b = applySet(b, s);
+          // Two decimals drops float noise such as 20.2 - 20.1.
+          return types[i].map((type) => ({ type, by: Math.round(by[type] * 100) / 100 }));
+        }),
+      );
       bests.set(e.exercise_id, {
         ...e.sets.reduce(applySet, prior),
         volume: Math.max(prior.volume, bestsFromHistory([e.sets]).volume),
