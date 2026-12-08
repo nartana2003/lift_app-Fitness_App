@@ -3,8 +3,26 @@
 # the thresholds in lift/vitest.config.ts. Slow (several minutes): it runs every unit test.
 # A test file that fails in the full run but passes alone is flaky under load: it is reported, the
 # coverage run is repeated once, and only a second failure blocks the push.
+# Skipped when verify.mjs already passed a full (not partial) run that started after every tracked file under
+# lift/ was last changed. A tracked file missing from the working tree counts as a change. Accepted gap: a file
+# deleted and committed after the run (git rm) leaves no trace to compare, so it does not force a run.
 root="$(git rev-parse --show-toplevel)"
 cd "$root/lift" || exit 1
+
+if git ls-files -z | node -e '
+  const fs = require("fs");
+  let v;
+  try { v = JSON.parse(fs.readFileSync("../.claude/last-verify.json", "utf8")); } catch { process.exit(1); }
+  if (v.ok !== true || v.partial !== false || typeof v.startedAt !== "number") process.exit(1);
+  let newest = 0;
+  for (const f of fs.readFileSync(0, "utf8").split("\0").filter(Boolean)) {
+    try { newest = Math.max(newest, fs.statSync(f).mtimeMs); } catch { process.exit(1); }
+  }
+  process.exit(v.startedAt > newest ? 0 : 1);
+'; then
+  echo "pre-push: verify.mjs passed on this code (.claude/last-verify.json started after the last change under lift/), skipping the unit run"
+  exit 0
+fi
 
 # Own report folder per push: Vitest allows one coverage run per folder, so two pushes or a manual
 # coverage run at the same time would otherwise fail with "reports directory is already in use".

@@ -7,6 +7,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+// The pre-push hook skips its own run only for files last changed before this moment.
+const startedAt = Date.now();
 const root = resolve(process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
 const app = join(root, "lift");
 
@@ -55,7 +57,12 @@ steps.push({ name: "tsc", ...tscRun }, { name: "lint", ...lintRun });
 // --changed runs only the tests related to files changed since HEAD: a fast loop while building, not a finish line.
 const changed = args.includes("--changed");
 const partial = changed || unit.length > 0;
-const unitCmd = changed ? "npx vitest run --changed" : unit.length ? `npx vitest run ${unit.join(" ")}` : "npm run test:coverage";
+// reportOnFailure makes vitest check the thresholds even when a test fails, so a flaky file does not need a second full run.
+const unitCmd = changed
+  ? "npx vitest run --changed"
+  : unit.length
+    ? `npx vitest run ${unit.join(" ")}`
+    : "npm run test:coverage -- --coverage.reportOnFailure";
 let u = { name: changed ? "unit (changed)" : unit.length ? "unit (files)" : "unit + coverage", ...run(unitCmd, 30 * MIN) };
 let reran = false;
 // A file that fails in the full suite but passes alone is reported as flaky, not hidden.
@@ -71,8 +78,17 @@ if (u.code !== 0 && !partial) {
 }
 steps.push(u);
 
-// Failing tests stop vitest writing the coverage report, so after a flaky pass the thresholds are still unchecked.
-if (reran) steps.push({ name: "coverage", ...run("npm run test:coverage", 30 * MIN) });
+// After a flaky pass the thresholds must still be met. The full run already checked them: reuse that result when the
+// report was written and no threshold failed (it counts what the failed file ran before it failed, usually less than a
+// clean run). Otherwise (thresholds missed, maybe because of the failed file) run coverage again.
+if (reran) {
+  const covered = u.out.includes("Coverage report from") && !/does not meet|threshold|ERROR: Coverage for|ERROR: Uncovered /i.test(u.out);
+  steps.push(
+    covered
+      ? { name: "coverage", cmd: unitCmd, code: 0, secs: 0, note: "thresholds met in the full run above, not run twice" }
+      : { name: "coverage", ...run("npm run test:coverage", 30 * MIN) },
+  );
+}
 
 if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
 else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });
@@ -89,6 +105,6 @@ console.log(`\nOVERALL ${ok ? "PASS" : "NOT DONE (a step failed or e2e did not r
 mkdirSync(join(root, ".claude"), { recursive: true });
 writeFileSync(
   join(root, ".claude", "last-verify.json"),
-  JSON.stringify({ at: Date.now(), ok, partial, labelOnly, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
+  JSON.stringify({ at: Date.now(), startedAt, ok, partial, labelOnly, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
 );
 process.exit(ok ? 0 : 1);
