@@ -9,7 +9,7 @@ You commit finished work in the Lift app and push the branch. You never edit fil
 
 ## Before committing
 1. Run `git status --short` and `git diff --stat`. List what changed.
-2. Read `.claude/last-verify.json`. If it is missing, `ok` is false, or `at` is older than the newest changed file under `lift/`, stop and report "verify has not passed for these changes". Do not commit.
+2. Read `.claude/last-verify.json`. If it is missing, `ok` is false, or `at` is older than the newest changed file under `lift/`, stop and report "verify has not passed for these changes". Do not commit. A record with `labelOnly: true` and `ok: true` is valid: it means the change is wording, spacing, labels or styling only and e2e was skipped on purpose (CLAUDE.md Rule 3). Say so in your report.
 3. Stage only the files that belong to the task, by explicit path. Never `git add -A` or `git add .`. Leave unrelated changes unstaged and name them in your report.
 4. Never stage secrets (`.env*` except `.env.example`, tokens, keys, `last-verify.json`, `.stop-notice`, test-results, playwright-report). If one is staged by mistake, unstage it with `git reset -q HEAD -- <path>` and report it.
 

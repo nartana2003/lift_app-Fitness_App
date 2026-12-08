@@ -1,6 +1,7 @@
 // Runs the Lift verification gate and reports every command's real exit code.
 // Usage (project root):
-//   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--no-e2e]
+//   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--no-e2e] [--label-only]
+//   --label-only: the change is wording, spacing, labels or styling only (CLAUDE.md Rule 3), so a skipped e2e still counts as done. Use with --no-e2e.
 // Writes .claude/last-verify.json. Exits 1 when any step failed.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,6 +21,7 @@ const takeList = (flag) => {
 const e2e = takeList("--e2e");
 const unit = takeList("--unit");
 const skipE2e = args.includes("--no-e2e");
+const labelOnly = args.includes("--label-only");
 
 const MIN = 60_000;
 const run = (cmd, timeout) => {
@@ -75,7 +77,7 @@ if (reran) steps.push({ name: "coverage", ...run("npm run test:coverage", 30 * M
 if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
 else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });
 
-const ok = steps.every((s) => s.code === 0 || s.code === null) && steps.some((s) => s.name === "e2e" && s.code === 0);
+const ok = steps.every((s) => s.code === 0 || s.code === null) && (labelOnly || steps.some((s) => s.name === "e2e" && s.code === 0));
 for (const s of steps) {
   const status = s.code === null ? "NOT RUN" : s.code === 0 ? "PASS" : `FAIL (exit ${s.code})`;
   console.log(`${s.name.padEnd(14)} ${status}${s.secs ? `  ${s.secs}s` : ""}${s.note ? `  ${s.note}` : ""}`);
@@ -87,6 +89,6 @@ console.log(`\nOVERALL ${ok ? "PASS" : "NOT DONE (a step failed or e2e did not r
 mkdirSync(join(root, ".claude"), { recursive: true });
 writeFileSync(
   join(root, ".claude", "last-verify.json"),
-  JSON.stringify({ at: Date.now(), ok, partial, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
+  JSON.stringify({ at: Date.now(), ok, partial, labelOnly, steps: steps.map(({ name, cmd, code, secs, note }) => ({ name, cmd, code, secs, note })) }, null, 2),
 );
 process.exit(ok ? 0 : 1);
