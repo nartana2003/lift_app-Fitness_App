@@ -97,4 +97,24 @@ describe("Profile page loading", () => {
     render(<ProfilePage />);
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/feedback"));
   });
+
+  it("Body rows keep their accessible names, show BMI and save on blur", async () => {
+    await seedSaved();
+    render(<ProfilePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+    const height = screen.getByLabelText("Height (cm)") as HTMLInputElement;
+    const weight = screen.getByLabelText("Weight (lb)") as HTMLInputElement;
+    expect(height.value).toBe("180");
+    expect(weight.value).toBe("176.4");
+    expect(height.className).toContain("w-24");
+    expect(screen.getAllByText("BMI").some((e) => e.className.includes("font-semibold"))).toBe(true);
+    expect(screen.getByText("· Healthy")).toBeInTheDocument();
+    expect(screen.getByText("Changing weight adds an entry to Progress, Measurements.")).toBeInTheDocument();
+    fireEvent.change(height, { target: { value: "185" } });
+    fireEvent.blur(height);
+    await waitFor(async () => {
+      const rows = await db.measurements.where("type").equals("height").toArray();
+      expect(rows.some((r) => r.value === 185)).toBe(true);
+    });
+  });
 });

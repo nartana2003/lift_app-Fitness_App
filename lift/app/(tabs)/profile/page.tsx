@@ -302,20 +302,46 @@ export default function ProfilePage() {
       </Collapsible>
 
       <Collapsible grouped title="Body" icon={<Icon d={ICONS.body} />} subtitle={bodySummary || "Height and weight"}>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Height (cm)">
-            <input className="field" inputMode="decimal" placeholder="175" value={height} onChange={(e) => setHeight(e.target.value)} onBlur={commitHeight} />
-          </Field>
-          <Field label={`Weight (${unit})`}>
-            <input className="field" inputMode="decimal" placeholder="70" value={weight} onChange={(e) => setWeight(e.target.value)} onBlur={commitWeight} />
-          </Field>
+        <div className="rounded-xl border border-border divide-y divide-border">
+          <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
+            <span className="text-sm font-semibold">Height</span>
+            <span className="flex shrink-0 items-center gap-2">
+              <input
+                className="field-compact w-24 text-right"
+                inputMode="decimal"
+                placeholder="175"
+                aria-label="Height (cm)"
+                value={height}
+                onChange={(e) => setHeight(e.target.value)}
+                onBlur={commitHeight}
+              />
+              <span className="w-5 text-xs text-muted">cm</span>
+            </span>
+          </label>
+          <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
+            <span className="text-sm font-semibold">Weight</span>
+            <span className="flex shrink-0 items-center gap-2">
+              <input
+                className="field-compact w-24 text-right"
+                inputMode="decimal"
+                placeholder="70"
+                aria-label={`Weight (${unit})`}
+                value={weight}
+                onChange={(e) => setWeight(e.target.value)}
+                onBlur={commitWeight}
+              />
+              <span className="w-5 text-xs text-muted">{unit}</span>
+            </span>
+          </label>
+          {b > 0 && (
+            <PrefRow label="BMI">
+              <p className="text-sm">
+                <span className="font-semibold">{b}</span> <span className="text-muted">· {bmiLabel(b)}</span>
+              </p>
+            </PrefRow>
+          )}
         </div>
-        {b > 0 && (
-          <p className="text-sm">
-            BMI <span className="font-semibold">{b}</span> <span className="text-muted">· {bmiLabel(b)}</span>
-          </p>
-        )}
-        <p className="text-xs text-muted">Changing your weight adds an entry to Progress → Measurements, so you can track it over time.</p>
+        <p className="text-[11px] text-muted">Changing weight adds an entry to Progress, Measurements.</p>
       </Collapsible>
 
       <Collapsible grouped title="Reminders" icon={<Icon d={ICONS.bell} />} subtitle={reminderSummary(reminders, weekStart, plannedDates.length)}>

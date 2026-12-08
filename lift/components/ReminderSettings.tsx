@@ -102,7 +102,7 @@ export function ReminderSettings() {
         <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
           <span className="text-sm font-semibold">Reminder time</span>
           <input
-            className="field w-auto"
+            className="field-compact"
             type="time"
             value={r.time}
             onChange={(e) => {
@@ -139,10 +139,10 @@ export function ReminderSettings() {
               .filter((d) => r.days.includes(d))
               .map((d) => (
                 <div key={d} className="flex items-center justify-between gap-3">
-                  <span className="font-semibold">{DAY_SHORT[d]}</span>
-                  <span className="flex items-center gap-2">
+                  <label className="flex min-h-11 flex-1 items-center justify-between gap-3">
+                    <span className="font-semibold">{DAY_SHORT[d]}</span>
                     <input
-                      className="field w-auto"
+                      className="field-compact"
                       type="time"
                       aria-label={`Time on ${DAY_SHORT[d]}`}
                       value={r.dayTimes[d] ?? r.time}
@@ -151,7 +151,8 @@ export function ReminderSettings() {
                         if (isValidTime(t)) void updateReminders((cur) => ({ ...cur, dayTimes: { ...cur.dayTimes, [d]: t } }));
                       }}
                     />
-                    {r.dayTimes[d] && (
+                  </label>
+                  {r.dayTimes[d] && (
                       <button
                         type="button"
                         className="chip shrink-0 py-1.5"
@@ -166,7 +167,6 @@ export function ReminderSettings() {
                         Default
                       </button>
                     )}
-                  </span>
                 </div>
               ))}
           </div>

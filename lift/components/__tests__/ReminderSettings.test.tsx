@@ -36,6 +36,13 @@ describe("ReminderSettings", () => {
     expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
   });
 
+  it("the time input is a compact control, not the big field tile", () => {
+    render(<ReminderSettings />);
+    const input = screen.getByLabelText("Reminder time");
+    expect(input.className).toBe("field-compact");
+    expect(input.closest("label")).toHaveClass("min-h-[52px]");
+  });
+
   it("saves the time and switches", async () => {
     render(<ReminderSettings />);
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:30" } });
