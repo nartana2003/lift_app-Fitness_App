@@ -142,11 +142,18 @@ test("keyboard: Space picks up, arrow keys choose, Space drops; Escape cancels",
   await expect(page.getByText("Drag a planned day to move it.")).toBeVisible();
   expect(await plan(page)).toEqual([`${WED}:${PUSH.id}`]);
 
+  // An arrow pressed too soon after the pick-up is ignored, for two reasons. dnd-kit measures the days one render
+  // later: the screen reader line "Over ... Wednesday" is announced once they are measured. And its keyboard sensor
+  // only starts listening for arrows in a setTimeout(0) after the pick-up: a 0 ms timer queued now runs after it.
   await day(page, WED).focus();
   await page.keyboard.press("Space");
+  await expect(page.getByText("Drop on a free day, or on a planned day to swap")).toBeVisible();
+  await expect(page.getByText(/^Over .*Wednesday/)).toBeAttached();
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
   await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("Drop to move to Thu")).toBeVisible();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByText(/^Drop to move to /)).toBeVisible();
+  await expect(page.getByText("Drop to move to Fri")).toBeVisible();
   await page.keyboard.press("Space");
   await expect.poll(() => plan(page)).toEqual([`${FRI}:${PUSH.id}`]);
 });

@@ -312,7 +312,7 @@ describe("another account on the same browser", () => {
 });
 
 describe("startSync", () => {
-  it("removes its online listener on cleanup", () => {
+  it("removes its online listener on cleanup", async () => {
     const add = vi.spyOn(win, "addEventListener");
     const remove = vi.spyOn(win, "removeEventListener");
     const stop = startSync();
@@ -321,6 +321,8 @@ describe("startSync", () => {
     expect(remove).toHaveBeenCalledWith("online", handler);
     add.mockRestore();
     remove.mockRestore();
+    // startSync also starts a pull. Let it finish here: left running, it deleted the next test's local workout.
+    await vi.waitFor(async () => expect((await db.meta.get("lastPull"))?.value).toBeTruthy());
   });
 });
 
@@ -350,6 +352,7 @@ describe("round 3: dead letters", () => {
     server.state.errors.clear(); // 0002 applied
     const stop = startSync();
     await vi.waitFor(async () => expect(server.table("planned_days").has("d1")).toBe(true));
+    await vi.waitFor(async () => expect((await db.meta.get("lastPull"))?.value).toBeTruthy());
     stop();
     expect(await deadLetters()).toEqual([]);
   });

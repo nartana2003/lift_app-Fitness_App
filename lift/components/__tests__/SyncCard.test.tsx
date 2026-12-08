@@ -59,7 +59,8 @@ describe("SyncCard", () => {
       </>,
     );
     await screen.findByText("1 item could not sync");
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss Measurement m1" }));
+    // The banner and the card read the list in separate live queries: wait for the card's row too.
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss Measurement m1" }));
     await waitFor(() => expect(screen.queryByText("1 item could not sync")).toBeNull());
     expect(await screen.findByText(SYNC_EMPTY_TEXT)).toBeTruthy();
     expect((await db.meta.get(DEAD_LETTER_KEY))?.value).toEqual([]);
@@ -73,8 +74,11 @@ describe("SyncCard", () => {
     expect(await screen.findByText("Queued 1 to send again")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Resend all" }));
     await waitFor(async () => expect(await db.outbox.count()).toBe(3));
+    // The buttons are disabled until the resend's result shows; a click on a disabled button does nothing.
+    expect(await screen.findByText("Queued 2 to send again")).toBeTruthy();
     await db.meta.put({ key: DEAD_LETTER_KEY, value: [letter("m4"), letter("m5")] });
-    fireEvent.click(await screen.findByRole("button", { name: "Dismiss all" }));
+    await screen.findByText("m4");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss all" }));
     await waitFor(async () => expect((await db.meta.get(DEAD_LETTER_KEY))?.value).toEqual([]));
   });
 });

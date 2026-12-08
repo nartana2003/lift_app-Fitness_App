@@ -27,6 +27,8 @@ test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and sur
   await expect(page.getByLabel("Time on Fri")).toHaveCount(0);
   await page.getByLabel("Time on Wed").fill("06:00");
   await page.getByLabel("Time on Thu").fill("17:00");
+  // Both times are saved (each day shows its Default button) before the reload.
+  await expect(page.getByRole("button", { name: "Default" })).toHaveCount(2);
 
   await page.reload();
   await page.waitForLoadState("networkidle");
@@ -45,6 +47,8 @@ test("Default puts a day back on the default time and changing the default moves
   await page.getByRole("button", { name: /^Time for each day/ }).click();
   await page.getByLabel("Time on Wed").fill("06:00");
   await page.getByLabel("Time on Thu").fill("17:00");
+  // Each day's Default button shows once its own time is saved. Clicking before Thu's shows hits Wed's.
+  await expect(page.getByRole("button", { name: "Default" })).toHaveCount(2);
 
   await page.getByRole("button", { name: "Default" }).last().click();
   await expect(page.getByLabel("Time on Thu")).toHaveValue("18:00");

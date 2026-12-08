@@ -76,8 +76,9 @@ describe("WeekStrip", () => {
     fireEvent.change(await screen.findByRole("combobox", { name: "Routine" }), { target: { value: pushId } });
 
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ routine_id: pushId, status: "planned" }));
-    expect(await screen.findByText("Push")).toBeInTheDocument();
-    expect(screen.getByText("1 exercise")).toBeInTheDocument();
+    // Wait for the planned view itself: until it renders, "Push" also matches the picker's <option>.
+    expect(await screen.findByText("1 exercise")).toBeInTheDocument();
+    expect(screen.getByText("Push")).toBeInTheDocument();
     await waitFor(() => expect(dayButton(WED).textContent).toContain("•"));
     // Planned: can change, move or clear. Start lives on the Home pill, and there is no Skip.
     for (const name of ["Change routine", "Move day", "Clear this day"]) {
