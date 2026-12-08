@@ -12,7 +12,7 @@ Lift is a personal workout tracker in the style of Lyfta. It is an offline-first
 - AI: Anthropic SDK called only from server routes under `app/api/ai/`; prompts live in `lift/prompts/`.
 - Charts and visuals: Recharts, react-body-highlighter.
 - Push reminders: web-push.
-- Tests: Vitest with Testing Library and fake-indexeddb for unit tests, Playwright (Edge) for end-to-end tests.
+- Tests: Vitest with Testing Library and fake-indexeddb for unit tests, Playwright (Chrome) for end-to-end tests.
 
 ## Styling details and rules
 - White background, black accent, monochrome greys for everything else. No other accent colours (no green, no pink), no gradients, no heatmap on Progress.
@@ -38,8 +38,8 @@ Mirror Lyfta's layout and flow, never its branding or artwork. White background,
 After building or changing any feature, fixing any bug, or making any other code change, before reporting it done:
 1. Write unit tests for new or changed logic in `lib/` (Vitest, next to the existing tests).
 2. Write regression tests for every existing behaviour the change touches or could break.
-3. Write a Playwright e2e test in `lift/e2e/` only when the change adds or alters a user flow (saving data, planning, syncing, login, AI features). It drives the real flow in the browser (Edge) and covers every platform or variant the feature supports, for example TikTok and Instagram. A change to wording, spacing, labels or styling needs no new e2e: update the component tests and any existing e2e that references the changed text.
-4. While building, run `npx tsc --noEmit`, `npm run lint`, `npm test`, and only the e2e spec for the area you touched with `npx playwright test e2e/<file>.e2e.ts`. Before the final push, run the full e2e suite once. Playwright builds a blank-Supabase copy, so it is slow.
+3. Write a Playwright e2e test in `lift/e2e/` only when the change adds or alters a user flow (saving data, planning, syncing, login, AI features). It drives the real flow in the browser (Chrome) and covers every platform or variant the feature supports, for example TikTok and Instagram. A change to wording, spacing, labels or styling needs no new e2e: update the component tests and any existing e2e that references the changed text.
+4. While building, run `npx tsc --noEmit`, `npm run lint`, `node .claude/skills/lift-testing/scripts/verify.mjs --changed` (only the unit tests related to files changed since the last commit, a fast loop), and only the e2e spec for the area you touched with `npx playwright test e2e/<file>.e2e.ts`. Before the final push, run the full e2e suite once. Playwright builds a blank-Supabase copy, so it is slow. Run the full unit suite with coverage once, at the end, before reporting done: a `--changed` run is partial and never counts as done.
 5. Always fix failing tests. Find the cause and fix the code or the test; never skip, delete, loosen or ignore a failing test to get a pass.
 6. Report real results. Only call a change done when every test you ran passes. Never say a flow works without a passing e2e run for that flow. If the browser cannot run in this environment, say so plainly and do not call the change verified.
 7. Before saying a task is done, state which tests you ran (unit, regression, e2e, `tsc`, lint) and the result of each. If any was not run, say so.
@@ -63,11 +63,21 @@ When creating or updating any prompt `.md` file, always follow these guidelines:
 
 ## How to work on an issue or feature
 When asked to fix a GitHub issue or build a feature, do not write the code in the main conversation. Follow these steps:
+0. Batch related work. When several requests are queued, group those that touch the same screen, files or area into one builder run, one final gate, one review and one merge. Keep these safeguards so a batch stays safe:
+   - Cap a batch at about 3 related changes, or whatever one reviewer can read in one pass. Split a larger one.
+   - Keep risky work out of a batch: sync, login or email links, AI routes, migrations. Those run alone.
+   - The builder makes one logical piece at a time and tells the committer how to split the files, so each piece is its own commit when the files are separable.
+   - The reviewer reports blockers per piece. Only the piece with a blocker goes back to the builder; the passing pieces are not redone or held up.
+   - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
 1. For anything bigger than a small fix, plan first and get the user's approval.
-2. Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
+2. Choose the builder's model when you start it (the Agent tool's `model` setting; the agent file defaults to opus):
+   - Use `sonnet` (Sonnet 5.5) for simple work: label, wording, spacing or styling changes, small UI tweaks, easy changes in one or two files, and simple bug fixes with an obvious cause.
+   - Use `opus` (Opus 5.5) for complex work: new features, changes across several files or screens, logic in `lib/`, sync, login, AI routes, migrations, hard or unclear bugs, and anything where the cause is not yet known.
+   - When unsure, use `opus`. If a `sonnet` run fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
+   Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
 3. Run the `reviewer` agent on the diff. Fix every blocker, then review again.
 4. If the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`, also run the `offline-sync-reviewer` agent. For risky work (sync, login or email links, AI routes, migrations) also run the `qa` agent.
-5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task and pushes the branch. If the reviewer says REWORK, go back to step 2 and do not commit.
+5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task, pushes the branch, then merges it into `main` and pushes `main` (the user's standing instruction). If the reviewer says REWORK, go back to step 2 and do not commit.
 6. Report each check with its real result. If a migration is needed, say it must be applied before the deploy.
 
 Agents: `builder`, `reviewer`, `offline-sync-reviewer`, `qa`, `committer`. Project layout: agents in `.claude/agents/`, skills in `.claude/skills/`, hooks in `.claude/hooks/`. There is no backlog, no state folder and no loop.
