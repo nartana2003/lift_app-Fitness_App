@@ -67,7 +67,7 @@ When asked to fix a GitHub issue or build a feature, do not write the code in th
 2. Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
 3. Run the `reviewer` agent on the diff. Fix every blocker, then review again.
 4. If the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`, also run the `offline-sync-reviewer` agent. For risky work (sync, login or email links, AI routes, migrations) also run the `qa` agent.
-5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task and pushes the branch. If the reviewer says REWORK, go back to step 2 and do not commit.
+5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task, pushes the branch, then merges it into `main` and pushes `main` (the user's standing instruction). If the reviewer says REWORK, go back to step 2 and do not commit.
 6. Report each check with its real result. If a migration is needed, say it must be applied before the deploy.
 
 Agents: `builder`, `reviewer`, `offline-sync-reviewer`, `qa`, `committer`. Project layout: agents in `.claude/agents/`, skills in `.claude/skills/`, hooks in `.claude/hooks/`. There is no backlog, no state folder and no loop.
