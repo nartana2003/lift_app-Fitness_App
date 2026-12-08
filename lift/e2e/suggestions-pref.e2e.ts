@@ -65,10 +65,10 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   // Turn it off in Preferences.
   await page.goto("/profile");
   await page.getByRole("button", { name: /Preferences/ }).click();
-  const group = page.getByRole("radiogroup", { name: "Workout suggestions" });
-  await expect(group.getByRole("radio", { name: "On" })).toHaveAttribute("aria-checked", "true");
-  await group.getByRole("radio", { name: "Off" }).click();
-  await expect(group.getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+  const toggle = page.getByRole("switch", { name: "Workout suggestions" });
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   // Workout shows last time but no suggestion.
   await openWorkout();
@@ -78,7 +78,7 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   // Back on.
   await page.goto("/profile");
   await page.getByRole("button", { name: /Preferences/ }).click();
-  await page.getByRole("radiogroup", { name: "Workout suggestions" }).getByRole("radio", { name: "On" }).click();
+  await page.getByRole("switch", { name: "Workout suggestions" }).click();
   await openWorkout();
   await expect(suggestion()).toBeVisible();
 });

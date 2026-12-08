@@ -89,7 +89,7 @@ describe("Profile page loading", () => {
     await seedSaved();
     render(<ProfilePage />);
     fireEvent.click(await screen.findByRole("button", { name: /^Preferences/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Kilograms (kg)" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Kilograms (kg)" }));
     await waitFor(() => expect(screen.getByText("80 kg")).toBeInTheDocument());
   });
 
