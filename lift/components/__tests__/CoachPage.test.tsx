@@ -26,6 +26,7 @@ describe("Coach page", () => {
   it("has the Coach heading and the Goals, Priorities and limits, Build a split, My split cards, all collapsed, and no Ask the coach card", () => {
     render(<CoachPage />);
     expect(screen.getByRole("heading", { name: "Coach" })).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
     for (const name of ["Goals", "Priorities and limits", "Build a split", "My split"]) {
       expect(screen.getByRole("button", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-expanded", "false");
     }
