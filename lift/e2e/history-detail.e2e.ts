@@ -78,6 +78,13 @@ test("history detail shows the summary, body map, set table and record badge, an
   // No comparison with the last session.
   await expect(page.getByText(/last time/i)).toHaveCount(0);
 
+  // Safari does not derive the map width from the CSS aspect-ratio: with it ignored the
+  // stats column must still keep its width and the page must not scroll sideways.
+  await page.addStyleTag({ content: "*{aspect-ratio:auto !important}" });
+  const stats = page.getByTestId("detail-stats");
+  expect((await stats.boundingBox())!.width).toBeGreaterThanOrEqual(120);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
   // The exercise is a card: name, set count, and a SET / WEIGHT & REPS / 1RM table.
   await expect(page.getByRole("heading", { name: "Exercises" })).toBeVisible();
   const card = page.getByRole("region", { name: "3/4 Sit-Up" });
