@@ -52,11 +52,13 @@ test("lists past feedback with Open and Fixed status", async ({ page }) => {
     }),
   );
   await openFeedback(page);
-  await page.getByRole("button", { name: /^Your feedback \(2\)/ }).click();
+  await expect(page.getByText("Your messages")).toBeVisible();
   const list = page.getByRole("list", { name: "Your feedback" });
+  await expect(list.getByRole("link")).toHaveCount(2);
   await expect(list.getByText("Louder rest timer")).toBeVisible();
-  await expect(list.getByText("Fixed")).toHaveClass(/chip-on/);
+  await expect(list.getByText("Fixed")).toHaveClass(/bg-accent/);
   await expect(list.getByText("Open")).toBeVisible();
+  await expect(list.getByText("Open")).not.toHaveClass(/bg-accent/);
 });
 
 test("real route: 503 without a token, empty list in local-only mode", async ({ request }) => {
@@ -87,22 +89,25 @@ const threadItems = [
   { number: 1, message: "Dark mode please", created_at: "2026-11-01T10:00:00Z", status: "open", replies: [] },
 ];
 
-test("feedback list is collapsed, opens on a new developer answer, and shows the thread", async ({ page }) => {
+test("a new developer answer shows a dot until its thread is opened", async ({ page }) => {
   await page.route("**/api/feedback", (route) => route.fulfill({ json: { items: threadItems } }));
   await openFeedback(page);
-  // Nothing seen yet: the developer's answer opens the list by itself.
   const list = page.getByRole("list", { name: "Your feedback" });
-  await expect(list).toBeVisible();
-  await expect(page.getByText("New reply")).toBeVisible();
-  await list.getByRole("button", { name: /Louder rest timer/ }).click();
+  const row = list.getByRole("link", { name: /Louder rest timer/ });
+  await expect(row).toContainText("new reply");
+  await expect(list.getByRole("link", { name: /Dark mode please/ })).not.toContainText("new reply");
+  await row.click();
+  await expect(page).toHaveURL(/\/profile\/feedback\/2$/);
   await expect(page.getByText("Done, it is louder now")).toBeVisible();
-  await expect(page.getByText(/^Developer -/)).toBeVisible();
+  await expect(page.getByText(/^Developer, /)).toBeVisible();
 
-  // Seen now: after a reload the list stays collapsed.
+  // Seen now: back on Profile the dot is gone, also after a reload.
+  await page.getByRole("link", { name: "Feedback", exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("new reply");
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: /^Feedback/ }).click();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(row).not.toContainText("new reply");
 });
 
 test("replies to a feedback item from the app", async ({ page }) => {
@@ -113,11 +118,10 @@ test("replies to a feedback item from the app", async ({ page }) => {
     return route.fulfill({ json: { ok: true } });
   });
   await openFeedback(page);
-  await page.getByRole("list", { name: "Your feedback" }).getByRole("button", { name: /Dark mode please/ }).click();
-  await page.getByLabel("Reply").fill("I mean a true black theme");
-  // exact: the "New reply" chip on another item's row would also match "Reply".
-  await page.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(page.getByText(/^You -/)).toBeVisible();
+  await page.getByRole("list", { name: "Your feedback" }).getByRole("link", { name: /Dark mode please/ }).click();
+  await page.getByLabel("Reply", { exact: true }).fill("I mean a true black theme");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByRole("list", { name: "Conversation" }).getByText("I mean a true black theme")).toBeVisible();
   expect(replies).toEqual([{ message: "I mean a true black theme" }]);
 });
 

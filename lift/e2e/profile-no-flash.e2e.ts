@@ -119,7 +119,7 @@ test("the feedback list is fetched when Profile opens, so it is there as soon as
   expect(calls).toBe(1);
   await page.getByRole("button", { name: /^Feedback/ }).click();
   await expect(page.getByLabel("Feedback message")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toBeVisible({ timeout: 500 });
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2, { timeout: 500 });
   expect(calls).toBe(1);
 });
 
@@ -134,7 +134,7 @@ test("on the next visit the saved list shows at once while the server is still a
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Feedback/ }).click();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2);
 
   // The server is now slow and never answers until released.
   hold = true;
@@ -142,11 +142,11 @@ test("on the next visit the saved list shows at once while the server is still a
   await page.waitForLoadState("domcontentloaded");
   await page.getByRole("button", { name: /^Feedback/ }).click();
   await expect(page.getByLabel("Feedback message")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toBeVisible({ timeout: 1000 });
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2, { timeout: 1000 });
 
   // The fresh copy replaces it in place when it lands.
   release();
-  await expect(page.getByRole("button", { name: /^Your feedback \(3\)/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(3);
 });
 
 test("offline: the saved list still shows and the box still works", async ({ page }) => {
@@ -155,13 +155,13 @@ test("offline: the saved list still shows and the box still works", async ({ pag
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Feedback/ }).click();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2);
 
   fail = true;
   await page.reload();
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Feedback/ }).click();
-  await expect(page.getByRole("button", { name: /^Your feedback \(2\)/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2);
   await page.getByLabel("Feedback message").fill("Still works");
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
 });

@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Collapsible } from "@/components/Collapsible";
+import Link from "next/link";
+import { PrefGroup } from "@/components/PreferenceControls";
 import { loadFeedbackList, readFeedbackCache, writeFeedbackCache, type FeedbackListItem } from "@/lib/feedback/listCache";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
@@ -39,7 +40,21 @@ function readSeen(): Record<string, number> {
   }
 }
 
+/** Remembers the developer comments of `i` as seen. */
+function markSeen(i: Item): Record<string, number> {
+  const next = { ...readSeen(), [i.number]: devCount(i) };
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+  } catch {
+    // storage full or blocked: the dot just shows again
+  }
+  return next;
+}
+
 const devCount = (i: Item) => (i.replies ?? []).filter((r) => r.from === "developer").length;
+const title = (i: Item) => i.message.split("\n")[0];
+const fullDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 const STATUS_LABEL: Record<Status, string> = { open: "Open", fixed: "Fixed", closed: "Closed", unknown: "Status unavailable" };
 
@@ -50,21 +65,25 @@ function errorText(status: number): string {
   return "Could not send. Check your connection and try again.";
 }
 
-/** Profile > Feedback: send a message (it becomes a GitHub issue) and see past ones. */
-export function FeedbackForm() {
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+/**
+ * The saved feedback list for this device, then the server copy. `items` is null until either
+ * is there; `settled` turns true once the server answered or failed (`failed` holds its status).
+ */
+function useFeedbackItems() {
   // Local-only mode knows its user ("") at once, so the saved list is there on the first render.
-  const [items, setItems] = useState<Item[]>(() => (supabaseConfigured ? [] : (readFeedbackCache("") ?? [])));
+  const [items, setItems] = useState<Item[] | null>(() => (supabaseConfigured ? null : readFeedbackCache("")));
+  const [failed, setFailed] = useState<number | null>(null);
+  const [settled, setSettled] = useState(false);
   const user = useRef<Promise<string | null> | null>(null);
 
   const load = useCallback(async (fresh = false) => {
     user.current ??= feedbackUser();
     const u = await user.current;
     const r = await loadFeedbackList(u ?? "", { fresh });
+    setSettled(true);
     // Offline or not signed in: keep what is shown, the form still works.
-    if (!r.ok) return;
+    if (!r.ok) return setFailed(r.status);
+    setFailed(null);
     setItems(r.items);
     if (u !== null) writeFeedbackCache(u, r.items);
   }, []);
@@ -75,10 +94,20 @@ export function FeedbackForm() {
       user.current ??= feedbackUser();
       const u = await user.current;
       const cached = u === null ? null : readFeedbackCache(u);
-      if (cached) setItems((cur) => (cur.length ? cur : cached));
+      if (cached) setItems((cur) => (cur?.length ? cur : cached));
       await load();
     })();
   }, [load]);
+
+  return { items, failed, settled, load };
+}
+
+/** Profile > Feedback: send a message (it becomes a GitHub issue) and see past ones. */
+export function FeedbackForm() {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const { items, load } = useFeedbackItems();
 
   const send = async () => {
     setSending(true);
@@ -109,8 +138,8 @@ export function FeedbackForm() {
       <label className="block">
         <span className="block text-xs text-muted">Ideas, bugs or anything else. Your name and email are not shared.</span>
         <textarea
-          className="field mt-2 text-sm"
-          rows={4}
+          className="field mt-2 text-base"
+          rows={3}
           maxLength={FEEDBACK_MAX}
           value={text}
           onChange={(e) => {
@@ -121,11 +150,17 @@ export function FeedbackForm() {
           placeholder="What would make Lift better?"
         />
       </label>
-      <div className="flex items-center justify-between gap-3">
+      <div className="-mt-1.5 flex items-center justify-between gap-3">
         <span className="text-xs text-muted" aria-live="polite">
           {length} / {FEEDBACK_MAX}
         </span>
-        <button type="button" className="btn-primary px-5 py-2" disabled={sending || !text.trim()} onClick={send}>
+        {/* Compact pill; the pseudo-element keeps a 44px tap area. */}
+        <button
+          type="button"
+          className="relative rounded-full bg-accent px-4 py-1.5 text-sm font-semibold text-accent-ink before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] disabled:bg-border disabled:text-muted"
+          disabled={sending || !text.trim()}
+          onClick={send}
+        >
           {sending ? "Sending..." : "Send"}
         </button>
       </div>
@@ -135,59 +170,113 @@ export function FeedbackForm() {
         </p>
       )}
 
-      {items.length > 0 && <FeedbackList items={items} onChanged={() => void load(true)} />}
+      {items && items.length > 0 && <FeedbackList items={items} />}
     </>
   );
 }
 
-/** "Your feedback (N)": collapsed, but open when the developer answered something new. */
-function FeedbackList({ items, onChanged }: { items: Item[]; onChanged: () => void }) {
-  // Only rendered in the browser (the Feedback section opens after load), so storage is read at once.
-  const [seen, setSeen] = useState<Record<string, number>>(readSeen);
-  const [expanded, setExpanded] = useState<number | null>(null);
-
-  const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
-  const markSeen = (i: Item) => {
-    const next = { ...readSeen(), [i.number]: devCount(i) };
-    try {
-      localStorage.setItem(SEEN_KEY, JSON.stringify(next));
-    } catch {
-      // storage full or blocked: the badge just shows again
-    }
-    setSeen(next);
-  };
-  const toggle = (i: Item) => {
-    if (expanded === i.number) return setExpanded(null);
-    setExpanded(i.number);
-    markSeen(i);
-  };
-
-  // ?feedback=open comes from the push. The saved list shows first and the server copy can bring a
-  // new answer, so the list opens then too (remounted once, only ever from closed to open).
-  const fromPush = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("feedback") === "open";
-  const wantOpen = fromPush || items.some(unseen);
-  const [autoOpen, setAutoOpen] = useState(wantOpen);
-  if (wantOpen && !autoOpen) setAutoOpen(true);
+function StatusPill({ status }: { status: Status }) {
   return (
-    <Collapsible key={autoOpen ? "open" : "closed"} title={`Your feedback (${items.length})`} defaultOpen={autoOpen}>
-      <ul className="space-y-2" aria-label="Your feedback">
+    <span
+      className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+        status === "fixed" ? "border-accent bg-accent text-accent-ink" : "border-border text-muted"
+      }`}
+    >
+      {STATUS_LABEL[status] ?? STATUS_LABEL.unknown}
+    </span>
+  );
+}
+
+/** "Your messages": one row per message, each opening its own thread screen. */
+function FeedbackList({ items }: { items: Item[] }) {
+  // Only rendered in the browser (the Feedback section opens after load), so storage is read at once.
+  const [seen] = useState<Record<string, number>>(readSeen);
+  const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
+  return (
+    <PrefGroup label="Your messages">
+      <ul className="divide-y divide-border" aria-label="Your feedback">
         {items.map((i) => (
           <li key={i.number}>
-            <button type="button" className="w-full flex items-center justify-between gap-3 text-left" aria-expanded={expanded === i.number} onClick={() => toggle(i)}>
-              <span className="min-w-0">
-                <span className="block text-sm truncate">{i.message.split("\n")[0]}</span>
-                <span className="block text-xs text-muted">{new Date(i.created_at).toLocaleDateString()}</span>
+            <Link href={`/profile/feedback/${i.number}`} className="flex min-h-[52px] items-center gap-2 px-3.5 py-2">
+              <span aria-hidden className={`size-2 shrink-0 rounded-full ${unseen(i) ? "bg-accent" : ""}`} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{title(i)}</span>
+                <span className="block text-[11px] text-muted">
+                  {fullDate(i.created_at)}
+                  {unseen(i) && " · new reply"}
+                </span>
               </span>
-              <span className="flex items-center gap-2 shrink-0">
-                {unseen(i) && <span className="chip-on text-xs">New reply</span>}
-                <span className={`${i.status === "fixed" ? "chip-on" : "chip"} text-xs`}>{STATUS_LABEL[i.status] ?? STATUS_LABEL.unknown}</span>
-              </span>
-            </button>
-            {expanded === i.number && <Thread item={i} onSent={onChanged} />}
+              <StatusPill status={i.status} />
+              <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            </Link>
           </li>
         ))}
       </ul>
-    </Collapsible>
+    </PrefGroup>
+  );
+}
+
+/** Profile > Feedback > one message: a chat-style thread with the developer's replies. */
+export function FeedbackThread({ number }: { number: number }) {
+  const { items, failed, settled, load } = useFeedbackItems();
+  const item = items?.find((i) => i.number === number);
+
+  // Opening the thread (or a new answer arriving while it is open) marks the developer's comments as seen.
+  useEffect(() => {
+    if (item) markSeen(item);
+  }, [item]);
+
+  const back = (
+    <Link href="/profile?feedback=open" className="-ml-2 inline-flex min-h-11 items-center gap-1 pr-2 text-sm font-semibold">
+      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M15 6l-6 6 6 6" />
+      </svg>
+      Feedback
+    </Link>
+  );
+
+  if (!item) {
+    const note = !settled ? "Loading..." : failed !== null ? errorText(failed) : "Message not found";
+    return (
+      <div className="py-1.5">
+        {back}
+        <p className="mt-4 text-sm text-muted" role="status">
+          {note}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="py-1.5">
+      {back}
+      <div className="mt-2 flex items-start gap-2">
+        <h1 className="min-w-0 flex-1 text-lg font-bold leading-snug [overflow-wrap:anywhere]">{title(item)}</h1>
+        <span className="mt-1">
+          <StatusPill status={item.status} />
+        </span>
+      </div>
+      <p className="text-xs text-muted">{fullDate(item.created_at)}</p>
+      <Thread item={item} onSent={() => void load(true)} />
+    </div>
+  );
+}
+
+function Bubble({ mine, body, date }: { mine: boolean; body: string; date: string }) {
+  return (
+    <li
+      className={`max-w-[86%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] ${
+        mine ? "self-end rounded-br-md bg-accent text-accent-ink" : "self-start rounded-bl-md bg-surface-2"
+      }`}
+    >
+      {body}
+      <span className={`mt-0.5 block text-[11px] ${mine ? "text-accent-ink" : "text-muted"}`}>
+        {mine ? <span className="sr-only">You, </span> : "Developer, "}
+        {shortDate(date)}
+      </span>
+    </li>
   );
 }
 
@@ -225,37 +314,49 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
   const server = item.replies ?? [];
   const echo = sentLocal.filter((l) => !server.some((r) => r.from === "you" && r.body === l.body));
   const thread = [...server, ...echo];
+  const off = sending || !text.trim();
   return (
-    <div className="mt-2 space-y-2 rounded-xl bg-surface-2 p-3">
-      <p className="text-sm whitespace-pre-wrap break-words">{item.message}</p>
-      {thread.map((r, n) => (
-        <div key={n} className="border-t border-border pt-2">
-          <span className="block text-xs text-muted">
-            {r.from === "developer" ? "Developer" : "You"} - {new Date(r.created_at).toLocaleDateString()}
-          </span>
-          <p className="text-sm whitespace-pre-wrap break-words">{r.body}</p>
-        </div>
-      ))}
-      <textarea
-        className="field text-sm"
-        rows={2}
-        maxLength={FEEDBACK_MAX}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setErr(null);
+    <>
+      {/* The first bubble is the message itself. */}
+      <ul className="mt-4 flex flex-col gap-2" aria-label="Conversation">
+        <Bubble mine body={item.message} date={item.created_at} />
+        {thread.map((r, n) => (
+          <Bubble key={n} mine={r.from !== "developer"} body={r.body} date={r.created_at} />
+        ))}
+      </ul>
+      <form
+        className="mt-4 flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!off) void reply();
         }}
-        aria-label="Reply"
-        placeholder="Write a reply"
-      />
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-muted" role="status">
-          {err}
-        </span>
-        <button type="button" className="btn-primary px-5 py-2" disabled={sending || !text.trim()} onClick={reply}>
-          {sending ? "Sending..." : "Reply"}
+      >
+        <input
+          className="field min-w-0 flex-1 rounded-full py-2 text-base"
+          maxLength={FEEDBACK_MAX}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setErr(null);
+          }}
+          aria-label="Reply"
+          placeholder="Write a reply"
+        />
+        <button
+          type="submit"
+          className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink disabled:bg-border disabled:text-muted"
+          disabled={off}
+          aria-label="Send reply"
+          aria-busy={sending}
+        >
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 19V5M6 11l6-6 6 6" />
+          </svg>
         </button>
-      </div>
-    </div>
+      </form>
+      <p className="mt-1 min-h-4 text-xs text-muted" role="status">
+        {err}
+      </p>
+    </>
   );
 }

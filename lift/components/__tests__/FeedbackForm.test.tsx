@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { FeedbackForm, FEEDBACK_MAX } from "@/components/FeedbackForm";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { FeedbackForm, FeedbackThread, FEEDBACK_MAX } from "@/components/FeedbackForm";
 import { MAX_FEEDBACK_CHARS } from "@/lib/feedback/submit";
 import { FEEDBACK_CACHE_KEY, resetFeedbackList } from "@/lib/feedback/listCache";
 
@@ -36,6 +36,10 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+// Same formatters as the component, so the test passes in any locale.
+const fullDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 const box = () => screen.getByLabelText("Feedback message") as HTMLTextAreaElement;
 const sendBtn = () => screen.getByRole("button", { name: "Send" });
@@ -82,7 +86,7 @@ describe("FeedbackForm", () => {
     expect(sendBtn()).toBeEnabled();
   });
 
-  it("lists past feedback with its status", async () => {
+  it("lists past feedback as rows with a status pill, a date and a link to each thread", async () => {
     getReply = {
       status: 200,
       body: {
@@ -90,17 +94,26 @@ describe("FeedbackForm", () => {
           { number: 2, message: "Timer sound\nmore detail", created_at: "2026-11-02T10:00:00Z", status: "fixed" },
           { number: 1, message: "Dark mode", created_at: "2026-11-01T10:00:00Z", status: "open" },
           { number: 3, message: "Old idea", created_at: "2026-10-01T10:00:00Z", status: "unknown" },
+          { number: 4, message: "Gone", created_at: "2026-10-01T10:00:00Z", status: "closed" },
         ],
       },
     };
     render(<FeedbackForm />);
-    fireEvent.click(await screen.findByRole("button", { name: /Your feedback \(3\)/ }));
     const list = await screen.findByRole("list", { name: "Your feedback" });
+    expect(screen.getByText("Your messages").className).toContain("uppercase");
     expect(list.textContent).toContain("Timer sound");
     expect(list.textContent).not.toContain("more detail");
-    expect(screen.getByText("Fixed").className).toContain("chip-on");
-    expect(screen.getByText("Open").className).not.toContain("chip-on");
-    expect(screen.getByText("Status unavailable")).toBeInTheDocument();
+    const links = within(list).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/profile/feedback/2", "/profile/feedback/1", "/profile/feedback/3", "/profile/feedback/4"]);
+    for (const a of links) expect(a.className).toContain("min-h-[52px]");
+    expect(within(links[0]).getByText(fullDate("2026-11-02T10:00:00Z"))).toBeInTheDocument();
+    expect(screen.getByText("Fixed").className).toContain("bg-accent");
+    for (const t of ["Open", "Closed", "Status unavailable"]) {
+      expect(screen.getByText(t).className).not.toContain("bg-accent");
+      expect(screen.getByText(t).className).toContain("text-muted");
+    }
+    // Nothing from the developer: no new-reply dot.
+    expect(list.textContent).not.toContain("new reply");
   });
 
   it("hides the list quietly when it cannot load, and the form still works", async () => {
@@ -119,12 +132,27 @@ describe("FeedbackForm", () => {
     getReply = { status: 200, body: { items: [{ number: 9, message: "New one", created_at: "2026-11-08T10:00:00Z", status: "open" }] } };
     fireEvent.change(box(), { target: { value: "New one" } });
     fireEvent.click(sendBtn());
-    expect(await screen.findByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /New one/ })).toBeInTheDocument();
+  });
+
+  it("shows nothing below the form when there are no messages yet", async () => {
+    render(<FeedbackForm />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByText("Your messages")).toBeNull();
+  });
+
+  it("uses a compact 16px box and a rounded Send button with a 44px tap area", () => {
+    render(<FeedbackForm />);
+    expect(box().rows).toBe(3);
+    expect(box().className).toContain("text-base");
+    expect(sendBtn().className).toContain("rounded-full");
+    expect(sendBtn().className).toContain("before:-inset-y-2");
+    expect(sendBtn().className).toContain("disabled:bg-border");
   });
 });
 
-describe("FeedbackForm conversation", () => {
-  const withReply = (n = 1) => ({
+describe("FeedbackForm new-reply dot", () => {
+  const withReply = {
     status: 200,
     body: {
       items: [
@@ -133,61 +161,182 @@ describe("FeedbackForm conversation", () => {
           message: "Dark mode",
           created_at: "2026-11-01T10:00:00Z",
           status: "fixed",
-          replies: [
-            { from: "developer", body: "Added in the next build", created_at: "2026-11-02T10:00:00Z" },
-            ...(n > 1 ? [{ from: "developer", body: "Second", created_at: "2026-11-03T10:00:00Z" }] : []),
-            { from: "you", body: "Thanks", created_at: "2026-11-03T10:00:00Z" },
-          ],
+          replies: [{ from: "developer", body: "Added in the next build", created_at: "2026-11-02T10:00:00Z" }],
         },
       ],
     },
-  });
+  };
 
   beforeEach(() => localStorage.clear());
 
-  it("stays collapsed when nothing is new, and opens by itself when the developer answered", async () => {
-    localStorage.setItem("lift.feedbackSeen", JSON.stringify({ 7: 1 }));
-    getReply = withReply();
+  it("marks a row with a dot and 'new reply' until the developer comment is seen", async () => {
+    getReply = withReply;
     const { unmount } = render(<FeedbackForm />);
-    expect(await screen.findByRole("button", { name: /Your feedback \(1\)/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("list", { name: "Your feedback" })).toBeNull();
+    const row = await screen.findByRole("link", { name: /Dark mode/ });
+    expect(row.textContent).toContain(`${fullDate("2026-11-01T10:00:00Z")} · new reply`);
+    expect(row.querySelector("[aria-hidden].rounded-full")!.className).toContain("bg-accent");
     unmount();
 
-    localStorage.clear();
+    localStorage.setItem("lift.feedbackSeen", JSON.stringify({ 7: 1 }));
     render(<FeedbackForm />);
-    expect(await screen.findByRole("list", { name: "Your feedback" })).toBeInTheDocument();
-    expect(screen.getByText("New reply")).toBeInTheDocument();
+    const seen = await screen.findByRole("link", { name: /Dark mode/ });
+    expect(seen.textContent).not.toContain("new reply");
+    expect(seen.querySelector("[aria-hidden].rounded-full")!.className).not.toContain("bg-accent");
+  });
+});
+
+describe("FeedbackThread", () => {
+  const thread = (replies: unknown[] = [], extra: object = {}) => ({
+    status: 200,
+    body: { items: [{ number: 7, message: "Dark mode\nfor the night", created_at: "2026-11-01T10:00:00Z", status: "fixed", replies, ...extra }] },
+  });
+  const dev = { from: "developer", body: "Added in the next build", created_at: "2026-11-02T10:00:00Z" };
+  const you = { from: "you", body: "Thanks", created_at: "2026-11-03T10:00:00Z" };
+  const bubbles = () => within(screen.getByRole("list", { name: "Conversation" })).getAllByRole("listitem");
+  const replyBox = () => screen.getByLabelText("Reply") as HTMLInputElement;
+  const sendReply = () => screen.getByRole("button", { name: "Send reply" });
+
+  beforeEach(() => localStorage.clear());
+
+  it("shows the title, status, date and a chat with the message as the first bubble", async () => {
+    getReply = thread([dev, you]);
+    render(<FeedbackThread number={7} />);
+    expect(await screen.findByRole("heading", { name: "Dark mode" })).toBeInTheDocument();
+    expect(screen.getByText("Fixed").className).toContain("bg-accent");
+    expect(screen.getByText(fullDate("2026-11-01T10:00:00Z"))).toBeInTheDocument();
+    const b = bubbles();
+    expect(b).toHaveLength(3);
+    // The full message is the first bubble and is not repeated anywhere else.
+    expect(b[0].textContent).toContain("Dark mode\nfor the night");
+    expect(screen.getAllByText(/for the night/)).toHaveLength(1);
+    expect(b[0].className).toContain("self-end");
+    expect(b[0].className).toContain("bg-accent");
+    expect(b[1].className).toContain("self-start");
+    expect(b[1].className).toContain("bg-surface-2");
+    expect(b[1].textContent).toContain(`Developer, ${shortDate("2026-11-02T10:00:00Z")}`);
+    expect(b[2].className).toContain("self-end");
+    expect(b[2].textContent).toContain(`You, ${shortDate("2026-11-03T10:00:00Z")}`);
+    // Dates are 11px; the date on your own bubble keeps full-contrast ink in both themes.
+    expect(within(b[2]).getByText(shortDate("2026-11-03T10:00:00Z"), { exact: false }).className).toContain("text-[11px] text-accent-ink");
+    expect(within(b[1]).getByText(/^Developer, /).className).toContain("text-[11px] text-muted");
+    expect(screen.getByRole("link", { name: "Feedback" })).toHaveAttribute("href", "/profile?feedback=open");
   });
 
-  it("shows the thread on expand, remembers it as seen, and sends a reply", async () => {
-    getReply = withReply();
-    render(<FeedbackForm />);
-    fireEvent.click(await screen.findByRole("button", { name: /Dark mode/ }));
-    expect(screen.getByText("Added in the next build")).toBeInTheDocument();
-    expect(screen.getByText(/^Developer -/)).toBeInTheDocument();
-    expect(screen.getByText(/^You -/)).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("lift.feedbackSeen")!)).toEqual({ 7: 1 });
+  it("shows a message with no replies as one bubble", async () => {
+    getReply = thread();
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    expect(bubbles()).toHaveLength(1);
+  });
 
-    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "One more thing" } });
-    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+  it("wraps long messages instead of overflowing", async () => {
+    getReply = thread([], { message: "x".repeat(400) });
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("list", { name: "Conversation" });
+    expect(bubbles()[0].className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("heading").className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("marks the developer comments as seen when opened", async () => {
+    localStorage.setItem("lift.feedbackSeen", JSON.stringify({ 3: 2 }));
+    getReply = thread([dev, { ...dev, body: "Second" }]);
+    render(<FeedbackThread number={7} />);
+    await screen.findByText("Second");
+    expect(JSON.parse(localStorage.getItem("lift.feedbackSeen")!)).toEqual({ 3: 2, 7: 2 });
+  });
+
+  it("sends a reply, shows it at once and reloads the thread", async () => {
+    getReply = thread([dev]);
+    render(<FeedbackThread number={7} />);
+    await screen.findByText("Added in the next build");
+    expect(sendReply()).toBeDisabled();
+    fireEvent.change(replyBox(), { target: { value: "  One more thing  " } });
+    expect(sendReply()).toBeEnabled();
+    fireEvent.click(sendReply());
     await waitFor(() => expect(posted).toEqual([{ message: "One more thing" }]));
+    expect(fetch).toHaveBeenCalledWith("/api/feedback/7/reply", expect.objectContaining({ method: "POST" }));
     expect(await screen.findByText("One more thing")).toBeInTheDocument();
+    expect(replyBox().value).toBe("");
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u, i]) => u === "/api/feedback" && !i)).toHaveLength(2));
   });
 
-  it("shows a reply error", async () => {
-    getReply = withReply();
-    postReplies = [{ status: 429 }];
-    render(<FeedbackForm />);
-    fireEvent.click(await screen.findByRole("button", { name: /Dark mode/ }));
-    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Reply" }));
-    expect(await screen.findByText("Too many messages, try again in a minute.")).toBeInTheDocument();
+  it("drops the local echo once the server copy has the reply", async () => {
+    getReply = thread([dev]);
+    render(<FeedbackThread number={7} />);
+    await screen.findByText("Added in the next build");
+    getReply = thread([dev, { from: "you", body: "Echo", created_at: "2026-11-04T10:00:00Z" }]);
+    fireEvent.change(replyBox(), { target: { value: "Echo" } });
+    fireEvent.submit(replyBox().form!);
+    await waitFor(() => expect(posted).toEqual([{ message: "Echo" }]));
+    await waitFor(() => expect(bubbles()).toHaveLength(3));
+    expect(screen.getAllByText("Echo")).toHaveLength(1);
+  });
+
+  it("does not send an empty reply on Enter", async () => {
+    getReply = thread();
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    fireEvent.change(replyBox(), { target: { value: "   " } });
+    fireEvent.submit(replyBox().form!);
+    expect(posted).toEqual([]);
+  });
+
+  it.each([
+    [{ status: 429 }, "Too many messages, try again in a minute."],
+    [{ status: 401 }, "Sign in to send feedback."],
+    [new Error("offline"), "Could not send. Check your connection and try again."],
+  ] as [Reply, string][])("shows a reply error and keeps the text (%#)", async (r, text) => {
+    getReply = thread();
+    postReplies = [r];
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    fireEvent.change(replyBox(), { target: { value: "x" } });
+    fireEvent.click(sendReply());
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(replyBox().value).toBe("x");
+    expect(bubbles()).toHaveLength(1);
+  });
+
+  it("shows Message not found for an unknown or deleted issue, with the back link", async () => {
+    getReply = thread();
+    render(<FeedbackThread number={99} />);
+    expect(await screen.findByText("Message not found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Feedback" })).toHaveAttribute("href", "/profile?feedback=open");
+    expect(screen.queryByLabelText("Reply")).toBeNull();
+    expect(localStorage.getItem("lift.feedbackSeen")).toBeNull();
+  });
+
+  it("shows Loading until the server answers, then the thread", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => (answer = res))));
+    render(<FeedbackThread number={7} />);
+    expect(screen.getByText("Loading...")).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    answer(Response.json(thread().body));
+    expect(await screen.findByRole("heading", { name: "Dark mode" })).toBeInTheDocument();
+  });
+
+  it("shows the existing error text when offline with nothing saved", async () => {
+    getReply = new Error("offline");
+    render(<FeedbackThread number={7} />);
+    expect(await screen.findByText("Could not send. Check your connection and try again.")).toBeInTheDocument();
+    expect(localStorage.getItem("lift.feedbackSeen")).toBeNull();
+  });
+
+  it("shows the saved copy when offline", async () => {
+    localStorage.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "", items: thread([dev]).body.items }));
+    getReply = new Error("offline");
+    render(<FeedbackThread number={7} />);
+    expect(screen.getByRole("heading", { name: "Dark mode" })).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.getByText("Added in the next build")).toBeInTheDocument();
   });
 });
 
 describe("FeedbackForm saved list (issue: list showed about 10 s after opening)", () => {
   const item = (n: number, message: string, extra: object = {}) => ({ number: n, message, created_at: "2026-11-01T10:00:00Z", status: "open", ...extra });
   const save = (items: unknown[]) => localStorage.setItem(FEEDBACK_CACHE_KEY, JSON.stringify({ user: "", items }));
+  const rows = () => within(screen.getByRole("list", { name: "Your feedback" })).getAllByRole("link");
 
   beforeEach(() => localStorage.removeItem("lift.feedbackSeen"));
 
@@ -197,11 +346,11 @@ describe("FeedbackForm saved list (issue: list showed about 10 s after opening)"
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => (answer = res))));
     render(<FeedbackForm />);
     // Before the server has answered.
-    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
     answer(Response.json({ items: [item(2, "Fresh idea"), item(1, "Saved idea")] }));
-    expect(await screen.findByRole("button", { name: /Your feedback \(2\)/ })).toBeInTheDocument();
+    await waitFor(() => expect(rows()).toHaveLength(2));
     expect(JSON.parse(localStorage.getItem(FEEDBACK_CACHE_KEY)!).items).toHaveLength(2);
   });
 
@@ -210,16 +359,15 @@ describe("FeedbackForm saved list (issue: list showed about 10 s after opening)"
     getReply = new Error("offline");
     render(<FeedbackForm />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(rows()).toHaveLength(1);
   });
 
-  it("opens the list when the server copy brings a new developer answer", async () => {
+  it("shows the new-reply dot when the server copy brings a new developer answer", async () => {
     save([item(1, "Saved idea")]);
     getReply = { status: 200, body: { items: [item(1, "Saved idea", { replies: [{ from: "developer", body: "On it", created_at: "2026-11-02T10:00:00Z" }] })] } };
     render(<FeedbackForm />);
-    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toHaveAttribute("aria-expanded", "false");
-    expect(await screen.findByText("New reply")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Your feedback \(1\)/ })).toHaveAttribute("aria-expanded", "true");
+    expect(rows()[0].textContent).not.toContain("new reply");
+    await waitFor(() => expect(rows()[0].textContent).toContain("new reply"));
   });
 
   it("uses the request Profile started instead of sending a second one", async () => {
@@ -227,7 +375,7 @@ describe("FeedbackForm saved list (issue: list showed about 10 s after opening)"
     const { loadFeedbackList } = await import("@/lib/feedback/listCache");
     void loadFeedbackList("");
     render(<FeedbackForm />);
-    expect(await screen.findByRole("button", { name: /Your feedback \(1\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Prefetched/ })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -237,7 +385,8 @@ describe("FeedbackForm saved list (issue: list showed about 10 s after opening)"
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((res) => (answer = res))));
     render(<FeedbackForm />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(screen.queryByText(/Your feedback/)).toBeNull();
+    expect(screen.queryByText("Your messages")).toBeNull();
+    expect(screen.queryByText("Not mine")).toBeNull();
     answer(Response.json({ items: [] }));
   });
 });
