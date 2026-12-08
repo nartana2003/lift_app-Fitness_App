@@ -9,6 +9,7 @@ export function Collapsible({
   icon,
   defaultOpen = false,
   grouped = false,
+  flag,
   children,
 }: {
   title: string;
@@ -17,6 +18,8 @@ export function Collapsible({
   defaultOpen?: boolean;
   /** Sits inside a shared card with the others (no card of its own, divider above). */
   grouped?: boolean;
+  /** Accessible label for a small dot on the header, shown only while collapsed. */
+  flag?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -30,7 +33,12 @@ export function Collapsible({
       >
         {icon && <span className="shrink-0 size-9 rounded-xl bg-surface-2 grid place-items-center text-muted">{icon}</span>}
         <span className="flex-1 min-w-0">
-          <span className="block font-semibold text-[15px]">{title}</span>
+          <span className="block font-semibold text-[15px]">
+            {title}
+            {flag && !open && (
+              <span className="ml-2 inline-block size-2 rounded-full bg-accent align-middle" role="img" aria-label={flag} />
+            )}
+          </span>
           {subtitle && !open && <span className="block text-xs text-muted truncate mt-0.5">{subtitle}</span>}
         </span>
         <svg

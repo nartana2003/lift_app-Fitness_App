@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { Collapsible } from "@/components/Collapsible";
 import { PrefGroup, PrefRow, Segmented, Switch } from "@/components/PreferenceControls";
 import { ReminderSettings } from "@/components/ReminderSettings";
-import { FeedbackForm, feedbackUser } from "@/components/FeedbackForm";
+import { FeedbackForm, feedbackUser, useNewFeedbackReply } from "@/components/FeedbackForm";
 import { DEFAULT_REMINDERS, localDateKey, reminderSummary } from "@/lib/reminders";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
@@ -58,6 +58,7 @@ export default function ProfilePage() {
   const rest = restPick ?? local?.rest ?? 90;
   // The feedback push opens /profile?feedback=open.
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const newReply = useNewFeedbackReply();
   useEffect(() => setFeedbackOpen(new URLSearchParams(window.location.search).get("feedback") === "open"), []);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -266,7 +267,7 @@ export default function ProfilePage() {
         </PrefGroup>
       </Collapsible>
 
-      <Collapsible key={feedbackOpen ? "open" : "closed"} defaultOpen={feedbackOpen} grouped title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">
+      <Collapsible key={feedbackOpen ? "open" : "closed"} defaultOpen={feedbackOpen} grouped flag={newReply ? "new reply" : undefined} title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">
         <FeedbackForm />
       </Collapsible>
       </div>

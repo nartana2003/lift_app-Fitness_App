@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { FeedbackForm, FeedbackThread, FEEDBACK_MAX } from "@/components/FeedbackForm";
+import { FeedbackForm, FeedbackThread, FEEDBACK_MAX, useNewFeedbackReply } from "@/components/FeedbackForm";
+import { Collapsible } from "@/components/Collapsible";
 import { MAX_FEEDBACK_CHARS } from "@/lib/feedback/submit";
 import { FEEDBACK_CACHE_KEY, resetFeedbackList } from "@/lib/feedback/listCache";
 
@@ -182,6 +183,42 @@ describe("FeedbackForm new-reply dot", () => {
     const seen = await screen.findByRole("link", { name: /Dark mode/ });
     expect(seen.textContent).not.toContain("new reply");
     expect(seen.querySelector("[aria-hidden].rounded-full")!.className).not.toContain("bg-accent");
+  });
+
+  function Section() {
+    const newReply = useNewFeedbackReply();
+    return (
+      <Collapsible title="Feedback" flag={newReply ? "new reply" : undefined}>
+        <p>body</p>
+      </Collapsible>
+    );
+  }
+
+  it("shows a labelled dot on the collapsed section header while a reply is unseen", async () => {
+    getReply = withReply;
+    render(<Section />);
+    const dot = await screen.findByRole("img", { name: "new reply" });
+    expect(dot.className).toContain("bg-accent");
+    // Opening the section hides the header dot.
+    fireEvent.click(screen.getByRole("button", { name: /Feedback/ }));
+    expect(screen.queryByRole("img", { name: "new reply" })).toBeNull();
+  });
+
+  it("shows no header dot once the reply is seen, or when there are no messages", async () => {
+    localStorage.setItem("lift.feedbackSeen", JSON.stringify({ 7: 1 }));
+    getReply = withReply;
+    const { unmount } = render(<Section />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("img", { name: "new reply" })).toBeNull();
+    unmount();
+
+    resetFeedbackList();
+    localStorage.clear();
+    getReply = { status: 200, body: { items: [] } };
+    render(<Section />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByRole("img", { name: "new reply" })).toBeNull();
   });
 });
 

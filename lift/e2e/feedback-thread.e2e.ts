@@ -98,6 +98,22 @@ test("the new-reply dot goes away after the thread is opened", async ({ page }) 
   await expect(row).not.toContainText("new reply");
 });
 
+test("the collapsed Feedback header shows a new-reply dot until the thread is opened", async ({ page }) => {
+  await fakeServer(page, [structuredClone(answered)]);
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  const header = page.getByRole("button", { name: /^Feedback/ });
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await expect(header.getByRole("img", { name: "new reply" })).toBeVisible();
+  await header.click();
+  await expect(header.getByRole("img", { name: "new reply" })).toHaveCount(0);
+  await page.getByRole("link", { name: /Rest timer is too quiet/ }).click();
+  await expect(page.getByText("Made it louder in the next build")).toBeVisible();
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /^Feedback/ }).getByRole("img", { name: "new reply" })).toHaveCount(0);
+});
+
 test("a reply error keeps the text and shows the existing message", async ({ page }) => {
   await fakeServer(page, [structuredClone(answered)]);
   await page.route("**/api/feedback/5/reply", (route) => route.fulfill({ status: 429, json: {} }));
