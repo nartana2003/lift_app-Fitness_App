@@ -1,10 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
 import { themeInitScript } from "@/lib/theme";
 
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
+// Inter is self-hosted from @fontsource-variable/inter so the build never downloads from Google.
+// Same as the old next/font/google setup: latin variable file, weights 100 to 900, display swap.
+const inter = localFont({
+  src: "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+  variable: "--font-inter",
+  weight: "100 900",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Lift",
