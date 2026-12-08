@@ -59,5 +59,8 @@ test("with routines Start Workout lists them and starts the chosen one", async (
   await list.getByRole("button", { name: "E2E Push day" }).click();
 
   await expect(page).toHaveURL(/\/workout$/);
+  // The routine's exercise card starts collapsed and shows its three sets once opened.
+  await expect(page.getByRole("button", { name: /^Expand / })).toHaveCount(1);
+  await page.getByRole("button", { name: /^Expand / }).click();
   await expect(page.getByRole("button", { name: "Complete set" })).toHaveCount(3);
 });

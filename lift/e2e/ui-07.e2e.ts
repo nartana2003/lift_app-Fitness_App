@@ -41,6 +41,7 @@ test("swap sheet shows the rule-based list and no Coach picks when AI is unavail
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: EX_NAME, exact: true })).toBeVisible();
 
+  await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
   const answered = page.waitForResponse((r) => r.url().includes("/api/ai/swap-exercise"));
   await page.getByRole("button", { name: "Options" }).click();
   await page.getByRole("button", { name: /Swap exercise/ }).click();

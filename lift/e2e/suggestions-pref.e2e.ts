@@ -51,9 +51,15 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   }, EX_ID);
 
   const suggestion = () => page.getByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
+  // The exercise card starts collapsed; open it to see the suggestion and last time.
+  const openWorkout = async () => {
+    await page.goto("/workout");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: /^Expand / }).click();
+  };
 
   // On by default.
-  await page.goto("/workout");
+  await openWorkout();
   await expect(suggestion()).toBeVisible();
 
   // Turn it off in Preferences.
@@ -65,7 +71,7 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   await expect(group.getByRole("radio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
 
   // Workout shows last time but no suggestion.
-  await page.goto("/workout");
+  await openWorkout();
   await expect(page.getByText("Last time: 3×12 @ 60kg")).toBeVisible();
   await expect(suggestion()).toHaveCount(0);
 
@@ -73,6 +79,6 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   await page.goto("/profile");
   await page.getByRole("button", { name: /Preferences/ }).click();
   await page.getByRole("radiogroup", { name: "Workout suggestions" }).getByRole("radio", { name: "On" }).click();
-  await page.goto("/workout");
+  await openWorkout();
   await expect(suggestion()).toBeVisible();
 });

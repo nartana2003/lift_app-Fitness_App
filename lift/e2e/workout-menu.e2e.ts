@@ -26,6 +26,9 @@ test("exercise options menu has Rest, Swap and Remove but no Move up or Move dow
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
 
+  // The card starts collapsed; the options button shows once it is open.
+  await expect(page.getByRole("button", { name: "Options" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Expand / }).click();
   await expect(page.getByRole("button", { name: /Swap exercise/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Options" }).first().click();
   await expect(page.getByRole("combobox", { name: "Rest timer" })).toBeAttached();
@@ -58,7 +61,9 @@ test("the options menu floats over the card without moving the sets, and closes 
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
 
+  await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
   const firstSet = page.getByRole("button", { name: "Complete set" }).first();
+  await expect(firstSet).toBeVisible();
   const before = (await firstSet.boundingBox())!;
   await page.getByRole("button", { name: "Options" }).first().click();
   const menu = page.getByRole("group", { name: "Exercise options" });

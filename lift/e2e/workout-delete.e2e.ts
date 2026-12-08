@@ -43,6 +43,12 @@ test("running workout: Home has Resume, tab bar does not, Delete workout and swi
   await page.getByRole("link", { name: "Resume workout" }).click();
   await expect(page).toHaveURL(/\/workout$/);
 
+  // The card starts collapsed; open it to reach the set rows.
+  const expand = page.getByRole("button", { name: /^Expand / });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expand.click();
+  await expect(page.getByRole("button", { name: /^Collapse / })).toHaveAttribute("aria-expanded", "true");
+
   await expect(page.getByRole("button", { name: /− Set/ })).toHaveCount(0);
   const ticks = page.getByRole("button", { name: "Complete set" });
   await expect(ticks).toHaveCount(3);

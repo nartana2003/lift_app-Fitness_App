@@ -56,6 +56,8 @@ test("live workout shows the rule-based suggestion and no AI line when AI is una
 
   const answered = page.waitForResponse((r) => r.url().includes("/api/ai/overload-suggestion"));
   await page.goto("/workout");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
 
   const today = page.getByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
   await expect(today).toBeVisible();

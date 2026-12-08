@@ -72,6 +72,7 @@ test("a running lighter week shows a lighter Today suggestion that fills the set
 
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
 
   const today = page.getByRole("button", { name: /Use suggestion: 3×8 @ 60kg/ });
   await expect(today).toBeVisible();
