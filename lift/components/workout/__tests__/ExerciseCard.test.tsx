@@ -652,6 +652,13 @@ describe("ExerciseCard: swipe a set to delete it", () => {
     fireEvent.pointerUp(row, { clientX: 200 + dx, clientY: 10 });
   };
 
+  // A real tap is a press, a release and a click in one place.
+  const tap = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { clientX: 100, clientY: 10 });
+    fireEvent.pointerUp(el, { clientX: 100, clientY: 10 });
+    fireEvent.click(el);
+  };
+
   it("has no - Set button any more", async () => {
     await seedActive([set("a"), set("b")]);
     renderCard();
@@ -686,9 +693,43 @@ describe("ExerciseCard: swipe a set to delete it", () => {
     const wrap = rows()[0].parentElement as HTMLElement;
     swipeLeft(wrap);
     expect(wrap.style.transform).toBe("translateX(-80px)");
-    fireEvent.click(screen.getAllByRole("button", { name: "Complete set" })[0]);
+    tap(screen.getAllByRole("button", { name: "Complete set" })[0]);
     expect(wrap.style.transform).toBe("translateX(0px)");
     expect((await liveSets())[0].done).toBe(false);
+  });
+
+  it("a mouse drag stays open: the click that ends the drag does not close the row or tick the set", async () => {
+    await seedActive([set("a"), set("b")]);
+    renderCard();
+    await screen.findAllByRole("button", { name: "Complete set" });
+    const wrap = rows()[0].parentElement as HTMLElement;
+    swipeLeft(wrap);
+    // A mouse release after a drag fires a click on the row; a touch swipe does not.
+    fireEvent.click(wrap);
+    expect(wrap.style.transform).toBe("translateX(-80px)");
+    expect(screen.getByRole("button", { name: "Delete" })).toBeVisible();
+    // The next tap on the row closes it as before, without ticking.
+    tap(screen.getAllByRole("button", { name: "Complete set" })[0]);
+    expect(wrap.style.transform).toBe("translateX(0px)");
+    expect((await liveSets()).map((s) => s.done)).toEqual([false, false]);
+  });
+
+  it("after a touch swipe (no trailing click) the first tap still closes the row", async () => {
+    await seedActive([set("a"), set("b")]);
+    renderCard();
+    await screen.findAllByRole("button", { name: "Complete set" });
+    const wrap = rows()[0].parentElement as HTMLElement;
+    swipeLeft(wrap);
+    expect(wrap.style.transform).toBe("translateX(-80px)");
+    tap(wrap);
+    expect(wrap.style.transform).toBe("translateX(0px)");
+  });
+
+  it("a plain tap on a closed row's tick still ticks the set", async () => {
+    await seedActive([set("a")]);
+    renderCard();
+    tap((await screen.findAllByRole("button", { name: "Complete set" }))[0]);
+    await waitFor(async () => expect((await liveSets())[0].done).toBe(true));
   });
 });
 

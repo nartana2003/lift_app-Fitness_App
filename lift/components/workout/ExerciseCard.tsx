@@ -323,6 +323,8 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
   const [x, setX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const start = useRef<{ px: number; py: number; from: number; horizontal: boolean } | null>(null);
+  // A mouse drag ends with a click on the row (a touch swipe does not); set until the next press.
+  const dragged = useRef(false);
 
   return (
     <div className="relative overflow-hidden rounded-lg">
@@ -338,6 +340,7 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
         className={`relative touch-pan-y ${dragging ? "" : "transition-transform duration-150"}`}
         style={{ transform: `translateX(${x}px)` }}
         onPointerDown={(e) => {
+          dragged.current = false;
           start.current = { px: e.clientX, py: e.clientY, from: x, horizontal: false };
         }}
         onPointerMove={(e) => {
@@ -356,7 +359,10 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
           const s = start.current;
           start.current = null;
           setDragging(false);
-          if (s?.horizontal) setX((v) => (v < -SWIPE_OPEN / 2 ? -SWIPE_OPEN : 0));
+          if (s?.horizontal) {
+            dragged.current = true;
+            setX((v) => (v < -SWIPE_OPEN / 2 ? -SWIPE_OPEN : 0));
+          }
         }}
         onPointerCancel={() => {
           start.current = null;
@@ -364,6 +370,13 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
           setX((v) => (v < -SWIPE_OPEN / 2 ? -SWIPE_OPEN : 0));
         }}
         onClickCapture={(e) => {
+          // The click that ends a mouse drag is not a tap: swallow it so the row stays as the drag left it.
+          if (dragged.current) {
+            dragged.current = false;
+            e.stopPropagation();
+            e.preventDefault();
+            return;
+          }
           // A tap on an open row closes it instead of acting on the control under it.
           if (x < 0) {
             e.stopPropagation();
