@@ -124,8 +124,11 @@ describe("Profile reminders section", () => {
 
   it("keeps the existing Profile sections", async () => {
     render(<ProfilePage />);
-    await screen.findByRole("button", { name: /^Personal information/ });
-    for (const name of ["Personal information", "Body", "Preferences"]) {
+    await screen.findByRole("button", { name: /^Body/ });
+    // Personal information moved to its own Edit profile screen.
+    expect(screen.queryByRole("button", { name: /^Personal information/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Edit profile" })).toBeInTheDocument();
+    for (const name of ["Body", "Preferences"]) {
       expect(screen.getByRole("button", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: /^(Goals|My split|Ask the coach|Backup|Sync|Account|Import data)/ })).not.toBeInTheDocument();

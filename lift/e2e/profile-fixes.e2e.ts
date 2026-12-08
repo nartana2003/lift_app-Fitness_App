@@ -1,14 +1,13 @@
 import { test, expect } from "@playwright/test";
 
-// Profile: the date of birth field fits a phone, there is no Coach link row,
+// Profile: the date of birth field (on Edit profile) fits a phone, there is no Coach link row,
 // and the Reminders row counts days planned on the This Week strip as on.
 
 test("date of birth fits inside the card at 320px and 390px", async ({ page }) => {
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/profile");
+    await page.goto("/profile/edit");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: /^Personal information/ }).click();
     const box = await page.locator('input[type="date"]').boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
