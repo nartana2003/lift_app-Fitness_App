@@ -40,6 +40,8 @@ export default function WorkoutPage() {
   const [saveRoutine, setSaveRoutine] = useState<{ exercises: RoutineExerciseInput[]; name: string } | null>(null);
   // Finish sheet: progress photos and "save as routine" for the saved workout.
   const [photosFor, setPhotosFor] = useState<string | null>(null);
+  // Cards added on this screen start open; the ones already there when it loaded stay collapsed.
+  const [added, setAdded] = useState<string[]>([]);
   const clearPr = useCallback(() => setPr(null), []);
 
   const leaving = useRef(false);
@@ -111,6 +113,7 @@ export default function WorkoutPage() {
             ex={ex}
             info={get(ex.exercise_id)}
             onPr={(name, prs: PrType[]) => setPr({ title: name, detail: prText(prs) })}
+            startOpen={added.includes(ex.id)}
           />
         ))}
       </div>
@@ -148,7 +151,8 @@ export default function WorkoutPage() {
         <ExercisePicker
           onClose={() => setPicker(false)}
           onAdd={async (ids) => {
-            await addExercises(ids);
+            const newIds = await addExercises(ids);
+            setAdded((a) => [...a, ...newIds]);
             setPicker(false);
           }}
         />

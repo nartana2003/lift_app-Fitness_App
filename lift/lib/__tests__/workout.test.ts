@@ -31,6 +31,17 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
 });
 
+describe("addExercises", () => {
+  it("appends the exercises in order and returns the new cards' ids", async () => {
+    await startWorkout({ exercises: [{ exercise_id: "Bench" }] });
+    const ids = await addExercises([SQUAT, "Deadlift"]);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual(["Bench", SQUAT, "Deadlift"]);
+    expect(ids).toEqual([w.exercises[1].id, w.exercises[2].id]);
+    expect(ids).not.toContain(w.exercises[0].id);
+  });
+});
+
 describe("workout flow (offline)", () => {
   it("saves ticked sets locally and queues them for sync", async () => {
     const { id, prs } = await logSets([[60, 10], [60, 10], [60, 9]]);

@@ -40,7 +40,8 @@ async function recordFrames(page: Page) {
         skeleton: !!document.querySelector('[data-testid="profile-skeleton"]'),
         name: document.querySelector("p.text-lg.font-bold")?.textContent ?? null,
         photo: !!document.querySelector('img[alt="Profile picture"]'),
-        initial: document.querySelector("label.size-14")?.textContent?.trim() || null,
+        // The photo circle is a link to Edit profile.
+        initial: document.querySelector("a.size-14")?.textContent?.trim() || null,
         stats: document.querySelectorAll(".grid-cols-3 > .card").length,
         prefs: prefs?.textContent ?? null,
       };

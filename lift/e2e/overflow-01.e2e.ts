@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 // clips overflow: no element may stick out past the right edge unless it sits
 // inside its own horizontal scroller.
 
-const ROUTES = ["/", "/history", "/exercises", "/routines", "/progress", "/profile"];
+const ROUTES = ["/", "/history", "/exercises", "/routines", "/progress", "/profile", "/profile/edit"];
 const WIDTHS = [390, 320];
 
 async function offenders(page: Page) {

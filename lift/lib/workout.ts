@@ -61,9 +61,11 @@ export async function startWorkout(opts: {
   return w;
 }
 
-export async function addExercises(exerciseIds: string[]) {
+/** Appends the exercises to the live workout; returns the new cards' ids. */
+export async function addExercises(exerciseIds: string[]): Promise<string[]> {
   const rows = await Promise.all(exerciseIds.map((id) => exerciseFromHistory(id)));
   await mutate((w) => w.exercises.push(...rows));
+  return rows.map((r) => r.id);
 }
 
 export const removeExercise = (exId: string) =>
