@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
@@ -31,7 +31,8 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   const [saveRoutine, setSaveRoutine] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const dotsRef = useRef<HTMLButtonElement>(null);
-  const w = useLiveQuery(async () => {
+  const menuId = useId();
+  const w =useLiveQuery(async () => {
     const row = await db.workouts.get(id);
     return row ? workoutDetail(row) : undefined;
   }, [id], null);
@@ -41,7 +42,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     return { perSet: recordGainsBySet(all) };
   }, []);
 
-  // Open: focus the first item. Outside tap or Escape closes it; Escape returns focus to the button.
+  // Open: focus the first item. Outside tap, Escape or focus leaving closes it; Escape returns focus to the button.
   useEffect(() => {
     if (!menu) return;
     menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
@@ -112,7 +113,14 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 Done
               </button>
             )}
-            <div ref={menuRef} className="relative">
+            <div
+              ref={menuRef}
+              className="relative"
+              onBlur={(e) => {
+                // Focus moving to something outside the menu and its button (Tab) closes it.
+                if (menu && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) setMenu(false);
+              }}
+            >
               <button
                 ref={dotsRef}
                 className={`-my-1.5 -mr-2.5 grid size-11 shrink-0 place-items-center rounded-full text-muted ${menu ? "bg-surface-2" : ""}`}
@@ -120,6 +128,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 aria-label="More options"
                 aria-haspopup="menu"
                 aria-expanded={menu}
+                aria-controls={menu ? menuId : undefined}
               >
                 <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
                   <circle cx="12" cy="5" r="1.8" />
@@ -128,7 +137,21 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 </svg>
               </button>
               {menu && (
-                <div role="menu" aria-label="Workout options" className="absolute right-0 top-full z-20 mt-1 w-52 rounded-2xl border border-border bg-surface p-1.5 shadow-md">
+                <div
+                  id={menuId}
+                  role="menu"
+                  aria-label="Workout options"
+                  className="absolute right-0 top-full z-20 mt-1 w-52 rounded-2xl border border-border bg-surface p-1.5 shadow-md"
+                  onKeyDown={(e) => {
+                    // Arrow keys move between the items, wrapping at either end.
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+                    const i = items.indexOf(document.activeElement as HTMLElement);
+                    const step = e.key === "ArrowDown" ? 1 : -1;
+                    items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + step + items.length) % items.length]?.focus();
+                  }}
+                >
                   {!editing && (
                     <MenuItem label="Edit" onClick={() => { closeMenu(); setEditing(true); }}>
                       <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" />

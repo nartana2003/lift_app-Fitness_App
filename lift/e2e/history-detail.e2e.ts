@@ -263,13 +263,37 @@ test("options menu floats over the page, closes, and deletes the workout", async
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem")).toHaveText(["Edit", "Save as routine", "Delete workout"]);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
-  // Overlay: nothing moved, the menu is about 212px wide, right edge on the button, inside the screen.
+  // Overlay: nothing moved, the menu is 208px wide (w-52), right edge on the button, inside the screen.
   expect((await exercises.boundingBox())!.y).toBe(yBefore);
   const m = (await menu.boundingBox())!;
   expect(Math.round(m.width)).toBe(208);
   expect(m.x).toBeGreaterThanOrEqual(0);
   expect(m.x + m.width).toBeLessThanOrEqual(390);
   expect((await menu.getByRole("menuitem").first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // Keyboard: the button controls the menu, arrows move between items and wrap, Tab out closes it.
+  const menuId = await dots.getAttribute("aria-controls");
+  expect(menuId).toBeTruthy();
+  expect(await menu.getAttribute("id")).toBe(menuId);
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Save as routine" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitem", { name: "Delete workout" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Edit" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(dots).toBeFocused();
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(menu.getByRole("menuitem", { name: "Delete workout" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu).toHaveCount(0);
+  await expect(dots).toHaveAttribute("aria-expanded", "false");
+  await dots.click();
+  await expect(menu).toBeVisible();
 
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
