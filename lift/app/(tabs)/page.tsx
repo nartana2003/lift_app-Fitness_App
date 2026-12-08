@@ -53,9 +53,9 @@ export default function Home() {
 
   return (
     <>
-      <section className="card p-4 mt-4">
-        <h2 className="font-semibold mb-3">Weekly Snapshot</h2>
-        <div className="grid grid-cols-3 gap-2 text-center">
+      <section className="mt-4">
+        <h2 className="text-lg font-bold mb-2">Weekly Snapshot</h2>
+        <div className="card p-4 grid grid-cols-3 gap-2 text-center">
           <div>
             <p className="text-2xl font-bold">{sessions}</p>
             <p className="text-xs text-muted">workouts</p>
@@ -84,7 +84,8 @@ export default function Home() {
         ) : (
           <>
             <button
-              className="btn-primary rounded-full px-6 py-4 text-base shadow-lg"
+              className={`btn-primary max-w-full rounded-full px-6 text-base shadow-lg ${planned ? "py-2.5" : "py-4"}`}
+              aria-label={planned ? `Start workout ${planned.name}` : undefined}
               aria-expanded={choosing}
               onClick={async () => {
                 if (planned) {
@@ -100,7 +101,14 @@ export default function Home() {
               }}
             >
               <PlayIcon />
-              {planned ? `Start ${planned.name}` : "Start Workout"}
+              {planned ? (
+                <span className="flex min-w-0 flex-col items-start text-left leading-tight">
+                  <span className="font-semibold">Start workout</span>
+                  <span className="max-w-56 truncate text-sm font-medium opacity-70">{planned.name}</span>
+                </span>
+              ) : (
+                "Start Workout"
+              )}
             </button>
             {choosing && (
               <div className="card w-64 max-w-full p-3 space-y-1.5 shadow-lg" role="group" aria-label="Start from">

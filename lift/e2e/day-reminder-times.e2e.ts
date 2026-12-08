@@ -76,6 +76,6 @@ test("Weekly Plan: a marked day's panel has no reminder line while notifications
   await first.click();
   await expect(page.locator(`button[data-day="${day}"]`)).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Remove gym day" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Change", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit time", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Reminder time for this day")).toHaveCount(0);
 });

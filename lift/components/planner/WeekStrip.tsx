@@ -175,6 +175,9 @@ const INSTRUCTIONS = {
     "To move a planned day, press space, use the left and right arrow keys to choose a day, then press space to drop it, or escape to cancel.",
 };
 
+/** Full width text-only destructive action (Clear day, Remove gym day). */
+const PLAIN_BAD = "flex w-full min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-bad";
+
 const EMPTY: { routines: Routine[]; planRows: PlannedDayRow[] } = { routines: [], planRows: [] };
 
 /** This week at a glance: plan a routine per day, or move it. */
@@ -400,6 +403,9 @@ function DayPanel({
   const label = new Date(date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
   const routine = row?.routine_id ? routines.find((r) => r.id === row.routine_id) : undefined;
   const options = moveOptions(days, plan, date);
+  // The quiet reminder line (hidden unless notifications are on and the day is planned).
+  // It is the second child in each branch below, so switching branch keeps its state.
+  const reminder = row && <DayReminderTime date={date} row={row} />;
 
   const picker = (
     <select
@@ -461,8 +467,6 @@ function DayPanel({
         </p>
       )}
 
-      {!moving && row && <DayReminderTime date={date} row={row} />}
-
       {moving ? (
         <div className="space-y-2">
           <p className="text-sm font-medium">Move to which day?</p>
@@ -491,55 +495,56 @@ function DayPanel({
           {routine && changing ? (
             <>
               {picker}
+              {reminder}
               <button className="btn-ghost w-full mt-2 py-2 text-sm" onClick={() => setChanging(false)}>Cancel</button>
             </>
           ) : routine ? (
             <>
-              <div className="pb-3">
+              <div>
                 <p className="text-lg font-bold">{routine.name}</p>
                 <p className="text-sm text-muted">
                   {routine.exercises.length} {routine.exercises.length === 1 ? "exercise" : "exercises"}
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {row?.status === "planned" && (
-                  <button className="btn-ghost py-2 text-sm" onClick={() => setChanging(true)}>Change</button>
-                )}
-                {row?.status === "planned" && (
-                  <button className="btn-ghost py-2 text-sm" onClick={() => setMoving(true)}>Move</button>
-                )}
-                {(row?.status === "skipped" || row?.status === "moved") && (
-                  <button className="btn-ghost py-2 text-sm col-span-3" onClick={() => undoSkip(date)}>Undo</button>
-                )}
-                {row?.status !== "done" && (
-                  <button
-                    className={`btn-ghost py-2 text-sm text-bad ${row?.status === "planned" ? "" : "col-span-3"}`}
-                    aria-label="Clear this day"
-                    onClick={() => clearDay(date)}
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
+              {reminder}
+              {row?.status === "planned" && (
+                <div className="grid grid-cols-2 gap-2 mt-3">
+                  <button className="btn-ghost min-h-11 py-2 text-sm" onClick={() => setChanging(true)}>Change routine</button>
+                  <button className="btn-ghost min-h-11 py-2 text-sm" onClick={() => setMoving(true)}>Move day</button>
+                </div>
+              )}
+              {(row?.status === "skipped" || row?.status === "moved") && (
+                <button className="btn-ghost w-full mt-3 py-2 text-sm" onClick={() => undoSkip(date)}>Undo</button>
+              )}
+              {row?.status !== "done" && (
+                <button className={`${PLAIN_BAD} mt-1`} aria-label="Clear this day" onClick={() => clearDay(date)}>
+                  <TrashIcon />
+                  Clear day
+                </button>
+              )}
             </>
-          ) : routines.length === 0 ? (
-            <p className="text-sm text-muted">Create a routine first, then plan it on a day.</p>
           ) : (
-            picker
+            <>
+              {routines.length === 0 ? <p className="text-sm text-muted">Create a routine first, then plan it on a day.</p> : picker}
+              {reminder}
+            </>
           )}
           {!routine && row?.status === "planned" && (
-            <button
-              className="btn-ghost w-full mt-3 py-2.5 text-sm gap-2 text-bad"
-              onClick={() => void unmarkGymDay(date)}
-            >
-              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5L18 7M9 7V4.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7" />
-              </svg>
+            <button className={`${PLAIN_BAD} mt-3`} onClick={() => void unmarkGymDay(date)}>
+              <TrashIcon />
               Remove gym day
             </button>
           )}
         </>
       )}
     </div>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5L18 7M9 7V4.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7" />
+    </svg>
   );
 }

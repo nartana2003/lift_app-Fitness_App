@@ -132,11 +132,50 @@ describe("Home Start Workout", () => {
     await createRoutine({ name: "Pull day", exercises: [{ exercise_id: "row" }] });
     await planDay(dayKey(new Date()), id);
     render(<Home />);
-    const start = await screen.findByRole("button", { name: "Start Push day" });
+    const start = await screen.findByRole("button", { name: "Start workout Push day" });
     expect(screen.queryByText(/Planned today/)).not.toBeInTheDocument();
     fireEvent.click(start);
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     expect((await db.active.get("active"))?.routine_id).toBe(id);
+  });
+
+  it("shows Start workout and today's routine name on two lines, keeping the play icon and pill", async () => {
+    const { planDay, dayKey } = await import("@/lib/planner");
+    const long = "Upper body push with a very long routine name that will not fit";
+    const id = await createRoutine({ name: long, exercises: [{ exercise_id: "bench" }] });
+    await planDay(dayKey(new Date()), id);
+    render(<Home />);
+    const start = await screen.findByRole("button", { name: `Start workout ${long}` });
+    const action = within(start).getByText("Start workout");
+    const name = within(start).getByText(long);
+    expect(action).toHaveClass("font-semibold");
+    expect(name).toHaveClass("truncate", "opacity-70", "text-sm");
+    expect(action.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(action.parentElement).toBe(name.parentElement);
+    expect(action.parentElement).toHaveClass("flex-col");
+    expect(start).toHaveClass("btn-primary", "rounded-full");
+    expect(start.querySelector("svg")).not.toBeNull();
+    expect(start.parentElement).toHaveClass("fixed", "z-30");
+    expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a single Start Workout line when nothing is planned today", async () => {
+    render(<Home />);
+    const start = await screen.findByRole("button", { name: "Start Workout" });
+    expect(start).not.toHaveAttribute("aria-label");
+    expect(start.textContent).toBe("Start Workout");
+    expect(start.querySelector(".truncate")).toBeNull();
+  });
+
+  it("shows Weekly Snapshot as a heading above the stats card, not inside it", async () => {
+    render(<Home />);
+    const heading = await screen.findByRole("heading", { name: "Weekly Snapshot" });
+    expect(heading).toHaveClass("text-lg", "font-bold", "mb-2");
+    const card = heading.nextElementSibling!;
+    expect(card).toHaveClass("card");
+    expect(card.querySelector("h2")).toBeNull();
+    expect(card.children).toHaveLength(3);
+    expect(card).toHaveTextContent("workouts");
   });
 
   it("shows no change against an empty last week (issue #24)", async () => {

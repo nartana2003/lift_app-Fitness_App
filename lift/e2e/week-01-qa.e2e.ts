@@ -299,7 +299,7 @@ test("a routine-less marked date sits beside routine days: move and undo still w
   await day(page, FRI).click();
   // Skip is gone; Move goes straight to the day picker with no reason or note.
   await expect(page.getByRole("button", { name: "Skip", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Move", exact: true }).click();
+  await page.getByRole("button", { name: "Move day", exact: true }).click();
   await expect(page.getByText("Move to which day?")).toBeVisible();
   await expect(page.getByText("Why move it?")).toHaveCount(0);
   await expect(page.getByPlaceholder("Note (optional)")).toHaveCount(0);
@@ -324,7 +324,7 @@ test("a routine-less marked date is not offered Skip or Move and is not draggabl
   await open(page, { routines: [PUSH], days: [{ date: THU }, { date: FRI, routine_id: PUSH.id }] });
   await day(page, THU).click();
   await expect(page.getByRole("button", { name: "Skip", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Move", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Move day", exact: true })).toHaveCount(0);
   // Try to drag Thursday onto Saturday: nothing changes.
   const a = await day(page, THU).boundingBox();
   const b = await day(page, SAT).boundingBox();
@@ -372,7 +372,7 @@ test("tapping a date marks it and lists routines to plan; picking one plans it",
   await expect(page.getByRole("button", { name: /^Gym day:/ })).toHaveCount(0);
   await expect(page.getByText("Plan a routine")).toHaveCount(0);
   await page.getByRole("combobox", { name: "Routine" }).selectOption(PUSH.id);
-  for (const name of ["Change", "Move", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
+  for (const name of ["Change routine", "Move day", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   expect(await rows(page)).toEqual([{ date: THU, routine_id: PUSH.id, status: "planned" }]);
 });

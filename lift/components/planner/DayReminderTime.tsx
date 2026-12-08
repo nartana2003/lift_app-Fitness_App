@@ -30,13 +30,18 @@ export function DayReminderTime({ date, row }: { date: string; row: PlannedDayRo
   const time = reminderTimeFor(r, date, own ? { [date]: own } : undefined);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-border px-3 py-2 mb-3">
-      <span className="text-sm">
-        Reminder <span className="font-semibold">{formatClock(time)}</span>
-        {own && <span className="text-muted"> (this day only)</span>}
+    <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-surface-2 py-1 pl-3 pr-1">
+      <span className="flex items-center gap-2 text-sm">
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+        </svg>
+        <span>
+          Reminder <span className="font-semibold">{formatClock(time)}</span>
+          {own && <span className="text-muted"> (this day only)</span>}
+        </span>
       </span>
       {editing ? (
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 py-1 pr-2">
           <input
             className="field w-auto py-1"
             type="time"
@@ -56,8 +61,8 @@ export function DayReminderTime({ date, row }: { date: string; row: PlannedDayRo
           </button>
         </span>
       ) : (
-        <button type="button" className="chip shrink-0 py-1.5" onClick={() => setEditing(true)}>
-          Change
+        <button type="button" className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-semibold" onClick={() => setEditing(true)}>
+          Edit time
         </button>
       )}
     </div>

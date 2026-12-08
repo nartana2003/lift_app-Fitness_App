@@ -333,7 +333,7 @@ describe("QA routine-less marked dates next to routine days", () => {
     fireEvent.click(dayButton(THU));
     expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move day" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     // Planning from the panel keeps it the same marked date.
     fireEvent.change(screen.getByRole("combobox", { name: "Routine" }), { target: { value: pullId } });

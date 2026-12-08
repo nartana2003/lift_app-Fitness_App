@@ -80,7 +80,7 @@ describe("WeekStrip", () => {
     expect(screen.getByText("1 exercise")).toBeInTheDocument();
     await waitFor(() => expect(dayButton(WED).textContent).toContain("•"));
     // Planned: can change, move or clear. Start lives on the Home pill, and there is no Skip.
-    for (const name of ["Change", "Move", "Clear this day"]) {
+    for (const name of ["Change routine", "Move day", "Clear this day"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
@@ -91,7 +91,7 @@ describe("WeekStrip", () => {
     await planDay(MON, pushId);
     await renderStrip();
     openDay(MON);
-    expect(await screen.findByRole("button", { name: "Move" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Move day" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
   });
@@ -100,10 +100,10 @@ describe("WeekStrip", () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change routine" }));
     fireEvent.change(await screen.findByRole("combobox", { name: "Routine" }), { target: { value: legsId } });
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ routine_id: legsId, status: "planned" }));
-    expect(await screen.findByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Change routine" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Routine" })).not.toBeInTheDocument();
   });
 
@@ -111,9 +111,9 @@ describe("WeekStrip", () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change routine" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(await screen.findByRole("button", { name: "Move" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Move day" })).toBeInTheDocument();
     expect(await getDay(WED)).toMatchObject({ routine_id: pushId });
   });
 
@@ -132,7 +132,7 @@ describe("WeekStrip", () => {
     await waitFor(async () =>
       expect(await getDay(WED)).toMatchObject({ status: "planned", skip_reason: null, routine_id: pushId }),
     );
-    expect(await screen.findByRole("button", { name: "Move" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Move day" })).toBeInTheDocument();
   });
 
   it("moves a day only to free days later this week", async () => {
@@ -140,7 +140,7 @@ describe("WeekStrip", () => {
     await planDay(THU, legsId); // Thursday is taken
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move day" }));
 
     // No reason chips and no note field: just the free days.
     expect(screen.getByText("Move to which day?")).toBeInTheDocument();
@@ -173,10 +173,10 @@ describe("WeekStrip", () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move day" }));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByText("Move to which day?")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Move" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move day" })).toBeInTheDocument();
     expect(await getDay(WED)).toMatchObject({ status: "planned" });
   });
 
@@ -193,7 +193,7 @@ describe("WeekStrip", () => {
     for (const k of [THU, FRI, SAT, SUN]) await planDay(k, legsId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move day" }));
     expect(screen.getByText("No free days left this week.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Move to / })).not.toBeInTheDocument();
   });
@@ -202,7 +202,7 @@ describe("WeekStrip", () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move day" }));
     fireEvent.click(screen.getByRole("button", { name: `Move to ${short(FRI)}` }));
     await waitFor(async () => expect(await getDay(FRI)).toMatchObject({ moved_from: WED }));
     await waitFor(() => expect(screen.queryByText("Move to which day?")).not.toBeInTheDocument());
