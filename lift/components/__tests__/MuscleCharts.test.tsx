@@ -24,7 +24,7 @@ describe("MuscleCharts: muscle split", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("lists primary muscles by volume with kg, Bodyweight and sets, and a Volume and Sets legend", () => {
+  it("lists primary muscles by volume with kg, Bodyweight and sets, one bar per row and a Volume legend", () => {
     setup();
     expect(screen.getByRole("heading", { name: "Muscle split" })).toBeTruthy();
     const list = screen.getByRole("list", { name: "Primary muscles" });
@@ -34,14 +34,21 @@ describe("MuscleCharts: muscle split", () => {
     expect(within(rows[0]).getByText("3 sets")).toBeTruthy();
     expect(within(rows[2]).getByText("Bodyweight")).toBeTruthy();
     expect(within(rows[2]).getByText("1 set")).toBeTruthy();
-    // Volume bar is black, sets bar grey; widths are relative to the largest.
-    const [vol, sets] = rows[0].querySelectorAll("[data-bar] i");
+    // One black volume bar per muscle, relative to the largest, no track and no sets bar.
+    const vol = rows[0].querySelector("[data-bar]") as HTMLElement;
+    expect(rows[0].querySelectorAll("[data-bar]")).toHaveLength(1);
     expect(vol.className).toContain("bg-accent");
-    expect(sets.className).toContain("bg-muted");
-    expect((vol as HTMLElement).style.width).toBe("100%");
-    expect((sets as HTMLElement).style.width).toBe("75%");
+    expect(vol.className).toContain("h-2.5");
+    expect(vol.style.width).toBe("100%");
+    expect((rows[1].querySelector("[data-bar]") as HTMLElement).style.width).toBe("83%");
+    expect(vol.parentElement!.className).not.toContain("bg-surface-2");
+    // Bodyweight muscle: no bar, a muted line instead.
+    expect(rows[2].querySelector("[data-bar]")).toBeNull();
+    expect(within(rows[2]).getByText("No weight lifted").className).toContain("text-muted");
+    // Every row has the same fixed-width right column, so a bar never shrinks.
+    for (const r of rows) expect(r.className).toContain("grid-cols-[2.5rem_minmax(0,1fr)_78px]");
     expect(screen.getByText("Volume", { selector: "span" })).toBeTruthy();
-    expect(screen.getByText("Sets", { selector: "span" })).toBeTruthy();
+    expect(screen.queryByText("Sets", { selector: "span" })).toBeNull();
     // The body image is the existing muscle figure.
     expect(rows[0].querySelector("svg")).not.toBeNull();
   });
@@ -83,7 +90,8 @@ describe("MuscleCharts: muscle overview", () => {
     expect(within(svg).getByText("4")).toBeTruthy();
     // A long name is shortened on the chart.
     expect(within(svg).getByText("Abs")).toBeTruthy();
-    expect(screen.getByText("Tap a point to see that muscle.")).toBeTruthy();
+    expect(screen.queryByText("Tap a point to see that muscle.")).toBeNull();
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
   });
 
   it("selecting a point shows its details and highlights its bar row; selecting again clears it", () => {
@@ -102,7 +110,21 @@ describe("MuscleCharts: muscle overview", () => {
     fireEvent.click(point(/^Triceps:/));
     expect(point(/^Triceps:/).getAttribute("aria-pressed")).toBe("false");
     expect(rowOf("Triceps").dataset.selected).toBeUndefined();
-    expect(screen.getByText("Tap a point to see that muscle.")).toBeTruthy();
+    expect(screen.queryByText("Tap a point to see that muscle.")).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Triceps/, level: 3 })).toBeNull();
+  });
+
+  it("all points are filled black with a page-coloured stroke; the selected one is bigger with a ring", () => {
+    setup();
+    const dot = (name: RegExp) => point(name).querySelector("circle:last-child")!;
+    expect(dot(/^Chest:/).getAttribute("class")).toContain("fill-accent");
+    expect(dot(/^Chest:/).getAttribute("class")).toContain("stroke-bg");
+    expect(dot(/^Chest:/).getAttribute("r")).toBe("5.5");
+    expect(point(/^Chest:/).querySelector("[data-ring]")).toBeNull();
+    fireEvent.click(point(/^Chest:/));
+    expect(dot(/^Chest:/).getAttribute("r")).toBe("7");
+    expect(point(/^Chest:/).querySelector("[data-ring]")!.getAttribute("r")).toBe("12");
+    expect(point(/^Chest:/).querySelector("[data-ring]")!.getAttribute("class")).toContain("fill-none");
   });
 
   it("a secondary muscle says Secondary; a bodyweight muscle says Bodyweight", () => {

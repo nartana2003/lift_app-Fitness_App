@@ -59,7 +59,7 @@ async function open() {
       </Suspense>,
     );
   });
-  await screen.findByRole("button", { name: "Delete workout" });
+  await screen.findByRole("button", { name: "More options" });
 }
 
 function stat(label: string) {
@@ -69,7 +69,7 @@ function stat(label: string) {
 describe("workout detail: header", () => {
   it("has no plain Edit link; the three-dots menu holds Edit and Save as routine", async () => {
     await open();
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     const more = screen.getByRole("button", { name: "More options" });
     expect(more.getAttribute("aria-expanded")).toBe("false");
@@ -77,15 +77,15 @@ describe("workout detail: header", () => {
     expect(more.className).toContain("size-11");
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save as routine" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Save as routine" })).toBeTruthy();
   });
 
   it("Edit from the menu closes the menu and shows a primary Done button in the header", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(screen.queryByRole("button", { name: "Save as routine" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+    expect(screen.queryByRole("menuitem", { name: "Save as routine" })).toBeNull();
     const done = screen.getByRole("button", { name: "Done" });
     expect(done.closest("header")).not.toBeNull();
     for (const c of ["btn-primary", "min-h-11"]) expect(done.className).toContain(c);
@@ -93,8 +93,8 @@ describe("workout detail: header", () => {
     expect(within(card).getAllByRole("textbox")).toHaveLength(8);
     // While editing the menu offers no second Edit.
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Save as routine" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Save as routine" })).toBeTruthy();
     fireEvent.click(done);
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(within(card).queryAllByRole("textbox")).toHaveLength(0);
@@ -103,7 +103,7 @@ describe("workout detail: header", () => {
   it("an edit made before Done is saved and shown after", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const card = screen.getByRole("region", { name: "Curl" });
     const [, reps] = within(card).getAllByRole("textbox");
     fireEvent.change(reps, { target: { value: "12" } });
@@ -117,9 +117,75 @@ describe("workout detail: header", () => {
   it("Save as routine still opens the sheet", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save as routine" }));
-    expect(screen.queryByRole("button", { name: "Save as routine" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as routine" }));
+    expect(screen.queryByRole("menuitem", { name: "Save as routine" })).toBeNull();
     expect(await screen.findByDisplayValue("Push day")).toBeTruthy();
+  });
+});
+
+describe("workout detail: options menu", () => {
+  const dots = () => screen.getByRole("button", { name: "More options" });
+
+  it("opens as a floating popover with Edit, Save as routine and Delete workout, and no divider", async () => {
+    await open();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(dots().getAttribute("aria-haspopup")).toBe("menu");
+    fireEvent.click(dots());
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Edit", "Save as routine", "Delete workout"]);
+    for (const c of ["absolute", "w-52", "rounded-2xl", "bg-surface", "border-border", "shadow-md", "p-1.5"]) expect(menu.className).toContain(c);
+    for (const i of within(menu).getAllByRole("menuitem")) {
+      expect(i.className).toContain("min-h-11");
+      expect(i.className).toContain("gap-3");
+      expect(i.querySelector("svg")).not.toBeNull();
+    }
+    expect(within(menu).getByRole("menuitem", { name: "Delete workout" }).className).toContain("text-bad");
+    expect(menu.querySelector("hr, [class*='border-t']")).toBeNull();
+    expect(dots().className).toContain("bg-surface-2");
+    // Focus moves to the first item.
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitem", { name: "Edit" }));
+  });
+
+  it("is inside the header, so it cannot push the content below (position checked in e2e)", async () => {
+    await open();
+    const date = screen.getByText(/\d{4}.*·/);
+    const parentBefore = date.previousElementSibling;
+    fireEvent.click(dots());
+    // The menu lives inside the header button wrapper, not between the header and the date.
+    expect(date.previousElementSibling).toBe(parentBefore);
+    expect(screen.getByRole("menu").closest("header")).not.toBeNull();
+  });
+
+  it("toggles on the dots button and returns focus to it", async () => {
+    await open();
+    fireEvent.click(dots());
+    fireEvent.click(dots());
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(dots());
+    expect(dots().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("closes on Escape with focus back on the button, and on an outside tap", async () => {
+    await open();
+    fireEvent.click(dots());
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(dots());
+    fireEvent.click(dots());
+    fireEvent.pointerDown(screen.getByRole("heading", { name: "Exercises" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    // A tap inside the menu does not close it by itself.
+    fireEvent.click(dots());
+    fireEvent.pointerDown(screen.getByRole("menu"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("choosing Save as routine closes the menu and opens the sheet", async () => {
+    await open();
+    fireEvent.click(dots());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as routine" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByPlaceholderText("Routine name")).toBeTruthy();
   });
 });
 
@@ -135,46 +201,38 @@ describe("workout detail: summary", () => {
     expect(stat("Records")).toBe("0");
   });
 
-  it("lists the muscles worked under the body map, most sets first", async () => {
-    await open();
-    const chips = await screen.findByRole("list", { name: "Muscles worked" });
-    expect(within(chips).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest", "Triceps", "Biceps"]);
-    for (const li of within(chips).getAllByRole("listitem")) expect(li.className).toContain("chip");
-  });
-
-  it("leaves out muscles with only warm-up sets and has no vs last time line", async () => {
+  it("counts warm-up-only cards in Sets and has no vs last time line", async () => {
     await db.sets.bulkPut([{ id: "s4", workout_exercise_id: "we2", set_no: 1, reps: 10, weight: 12, is_warmup: true, rir: null, completed_at: new Date().toISOString() }]);
     await open();
-    const chips = await screen.findByRole("list", { name: "Muscles worked" });
-    expect(within(chips).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest", "Triceps"]);
+    await screen.findByRole("heading", { name: "Exercises" });
     // A card of only warm-ups still counts its sets, like the card caption.
     expect(stat("Sets")).toBe("4");
     expect(screen.queryByText(/last time/i)).toBeNull();
   });
 
-  it("has no Muscles worked row when no exercise has known muscles", async () => {
-    await db.workout_exercises.bulkPut([
-      { id: "we1", workout_id: "w1", exercise_id: "unknown", position: 0 },
-      { id: "we2", workout_id: "w1", exercise_id: "unknown2", position: 1 },
-    ]);
+  it("has no Muscles worked chip row, and the stats sit beside the body maps", async () => {
     await open();
     expect(screen.queryByText("Muscles worked")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Muscles worked" })).toBeNull();
+    const front = screen.getByText("Front", { exact: true });
+    const sets = screen.getByText("Sets", { exact: true, selector: "p" });
+    expect(front.closest(".grid")).toBe(sets.closest(".grid"));
   });
 });
 
 describe("workout detail: muscle charts", () => {
-  it("sit after the exercises and directly above Delete workout, bar chart first", async () => {
+  it("sit after the exercises, bar chart first, and are the last section of the page", async () => {
     await open();
     const split = await screen.findByRole("heading", { name: "Muscle split" });
     const overview = screen.getByRole("heading", { name: "Muscle overview" });
     const exercises = screen.getByRole("heading", { name: "Exercises" });
-    const del = screen.getByRole("button", { name: "Delete workout" });
     const after = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(after(exercises, split)).toBe(true);
     expect(after(split, overview)).toBe(true);
-    expect(after(overview, del)).toBe(true);
-    // Nothing else between the web chart's card and the delete button.
-    expect(del.previousElementSibling!.contains(screen.getByRole("group", { name: "Chart measure" }))).toBe(true);
+    // The chart card is the last thing on the page: the bottom Delete button moved into the menu.
+    const card = screen.getByRole("group", { name: "Chart measure" }).parentElement!;
+    expect(card.nextElementSibling).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete workout" })).toBeNull();
   });
 
   it("uses the catalogue's primary and secondary muscles and the workout totals", async () => {

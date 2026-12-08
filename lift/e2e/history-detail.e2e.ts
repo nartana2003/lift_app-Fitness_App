@@ -58,7 +58,7 @@ test("history detail shows the summary, body map, set table and record badge, an
   await expect(page.getByText("Duration")).toBeVisible();
   await expect(page.getByText("Volume").first()).toBeVisible();
   await expect(page.getByText("Records", { exact: true })).toBeVisible();
-  // .first(): the Muscle split legend further down also says Sets.
+  // .first(): the Total sets tile further down also says sets.
   await expect(page.getByText("Sets", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Sets", { exact: true }).first().locator("xpath=following-sibling::p")).toHaveText("1");
   await expect(page.getByRole("img", { name: "3/4 Sit-Up" })).toBeVisible();
@@ -73,9 +73,8 @@ test("history detail shows the summary, body map, set table and record badge, an
   // Body map next to the stats.
   await expect(page.getByText("Front", { exact: true })).toBeVisible();
   await expect(page.getByText("Back", { exact: true })).toBeVisible();
-  // The muscles worked, as chips under the body map.
-  const chips = page.getByRole("list", { name: "Muscles worked" });
-  await expect(chips.getByRole("listitem")).toHaveText(["Abs/Core"]);
+  // The muscles are not repeated as chips: Muscle split shows them further down.
+  await expect(page.getByRole("list", { name: "Muscles worked" })).toHaveCount(0);
   // No comparison with the last session.
   await expect(page.getByText(/last time/i)).toHaveCount(0);
 
@@ -97,9 +96,9 @@ test("history detail shows the summary, body map, set table and record badge, an
   // No plain Edit link: Edit is in the three-dots menu with Save as routine.
   await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await page.getByRole("button", { name: "More options" }).click();
-  await expect(page.getByRole("button", { name: "Save as routine" })).toBeVisible();
-  await page.getByRole("button", { name: "Edit" }).click();
-  await expect(page.getByRole("button", { name: "Save as routine" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Save as routine" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(page.getByRole("menuitem", { name: "Save as routine" })).toHaveCount(0);
   // Editing swaps the set row for weight and reps inputs; Done is a 44px primary button in the header.
   await expect(card.getByRole("textbox")).toHaveCount(2);
   const done = page.locator("header").getByRole("button", { name: "Done" });
@@ -116,7 +115,7 @@ test("history detail shows the summary, body map, set table and record badge, an
   await expect(page.getByRole("region", { name: "3/4 Sit-Up" }).getByText("10kg × 7")).toBeVisible();
 });
 
-// Muscle split and Muscle overview: after the exercises, above Delete workout.
+// Muscle split and Muscle overview: after the exercises, the last section of the page.
 // Bench press (chest; shoulders and triceps secondary), barbell curl (biceps;
 // forearms secondary) and bodyweight crunches. All local.
 test("muscle charts: select a point, switch to volume, collapse secondary muscles", async ({ page }) => {
@@ -154,13 +153,13 @@ test("muscle charts: select a point, switch to volume, collapse secondary muscle
   await page.goto("/history/e2e-mc");
   await page.waitForLoadState("networkidle");
 
-  // Order: Exercises, Muscle split, Muscle overview, Delete workout.
+  // Order: Exercises, Muscle split, Muscle overview. The bottom Delete button moved into the menu.
+  await expect(page.getByRole("button", { name: "Delete workout" })).toHaveCount(0);
   const ys = await Promise.all(
     [
       page.getByRole("heading", { name: "Exercises" }),
       page.getByRole("heading", { name: "Muscle split" }),
       page.getByRole("heading", { name: "Muscle overview" }),
-      page.getByRole("button", { name: "Delete workout" }),
     ].map(async (l) => (await l.boundingBox())!.y),
   );
   expect([...ys].sort((a, b) => a - b)).toEqual(ys);
@@ -174,6 +173,16 @@ test("muscle charts: select a point, switch to volume, collapse secondary muscle
   const secondary = page.getByRole("list", { name: "Secondary muscles" });
   await expect(secondary.getByRole("listitem")).toHaveCount(3);
   await expect(secondary.getByText("1.5 sets").first()).toBeVisible();
+  // One black bar per row, none for the bodyweight muscle, and no sets bar or Sets legend.
+  await expect(primary.getByRole("listitem").nth(0).locator("[data-bar]")).toHaveCount(1);
+  await expect(primary.getByRole("listitem").nth(2).locator("[data-bar]")).toHaveCount(0);
+  await expect(primary.getByRole("listitem").nth(2)).toContainText("No weight lifted");
+  await expect(page.locator("[data-bar]").first()).toHaveCSS("height", "10px");
+  // The longest bar is the same width in every row's column; Bodyweight cannot shrink it.
+  const cols = await primary.getByRole("listitem").evaluateAll((els) => els.map((e) => e.children[1].getBoundingClientRect().width));
+  expect(Math.max(...cols) - Math.min(...cols)).toBeLessThan(1);
+  await expect(page.getByText("Tap a point to see that muscle.")).toHaveCount(0);
+  await expect(page.getByText("Primary", { exact: true })).toHaveCount(0);
 
   // Select a point: details show, the bar row is highlighted; again clears it.
   const chest = page.getByRole("button", { name: "Chest: 3 sets" });
@@ -184,10 +193,14 @@ test("muscle charts: select a point, switch to volume, collapse secondary muscle
   const detail = page.getByRole("heading", { level: 3, name: /Chest/ }).locator("..");
   await expect(detail).toContainText("Primary");
   await expect(detail).toContainText("Barbell Bench Press - Medium Grip");
+  // Selected: bigger black point with an outer ring.
+  await expect(chest.locator("[data-ring]")).toHaveCount(1);
   await expect(primary.getByRole("listitem").nth(0)).toHaveAttribute("data-selected", "true");
   await chest.click();
   await expect(chest).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByText("Tap a point to see that muscle.")).toBeVisible();
+  await expect(chest.locator("[data-ring]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 3, name: /Chest/ })).toHaveCount(0);
+  await expect(page.getByText("Tap a point to see that muscle.")).toHaveCount(0);
 
   // Keyboard: focus a point and press Enter.
   await page.getByRole("button", { name: "Forearms: 1.5 sets" }).focus();
@@ -210,6 +223,73 @@ test("muscle charts: select a point, switch to volume, collapse secondary muscle
   await expect(page.getByText(/Each point is how much work/)).toBeVisible();
 
   // No horizontal page scroll at 390px.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+// The three-dots menu is a floating popover: it overlays the page, closes on Escape
+// and on an outside tap, and Delete workout lives in it (with the confirmation).
+test("options menu floats over the page, closes, and deletes the workout", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await expect
+    .poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift")))
+    .toBe(true);
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const start = new Date(Date.now() - 864e5);
+    const tx = db.transaction(["workouts", "workout_exercises", "sets"], "readwrite");
+    tx.objectStore("workouts").put({ id: "e2e-menu", started_at: start.toISOString(), ended_at: new Date(start.getTime() + 40 * 60e3).toISOString(), notes: "Menu day", routine_id: null });
+    tx.objectStore("workout_exercises").put({ id: "e2e-menu-we", workout_id: "e2e-menu", exercise_id: "3_4_Sit-Up", position: 0 });
+    tx.objectStore("sets").put({ id: "e2e-menu-s0", workout_exercise_id: "e2e-menu-we", set_no: 1, reps: 5, weight: 10, is_warmup: false, rir: null, completed_at: start.toISOString() });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.goto("/history/e2e-menu");
+  await page.waitForLoadState("networkidle");
+
+  const dots = page.getByRole("button", { name: "More options" });
+  const exercises = page.getByRole("heading", { name: "Exercises" });
+  const yBefore = (await exercises.boundingBox())!.y;
+  await dots.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["Edit", "Save as routine", "Delete workout"]);
+  await expect(menu.getByRole("menuitem").first()).toBeFocused();
+  // Overlay: nothing moved, the menu is about 212px wide, right edge on the button, inside the screen.
+  expect((await exercises.boundingBox())!.y).toBe(yBefore);
+  const m = (await menu.boundingBox())!;
+  expect(Math.round(m.width)).toBe(208);
+  expect(m.x).toBeGreaterThanOrEqual(0);
+  expect(m.x + m.width).toBeLessThanOrEqual(390);
+  expect((await menu.getByRole("menuitem").first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(dots).toBeFocused();
+  await dots.click();
+  await exercises.click();
+  await expect(menu).toHaveCount(0);
+
+  // Declining the confirmation keeps the workout; accepting deletes it and goes home.
+  await dots.click();
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await expect(page).toHaveURL(/\/history\/e2e-menu$/);
+  await expect(page.getByRole("heading", { name: "Menu day" })).toBeVisible();
+  await dots.click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText("Menu day")).toHaveCount(0);
+
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });

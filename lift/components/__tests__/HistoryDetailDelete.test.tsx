@@ -37,15 +37,16 @@ async function open() {
       </Suspense>,
     );
   });
-  return screen.findByRole("button", { name: "Delete workout" });
+  fireEvent.click(await screen.findByRole("button", { name: "More options" }));
+  return screen.findByRole("menuitem", { name: "Delete workout" });
 }
 
 describe("workout detail: Delete workout", () => {
-  it("is a real bordered button with a trash icon", async () => {
+  it("is a menu item with a trash icon in the bad colour, and the bottom button is gone", async () => {
     const btn = await open();
-    expect(btn.className).toContain("border");
-    expect(btn.className).toContain("rounded-xl");
+    expect(btn.className).toContain("text-bad");
     expect(btn.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete workout" })).toBeNull();
   });
 
   it("deletes the workout and returns home when confirmed", async () => {
@@ -59,6 +60,7 @@ describe("workout detail: Delete workout", () => {
   it("keeps the workout when the confirmation is declined", async () => {
     vi.stubGlobal("confirm", vi.fn(() => false));
     fireEvent.click(await open());
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(replace).not.toHaveBeenCalled();
     expect(await db.workouts.get("w1")).toBeDefined();
     vi.unstubAllGlobals();

@@ -15,7 +15,7 @@ const kg = (v: number, unit: Unit) => (v > 0 ? fmtVolume(v, unit) : "Bodyweight"
 const setsText = (n: number) => `${fmtSets(n)} set${n === 1 ? "" : "s"}`;
 
 /**
- * Muscle split (volume and sets bars, primary then secondary) and Muscle overview
+ * Muscle split (one volume bar per muscle with the sets as text, primary then secondary) and Muscle overview
  * (a web chart of every muscle worked). Selecting a point or a name in the web
  * chart shows its details and highlights its bar row; selecting it again clears it.
  */
@@ -29,24 +29,22 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
   const primary = totals.filter((t) => t.primary);
   const secondary = totals.filter((t) => !t.primary);
   const maxVol = Math.max(...totals.map((t) => t.volume), 1);
-  const maxSets = Math.max(...totals.map((t) => t.sets), 1);
   const sel = totals.find((t) => t.muscle === selected);
 
   const row = (t: MuscleTotal) => (
     <li
       key={t.muscle}
       data-selected={t.muscle === selected || undefined}
-      className={`grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 rounded-xl border px-1.5 py-2.5 ${
+      className={`grid grid-cols-[2.5rem_minmax(0,1fr)_78px] items-center gap-3 rounded-xl border px-1.5 py-2.5 ${
         t.muscle === selected ? "border-accent bg-surface-2" : "border-transparent"
       }`}
     >
       {t.muscle in GROUP_MAP ? <MuscleIcon muscle={t.muscle as MuscleGroup} className="h-14 mx-auto" /> : <span />}
       <div className="min-w-0">
         <p className="font-semibold text-[15px] leading-tight mb-1.5 truncate">{t.muscle}</p>
-        <Bar fraction={t.volume / maxVol} className="bg-accent" label="Volume" />
-        <Bar fraction={t.sets / maxSets} className="bg-muted opacity-50 mt-1" label="Sets" />
+        {t.volume > 0 ? <Bar fraction={t.volume / maxVol} /> : <p className="text-xs text-muted">No weight lifted</p>}
       </div>
-      <div className="text-right text-[13px] leading-snug min-w-[4.5rem]">
+      <div className="text-right text-[13px] leading-snug">
         <p className="font-semibold">{kg(t.volume, unit)}</p>
         <p className="text-muted">{setsText(t.sets)}</p>
       </div>
@@ -61,10 +59,6 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
           <span className="inline-flex items-center gap-1.5">
             <i className="block h-1.5 w-3.5 rounded-full bg-accent" />
             Volume
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <i className="block h-1.5 w-3.5 rounded-full bg-muted opacity-50" />
-            Sets
           </span>
         </div>
         {primary.length > 0 && (
@@ -129,9 +123,9 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
             </button>
           ))}
         </div>
-        <div className="mt-3 min-h-28 rounded-2xl border border-border px-3.5 py-3" aria-live="polite">
-          {sel ? (
-            <>
+        <div aria-live="polite">
+          {sel && (
+            <div className="mt-3 rounded-2xl border border-border px-3.5 py-3">
               <h3 className="flex items-center gap-2 text-base font-bold">
                 {sel.muscle}
                 <span className="rounded-full border border-border px-2 text-[11px] font-semibold text-muted">{sel.primary ? "Primary" : "Secondary"}</span>
@@ -145,9 +139,7 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
               <p className="mt-2 text-[13px] text-muted">
                 Worked by <span className="font-medium text-text">{sel.exercises.join(", ")}</span>
               </p>
-            </>
-          ) : (
-            <p className="text-[13px] text-muted">Tap a point to see that muscle.</p>
+            </div>
           )}
         </div>
       </div>
@@ -155,12 +147,8 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
   );
 }
 
-function Bar({ fraction, className, label }: { fraction: number; className: string; label: string }) {
-  return (
-    <div className="h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden data-bar={label}>
-      <i className={`block h-full rounded-full ${className}`} style={{ width: `${Math.round(Math.min(1, fraction) * 100)}%` }} />
-    </div>
-  );
+function Bar({ fraction }: { fraction: number }) {
+  return <i className="block h-2.5 rounded-full bg-accent" aria-hidden data-bar="Volume" style={{ width: `${Math.round(Math.min(1, fraction) * 100)}%` }} />;
 }
 
 // Web chart geometry, in viewBox units (360 x 340).
@@ -260,7 +248,8 @@ function Radar({
           >
             {/* Invisible 48-unit hit area (about 44px at 390px wide); dashed ring when focused by keyboard. */}
             <circle cx={x} cy={y} r={24} className="fill-transparent stroke-transparent group-focus-visible:stroke-accent" strokeWidth={2} strokeDasharray="3 3" />
-            <circle cx={x} cy={y} r={on ? 8 : 5.5} className={`stroke-accent ${on ? "fill-accent" : "fill-bg"}`} strokeWidth={2} />
+            {on && <circle cx={x} cy={y} r={12} className="fill-none stroke-accent" strokeWidth={2} data-ring />}
+            <circle cx={x} cy={y} r={on ? 7 : 5.5} className="fill-accent stroke-bg" strokeWidth={2} />
           </g>
         );
       })}

@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
@@ -29,6 +29,8 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [saveRoutine, setSaveRoutine] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const dotsRef = useRef<HTMLButtonElement>(null);
   const w = useLiveQuery(async () => {
     const row = await db.workouts.get(id);
     return row ? workoutDetail(row) : undefined;
@@ -38,6 +40,27 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     const all = await allWorkouts();
     return { perSet: recordGainsBySet(all) };
   }, []);
+
+  // Open: focus the first item. Outside tap or Escape closes it; Escape returns focus to the button.
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const away = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenu(false);
+        dotsRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
 
   if (w === null) return null;
   if (!w) return <PageHeader title="Workout not found" back="/" />;
@@ -55,8 +78,18 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     const n = e.sets.filter((s) => !s.is_warmup).length;
     for (const m of get(e.exercise_id)?.muscle_groups ?? []) muscles.set(m, (muscles.get(m) ?? 0) + n);
   }
-  // Most worked first; muscles with only warm-up sets are not highlighted on the map, so not listed.
-  const worked = [...muscles].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([m]) => m);
+
+  function closeMenu() {
+    setMenu(false);
+    dotsRef.current?.focus();
+  }
+
+  async function remove() {
+    if (confirm("Delete this workout permanently?")) {
+      await deleteWorkout(w!.id);
+      router.replace("/");
+    }
+  }
 
   async function saveSet(s: SetRow, patch: Partial<SetRow>) {
     const row = { ...s, ...patch };
@@ -79,78 +112,61 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 Done
               </button>
             )}
-            <button
-              className="-my-1.5 -mr-2.5 grid size-11 shrink-0 place-items-center text-muted"
-              onClick={() => setMenu(!menu)}
-              aria-label="More options"
-              aria-expanded={menu}
-            >
-              <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
-                <circle cx="12" cy="5" r="1.8" />
-                <circle cx="12" cy="12" r="1.8" />
-                <circle cx="12" cy="19" r="1.8" />
-              </svg>
-            </button>
+            <div ref={menuRef} className="relative">
+              <button
+                ref={dotsRef}
+                className={`-my-1.5 -mr-2.5 grid size-11 shrink-0 place-items-center rounded-full text-muted ${menu ? "bg-surface-2" : ""}`}
+                onClick={() => (menu ? closeMenu() : setMenu(true))}
+                aria-label="More options"
+                aria-haspopup="menu"
+                aria-expanded={menu}
+              >
+                <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden>
+                  <circle cx="12" cy="5" r="1.8" />
+                  <circle cx="12" cy="12" r="1.8" />
+                  <circle cx="12" cy="19" r="1.8" />
+                </svg>
+              </button>
+              {menu && (
+                <div role="menu" aria-label="Workout options" className="absolute right-0 top-full z-20 mt-1 w-52 rounded-2xl border border-border bg-surface p-1.5 shadow-md">
+                  {!editing && (
+                    <MenuItem label="Edit" onClick={() => { closeMenu(); setEditing(true); }}>
+                      <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" />
+                    </MenuItem>
+                  )}
+                  <MenuItem label="Save as routine" onClick={() => { closeMenu(); setSaveRoutine(true); }}>
+                    <path d="M6 3h9a1 1 0 0 1 1 1v17l-5.5-4L5 21V4a1 1 0 0 1 1-1zM19 3v5M16.5 5.5h5" />
+                  </MenuItem>
+                  <MenuItem label="Delete workout" danger onClick={() => { closeMenu(); void remove(); }}>
+                    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5L18 7M9 7V4.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7" />
+                  </MenuItem>
+                </div>
+              )}
+            </div>
           </div>
         }
       />
-      {menu && (
-        <div className="card p-2 mb-3">
-          {!editing && (
-            <button
-              className="w-full text-left px-3 py-2.5 rounded-lg active:bg-surface-2"
-              onClick={() => {
-                setMenu(false);
-                setEditing(true);
-              }}
-            >
-              Edit
-            </button>
-          )}
-          <button
-            className="w-full text-left px-3 py-2.5 rounded-lg active:bg-surface-2"
-            onClick={() => {
-              setMenu(false);
-              setSaveRoutine(true);
-            }}
-          >
-            Save as routine
-          </button>
-        </div>
-      )}
 
       <p className="text-sm text-muted -mt-2 mb-4">
         {start.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} ·{" "}
         {start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
       </p>
 
-      <div className="flex justify-between gap-3 mb-4">
-        <Stat label="Duration" value={formatDuration(dur)} />
-        <Stat label="Volume" value={fmtVolume(w.volume, unit)} />
-        <Stat label="Sets" value={String(setCount)} />
-        <div>
-          <p className="text-[11px] text-muted">Records</p>
-          <p className="text-lg font-semibold inline-flex items-center gap-1">
-            <TrophyIcon />
-            {recordCount}
-          </p>
+      {/* Body maps on the left (about 60%), the four stats stacked on the right. */}
+      <div className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
+        <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-48" />
+        <div className="space-y-3 min-w-0">
+          <Stat label="Duration" value={formatDuration(dur)} />
+          <Stat label="Volume" value={fmtVolume(w.volume, unit)} />
+          <Stat label="Sets" value={String(setCount)} />
+          <div>
+            <p className="text-[11px] text-muted">Records</p>
+            <p className="text-lg font-semibold inline-flex items-center gap-1">
+              <TrophyIcon />
+              {recordCount}
+            </p>
+          </div>
         </div>
-      </div>
-
-      <div className="mb-6">
-        <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-44" />
-        {worked.length > 0 && (
-          <>
-            <p className="text-[11px] text-muted mt-4 mb-2">Muscles worked</p>
-            <ul className="flex flex-wrap gap-2" aria-label="Muscles worked">
-              {worked.map((m) => (
-                <li key={m} className="chip">
-                  {m}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </div>
 
       <h2 className="text-lg font-semibold mb-3">Exercises</h2>
@@ -232,21 +248,6 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
         unit={unit}
       />
 
-      <button
-        className="w-full mt-8 flex items-center justify-center gap-2 rounded-xl border border-border text-sm font-semibold text-bad py-3.5"
-        onClick={async () => {
-          if (confirm("Delete this workout permanently?")) {
-            await deleteWorkout(w.id);
-            router.replace("/");
-          }
-        }}
-      >
-        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5L18 7M9 7V4.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7" />
-        </svg>
-        Delete workout
-      </button>
-
       {saveRoutine && (
         <SaveRoutineSheet
           defaultName={w.notes ?? undefined}
@@ -280,5 +281,20 @@ function Stat({ label, value }: { label: string; value: string }) {
       <p className="text-[11px] text-muted">{label}</p>
       <p className="text-lg font-semibold">{value}</p>
     </div>
+  );
+}
+
+function MenuItem({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      role="menuitem"
+      className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-medium hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none ${danger ? "text-bad" : ""}`}
+      onClick={onClick}
+    >
+      <svg viewBox="0 0 24 24" className={`size-5 shrink-0 ${danger ? "" : "text-muted"}`} fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {children}
+      </svg>
+      {label}
+    </button>
   );
 }

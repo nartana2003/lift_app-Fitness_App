@@ -45,7 +45,7 @@ async function seed(page: Page, old: SeedSet = { reps: 5, weight: 8 }, sets: See
 
 async function startEdit(page: Page) {
   await page.getByRole("button", { name: "More options" }).click();
-  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
 }
 
 type Box = { x: number; y: number; width: number; height: number };

@@ -44,7 +44,7 @@ async function open() {
       </Suspense>,
     );
   });
-  await screen.findByRole("button", { name: "Delete workout" });
+  await screen.findByRole("button", { name: "More options" });
   return screen.findByRole("region", { name: "ex" });
 }
 
@@ -138,7 +138,7 @@ describe("workout detail: one combined record badge per set", () => {
     const card = await open();
     const b = await within(card).findByText("+2kg · +10kg vol");
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
     const row = b.parentElement!;
     expect(within(row).getAllByRole("textbox")).toHaveLength(2);
     expect(row.children[2]).toBe(within(card).getByText("+2kg · +10kg vol"));
