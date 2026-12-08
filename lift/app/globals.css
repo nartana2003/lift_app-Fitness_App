@@ -99,6 +99,9 @@ textarea {
 @utility field {
   @apply w-full rounded-xl bg-surface-2 border border-border px-3 py-2.5 outline-none focus:border-accent;
 }
+@utility field-compact {
+  @apply w-auto shrink-0 rounded-lg bg-surface-2 border border-border px-3 py-1.5 text-base outline-none focus:border-accent;
+}
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar {
