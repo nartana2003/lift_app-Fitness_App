@@ -12,7 +12,7 @@ Lift is a personal workout tracker in the style of Lyfta. It is an offline-first
 - AI: Anthropic SDK called only from server routes under `app/api/ai/`; prompts live in `lift/prompts/`.
 - Charts and visuals: Recharts, react-body-highlighter.
 - Push reminders: web-push.
-- Tests: Vitest with Testing Library and fake-indexeddb for unit tests, Playwright (Edge) for end-to-end tests.
+- Tests: Vitest with Testing Library and fake-indexeddb for unit tests, Playwright (Chrome) for end-to-end tests.
 
 ## Styling details and rules
 - White background, black accent, monochrome greys for everything else. No other accent colours (no green, no pink), no gradients, no heatmap on Progress.
@@ -38,7 +38,7 @@ Mirror Lyfta's layout and flow, never its branding or artwork. White background,
 After building or changing any feature, fixing any bug, or making any other code change, before reporting it done:
 1. Write unit tests for new or changed logic in `lib/` (Vitest, next to the existing tests).
 2. Write regression tests for every existing behaviour the change touches or could break.
-3. Write a Playwright e2e test in `lift/e2e/` only when the change adds or alters a user flow (saving data, planning, syncing, login, AI features). It drives the real flow in the browser (Edge) and covers every platform or variant the feature supports, for example TikTok and Instagram. A change to wording, spacing, labels or styling needs no new e2e: update the component tests and any existing e2e that references the changed text.
+3. Write a Playwright e2e test in `lift/e2e/` only when the change adds or alters a user flow (saving data, planning, syncing, login, AI features). It drives the real flow in the browser (Chrome) and covers every platform or variant the feature supports, for example TikTok and Instagram. A change to wording, spacing, labels or styling needs no new e2e: update the component tests and any existing e2e that references the changed text.
 4. While building, run `npx tsc --noEmit`, `npm run lint`, `node .claude/skills/lift-testing/scripts/verify.mjs --changed` (only the unit tests related to files changed since the last commit, a fast loop), and only the e2e spec for the area you touched with `npx playwright test e2e/<file>.e2e.ts`. Before the final push, run the full e2e suite once. Playwright builds a blank-Supabase copy, so it is slow. Run the full unit suite with coverage once, at the end, before reporting done: a `--changed` run is partial and never counts as done.
 5. Always fix failing tests. Find the cause and fix the code or the test; never skip, delete, loosen or ignore a failing test to get a pass.
 6. Report real results. Only call a change done when every test you ran passes. Never say a flow works without a passing e2e run for that flow. If the browser cannot run in this environment, say so plainly and do not call the change verified.
