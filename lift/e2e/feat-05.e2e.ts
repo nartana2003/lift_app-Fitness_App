@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { seedReminders } from "./reminders-helpers";
 
 // FEAT-05: Reminders section in Profile. No Supabase and no push server in e2e,
 // so "Enable notifications" shows the plain unavailable message while the
 // schedule itself is saved on the device.
 
-test("reminders section picks a day and explains push is unavailable", async ({ page }) => {
+test("reminders section shows the next reminder for a stored usual day and explains push is unavailable", async ({ page }) => {
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
 
@@ -13,10 +14,10 @@ test("reminders section picks a day and explains push is unavailable", async ({ 
   await expect(header).toContainText("Off");
   await header.click();
 
-  await expect(page.getByText("Pick at least one gym day to get reminders.")).toBeVisible();
-  const wed = page.getByRole("checkbox", { name: "Wed" });
-  await wed.click();
-  await expect(wed).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await seedReminders(page, { days: [3], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByText("Next reminder")).toBeVisible();
 
   await page.getByRole("button", { name: "Enable notifications" }).click();

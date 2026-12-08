@@ -21,23 +21,18 @@ beforeEach(async () => {
 });
 
 const stored = async () => (await db.meta.get(REMINDERS_KEY))?.value as typeof DEFAULT_REMINDERS | undefined;
-const pick = async (name: string) => {
-  fireEvent.click(screen.getByRole("checkbox", { name }));
-  await waitFor(() => expect(screen.getByRole("checkbox", { name })).toHaveAttribute("aria-checked", "true"));
-};
 
 describe("Profile > Reminders: time for each day", () => {
-  it("is hidden until a gym day is picked", async () => {
+  it("is hidden until stored usual days exist (they can no longer be picked here)", async () => {
     render(<ReminderSettings />);
     expect(screen.queryByText("Time for each day")).not.toBeInTheDocument();
-    await pick("Wed");
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [3] });
     expect(await screen.findByText("Time for each day")).toBeInTheDocument();
   });
 
   it("lists only the picked days, each showing the default time", async () => {
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [3, 4] });
     render(<ReminderSettings />);
-    await pick("Wed");
-    await pick("Thu");
     fireEvent.click(await screen.findByText("Time for each day"));
     const wed = screen.getByLabelText("Time on Wed") as HTMLInputElement;
     expect(wed.value).toBe("18:00");
@@ -46,9 +41,8 @@ describe("Profile > Reminders: time for each day", () => {
   });
 
   it("Wednesday 06:00 and Thursday 17:00 are saved separately and the default stays", async () => {
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [3, 4] });
     render(<ReminderSettings />);
-    await pick("Wed");
-    await pick("Thu");
     fireEvent.click(await screen.findByText("Time for each day"));
     fireEvent.change(screen.getByLabelText("Time on Wed"), { target: { value: "06:00" } });
     fireEvent.change(screen.getByLabelText("Time on Thu"), { target: { value: "17:00" } });
@@ -77,12 +71,12 @@ describe("Profile > Reminders: time for each day", () => {
     await waitFor(() => expect((screen.getByLabelText("Time on Thu") as HTMLInputElement).value).toBe("19:00"));
   });
 
-  it("unpicking a day drops its own time", async () => {
+  it("stored usual days and their times are kept untouched (no chips to change them)", async () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [3, 4], dayTimes: { 3: "06:00", 4: "17:00" } });
     render(<ReminderSettings />);
     await screen.findByText("Time for each day");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Wed" }));
-    await waitFor(async () => expect(await stored()).toMatchObject({ days: [4], dayTimes: { 4: "17:00" } }));
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(await stored()).toMatchObject({ days: [3, 4], dayTimes: { 3: "06:00", 4: "17:00" } });
   });
 
   it("opens by itself when some day already has its own time", async () => {
@@ -92,8 +86,9 @@ describe("Profile > Reminders: time for each day", () => {
   });
 
   it("the existing controls still work with the new section present", async () => {
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [5] });
     render(<ReminderSettings />);
-    await pick("Fri");
+    await screen.findByText("Time for each day");
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:30" } });
     await waitFor(async () => expect(await stored()).toMatchObject({ days: [5], time: "07:30", dayTimes: {} }));
     expect(screen.getByText(/Next reminder/)).toBeInTheDocument();

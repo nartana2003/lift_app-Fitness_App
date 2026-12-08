@@ -13,7 +13,7 @@ test("behind nudge switch is in Profile > Reminders and can be toggled; no Smart
 
   const behind = page.getByRole("switch", { name: "You're behind nudge" });
   await expect(behind).toBeVisible();
-  await expect(page.getByText("On Thursday, if any muscle is short of its weekly set target")).toBeVisible();
+  await expect(page.getByText("Late in the week, if a muscle is short of its set target")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Smart reminders" })).toHaveCount(0);
   await expect(page.getByText("Smart reminders")).toHaveCount(0);
 
@@ -47,7 +47,7 @@ test("settings saved with the old smart key still load without the switch", asyn
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("06:30");
-  await expect(page.getByRole("checkbox", { name: "Wed" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Next reminder")).toBeVisible();
   await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveAttribute("aria-checked", "false");
   await expect(page.getByRole("switch", { name: "Smart reminders" })).toHaveCount(0);
 });

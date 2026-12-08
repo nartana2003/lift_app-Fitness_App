@@ -71,7 +71,7 @@ describe("ReminderSettings push toggle", () => {
     push.state = "on";
     render(<ReminderSettings />);
     await screen.findByRole("button", { name: "Turn off notifications" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Wed" }));
-    await waitFor(() => expect(push.synced.some((r) => (r as { days: number[] }).days.includes(3))).toBe(true), { timeout: 3000 });
+    fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:15" } });
+    await waitFor(() => expect(push.synced.some((r) => (r as { time: string }).time === "07:15")).toBe(true), { timeout: 3000 });
   });
 });

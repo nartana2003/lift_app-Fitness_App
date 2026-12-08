@@ -23,20 +23,17 @@ beforeEach(async () => {
 const stored = async () => (await db.meta.get(REMINDERS_KEY))?.value as typeof DEFAULT_REMINDERS | undefined;
 
 describe("ReminderSettings", () => {
-  it("lists seven days Monday first, none picked, and asks for a day", () => {
+  it("has no gym day chips and asks for a planned day", () => {
     render(<ReminderSettings />);
-    const days = screen.getAllByRole("checkbox");
-    expect(days.map((d) => d.textContent)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
-    for (const d of days) expect(d).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("Pick at least one gym day to get reminders.")).toBeInTheDocument();
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(screen.queryByText("Gym days")).not.toBeInTheDocument();
+    expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();
   });
 
-  it("picking a day saves it and shows the next reminder", async () => {
+  it("stored usual days still give a next reminder", async () => {
+    await saveReminders({ ...DEFAULT_REMINDERS, days: [3] });
     render(<ReminderSettings />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Wed" }));
-    await waitFor(async () => expect((await stored())?.days).toEqual([3]));
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Wed" })).toHaveAttribute("aria-checked", "true"));
-    expect(screen.getByText(/Next reminder/)).toBeInTheDocument();
+    expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
   });
 
   it("saves the time and switches", async () => {
@@ -50,7 +47,7 @@ describe("ReminderSettings", () => {
   it("has no Smart reminders switch, and old saved smart settings still load", async () => {
     await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true } });
     render(<ReminderSettings />);
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Wed" })).toHaveAttribute("aria-checked", "true"));
+    expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Smart reminders" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Smart reminders/)).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "You're behind nudge" })).toBeInTheDocument();
@@ -77,29 +74,28 @@ describe("ReminderSettings with marked gym days", () => {
     return localDateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
   };
 
-  it("explains that reminders follow the This Week strip and describes weekdays as optional usual days", () => {
+  it("explains that reminders follow the days planned in Weekly Plan, with no usual-days copy", () => {
     render(<ReminderSettings />);
-    expect(screen.getByText("Reminders follow the days you mark in Weekly Plan.")).toBeInTheDocument();
-    expect(screen.getByText(/Optional usual days/)).toBeInTheDocument();
-    // The existing label is kept.
-    expect(screen.getByText("Gym days")).toBeInTheDocument();
+    expect(screen.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeInTheDocument();
+    expect(screen.queryByText(/Optional usual days/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Gym days")).not.toBeInTheDocument();
   });
 
   it("shows the next reminder from a marked date with no usual days, live", async () => {
     render(<ReminderSettings />);
-    expect(screen.getByText("Pick at least one gym day to get reminders.")).toBeInTheDocument();
+    expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();
     await markGymDay(plusDays(2));
     await waitFor(() => expect(screen.getByText(/Next reminder/)).toBeInTheDocument());
-    expect(screen.queryByText("Pick at least one gym day to get reminders.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument();
     await unmarkGymDay(plusDays(2));
-    await waitFor(() => expect(screen.getByText("Pick at least one gym day to get reminders.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument());
   });
 
   it("ignores past marked dates", async () => {
     await markGymDay(plusDays(-3));
     render(<ReminderSettings />);
     await new Promise((res) => setTimeout(res, 50));
-    expect(screen.getByText("Pick at least one gym day to get reminders.")).toBeInTheDocument();
+    expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();
   });
 
   it("stores nothing new in the reminder settings", async () => {
@@ -159,15 +155,15 @@ describe("ReminderSettings smart reminder time", () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1] });
     await addWorkouts(5, 6, 30);
     render(<ReminderSettings />);
-    const use = await screen.findByRole("button", { name: "Use 06:30" });
-    expect(screen.getByText(/You usually start around/)).toBeInTheDocument();
+    const use = await screen.findByRole("button", { name: "Use 06:00" });
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("06:30");
     // Showing the suggestion does not change the saved time.
     expect((await stored())?.time).toBe("18:00");
     fireEvent.click(use);
-    await waitFor(async () => expect((await stored())?.time).toBe("06:30"));
-    await waitFor(() => expect(screen.getByLabelText("Reminder time")).toHaveValue("06:30"));
+    await waitFor(async () => expect((await stored())?.time).toBe("06:00"));
+    await waitFor(() => expect(screen.getByLabelText("Reminder time")).toHaveValue("06:00"));
     // Once it matches, the suggestion goes away.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 06:30" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 06:00" })).not.toBeInTheDocument());
     expect((await stored())?.days).toEqual([1]);
   });
 });
