@@ -68,6 +68,7 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   const toggle = page.getByRole("switch", { name: "Workout suggestions" });
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
+  // Wait for the stored setting before leaving the page (see "Back on" below).
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   // Workout shows last time but no suggestion.
@@ -78,7 +79,12 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
   // Back on.
   await page.goto("/profile");
   await page.getByRole("button", { name: /Preferences/ }).click();
-  await page.getByRole("switch", { name: "Workout suggestions" }).click();
+  const toggleOn = page.getByRole("switch", { name: "Workout suggestions" });
+  await expect(toggleOn).toHaveAttribute("aria-checked", "false");
+  await toggleOn.click();
+  // The switch reads the stored setting, so this waits for the save to commit. Navigating
+  // before then unloads the page and aborts the IndexedDB write (the setting stays off).
+  await expect(toggleOn).toHaveAttribute("aria-checked", "true");
   await openWorkout();
   await expect(suggestion()).toBeVisible();
 });
