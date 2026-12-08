@@ -66,7 +66,7 @@ When asked to fix a GitHub issue or build a feature, do not write the code in th
 0. Batch related work. When several requests are queued, group those that touch the same screen, files or area into one builder run, one final gate, one review and one merge. Keep these safeguards so a batch stays safe:
    - Cap a batch at about 3 related changes, or whatever one reviewer can read in one pass. Split a larger one.
    - Keep risky work out of a batch: sync, login or email links, AI routes, migrations. Those run alone.
-   - The builder makes one logical piece at a time and tells the committer how to split the files, so each piece is its own commit and can be reverted alone.
+   - The builder makes one logical piece at a time and tells the committer how to split the files, so each piece is its own commit when the files are separable.
    - The reviewer reports blockers per piece. Only the piece with a blocker goes back to the builder; the passing pieces are not redone or held up.
    - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
 1. For anything bigger than a small fix, plan first and get the user's approval.
