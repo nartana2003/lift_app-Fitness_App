@@ -37,11 +37,14 @@ export function ExerciseCard({
   info,
   onPr,
   repTarget,
+  startOpen = false,
 }: {
   ex: ActiveExercise;
   info?: Exercise;
   onPr: (name: string, prs: PrType[]) => void;
   repTarget?: string;
+  /** Just added on this screen: open it so sets can be logged straight away. */
+  startOpen?: boolean;
 }) {
   const last = useLiveQuery(() => lastSession(ex.exercise_id), [ex.exercise_id]);
   const rest = useLiveQuery(() => getRestSec(ex.exercise_id), [ex.exercise_id], 90);
@@ -49,8 +52,15 @@ export function ExerciseCard({
   const [menu, setMenu] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  // Collapsed by default; tap the title to open the sets.
-  const [collapsed, setCollapsed] = useState(true);
+  // Collapsed by default, open when just added; tap the title to toggle the sets.
+  const [collapsed, setCollapsed] = useState(!startOpen);
+  // startOpen can arrive after the first render (the page learns the new ids once the add is saved):
+  // open the card once then, and never again after that, so a card the user folds stays folded.
+  const [openedOnce, setOpenedOnce] = useState(startOpen);
+  if (startOpen && !openedOnce) {
+    setOpenedOnce(true);
+    setCollapsed(false);
+  }
   const name = info?.name ?? ex.exercise_id;
 
   // The options popover closes on a tap outside it or Escape.

@@ -54,8 +54,36 @@ describe("Profile page loading", () => {
     expect(screen.getByText("176.4 lb")).toBeInTheDocument();
     expect(screen.getByText("180 cm")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Preferences/ })).toHaveTextContent("lb · Week starts Monday · Rest 2:00");
-    expect(screen.getByRole("button", { name: /^Personal information/ })).toHaveTextContent("Sam Lifter · sam@example.com");
+    expect(screen.getByText("sam@example.com")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-skeleton")).toBeNull();
+  });
+
+  it("has no Personal information section: Edit, the photo and the name open Edit profile", async () => {
+    await seedSaved();
+    render(<ProfilePage />);
+    const edit = await screen.findByRole("link", { name: "Edit profile" });
+    expect(edit).toHaveAttribute("href", "/profile/edit");
+    expect(edit).toHaveTextContent("Edit");
+    expect(screen.queryByRole("button", { name: /^Personal information/ })).toBeNull();
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(screen.queryByLabelText("Mobile phone")).toBeNull();
+    const photoLink = (await screen.findByAltText("Profile picture")).closest("a");
+    expect(photoLink).toHaveAttribute("href", "/profile/edit");
+    // Edit is the one link screen readers get; the photo is only a bigger tap target.
+    expect(photoLink).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getAllByRole("link", { name: /edit/i })).toHaveLength(1);
+    expect(screen.getByText("Sam Lifter").closest("a")).toHaveAttribute("href", "/profile/edit");
+    // The camera badge still changes the photo from here, and Remove photo stays.
+    expect(screen.getByLabelText("Change profile picture")).toHaveAttribute("type", "file");
+    expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
+  });
+
+  it("the Age tile follows the saved date of birth when there is no BMI", async () => {
+    const d = new Date();
+    await db.meta.put({ key: "profile", value: { name: "Sam", email: "", phone: "", gender: "", birth_date: `${d.getFullYear() - 23}-01-01` } });
+    render(<ProfilePage />);
+    expect(await screen.findByText("Age")).toBeInTheDocument();
+    expect(screen.getByText("23")).toBeInTheDocument();
   });
 
   it("a fresh device shows Add your name and the L initial once loaded", async () => {

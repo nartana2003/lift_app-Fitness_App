@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
@@ -13,8 +14,9 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 import { setRestSec } from "@/lib/workout";
 import { fmtClock } from "@/lib/restTimer";
-import { ageFrom, changedFields, emptyProfile, loadProfileStatus, saveProfile, type Gender, type Profile } from "@/lib/profile";
-import { resizeAvatar, setAvatar } from "@/lib/avatar";
+import { ageFrom } from "@/lib/profile";
+import { useProfileForm } from "@/lib/useProfileForm";
+import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { bmi,bmiLabel, saveMeasurement } from "@/lib/measurements";
 import { DEFAULT_SETTINGS, saveSettings, saveTheme } from "@/lib/settings";
 import { loadProfileLocal } from "@/lib/profileScreen";
@@ -23,7 +25,6 @@ import { normalizeTheme, THEME_LABELS, THEME_PREFS } from "@/lib/theme";
 import { dispNum, fromDisplay } from "@/lib/units";
 
 const ICONS = {
-  person: "M20 21a8 8 0 10-16 0M12 11a4 4 0 100-8 4 4 0 000 8z",
   body: "M12 3.5a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zM7 9h10M9.5 9v4l-1 7.5M14.5 9v4l1 7.5",
   sliders: "M4 7h10M18 7h2M4 17h4M12 17h8",
   dumbbell: "M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11",
@@ -38,13 +39,6 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
-const GENDERS: { v: Gender; label: string }[] = [
-  { v: "male", label: "Male" },
-  { v: "female", label: "Female" },
-  { v: "other", label: "Other" },
-  { v: "prefer_not", label: "Prefer not to say" },
-];
-
 export default function ProfilePage() {
   const router = useRouter();
   // Everything shown from this device, read in one live query so it all appears at once.
@@ -57,87 +51,32 @@ export default function ProfilePage() {
   const avatar = local?.avatar ?? null;
   const latestHeight = local?.height;
   const latestWeight = local?.weight;
-  const [profile, setProfile] = useState<Profile>(emptyProfile());
   const [height, setHeight] = useState("");
   const [weight, setWeight] = useState("");
   // The rest timer picked here, shown before the saved value catches up.
   const [restPick, setRestPick] = useState<number | null>(null);
   const rest = restPick ?? local?.rest ?? 90;
-  const [signedIn, setSignedIn] = useState(false);
   // The feedback push opens /profile?feedback=open.
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   useEffect(() => setFeedbackOpen(new URLSearchParams(window.location.search).get("feedback") === "open"), []);
   const [status, setStatus] = useState<string | null>(null);
-  // The profile as last loaded or saved; null until a load could be trusted. Autosave waits for it.
-  const baseline = useRef<Profile | null>(null);
-  // What an untrusted load put on screen, so edits made meanwhile survive the later trusted load.
-  const shown = useRef<Profile>(emptyProfile());
-  const [loadFailed, setLoadFailed] = useState(false);
-  // False until the first profile load lands, so the header shows a stable skeleton instead of placeholder text.
-  const [ready, setReady] = useState(false);
+
+  const flash = useCallback((msg: string) => {
+    setStatus(msg);
+    setTimeout(() => setStatus((cur) => (cur === msg ? null : cur)), 2000);
+  }, []);
+
+  // Name, email and the rest are edited on Edit profile; this page shows them.
+  const { profile, ready, signedIn } = useProfileForm(flash);
   // The page body waits for the profile and the device data together, then appears in one go.
   const loaded = ready && local !== undefined;
 
-  const load = useCallback(async () => {
-    if (baseline.current) return;
-    // A failed local read must not leave the page on its skeleton: show an empty profile and never save it.
-    const r = await loadProfileStatus().catch(() => ({ profile: emptyProfile(), status: "error" as const, reliable: false, pending: [] as string[] }));
-    let p = r.profile;
-    if (supabaseConfigured) {
-      try {
-        // The stored session, not a server round trip: it only fills the email and the Sign out button.
-        const { data } = await supabaseBrowser().auth.getSession();
-        const user = data.session?.user;
-        setSignedIn(!!user);
-        p = { ...p, email: p.email || user?.email || "" };
-      } catch {}
-    }
-    if (baseline.current) return;
-    // Keep anything typed before this load arrived; after a trusted load autosave sends just that.
-    const before = shown.current;
-    shown.current = p;
-    setReady(true);
-    setProfile((cur) => {
-      const merged = { ...p };
-      for (const k of changedFields(before, cur)) (merged as Record<string, string>)[k] = cur[k];
-      return merged;
-    });
-    if (!r.reliable) {
-      // The cloud copy could not be read: show what we have, but never save it over the cloud.
-      setLoadFailed(true);
-      return;
-    }
-    baseline.current = p;
-    setLoadFailed(false);
-    // Fields an earlier save could not push go up now.
-    if (r.pending.length) void saveProfile(p, p);
-  }, []);
-
   useEffect(() => {
-    void load();
     // Start the feedback list now: the server reads Supabase and GitHub, so it is ready by the time Feedback is opened.
     void feedbackUser().then((u) => {
       if (u !== null) void loadFeedbackList(u);
     });
-  }, [load]);
-
-  // A failed or not-ready cloud read is retried once the session appears or the device is back online.
-  useEffect(() => {
-    if (!loadFailed || !supabaseConfigured) return;
-    const retry = () => void load();
-    window.addEventListener("online", retry);
-    let unsubscribe = () => {};
-    try {
-      const { data } = supabaseBrowser().auth.onAuthStateChange((_event: string, session: { user?: unknown } | null) => {
-        if (session?.user) retry();
-      });
-      unsubscribe = () => data.subscription.unsubscribe();
-    } catch {}
-    return () => {
-      window.removeEventListener("online", retry);
-      unsubscribe();
-    };
-  }, [loadFailed, load]);
+  }, []);
 
   // Before paint, so the first frame with data already has the stats row (no row popping in).
   const heightValue = latestHeight?.value;
@@ -147,26 +86,7 @@ export default function ProfilePage() {
     if (weightValue !== undefined) setWeight(String(dispNum(weightValue, unit)));
   }, [heightValue, weightValue, unit]);
 
-  const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setProfile((p) => ({ ...p, [k]: v }));
   const num = (s: string) => Number(s.replace(",", "."));
-
-  const flash = useCallback((msg: string) => {
-    setStatus(msg);
-    setTimeout(() => setStatus((cur) => (cur === msg ? null : cur)), 2000);
-  }, []);
-
-  // Saves on its own a moment after you stop typing — no Save button. Only after a
-  // trusted load, and only when something actually changed.
-  useEffect(() => {
-    const base = baseline.current;
-    if (!base || !changedFields(base, profile).length) return;
-    const t = setTimeout(async () => {
-      const synced = await saveProfile(profile, base);
-      baseline.current = profile;
-      flash(supabaseConfigured && !synced ? "Saved on this device" : "Saved");
-    }, 700);
-    return () => clearTimeout(t);
-  }, [profile, flash]);
 
   /** Height and weight are measurements, so they're saved when you leave the field. */
   async function commitHeight() {
@@ -194,7 +114,6 @@ export default function ProfilePage() {
   const bodySummary = [h > 0 ? `${h} cm` : null, num(weight) > 0 ? `${num(weight)} ${unit}` : null, b > 0 ? `BMI ${b}` : null]
     .filter(Boolean)
     .join(" · ");
-  const personalSummary = [profile.name, profile.email].filter(Boolean).join(" · ");
 
   return (
     <>
@@ -204,63 +123,27 @@ export default function ProfilePage() {
       />
 
       <div className="flex items-center gap-3 mb-4">
-        <div className="relative shrink-0">
-        <label className="size-14 rounded-full bg-accent text-accent-ink grid place-items-center text-xl font-bold shrink-0 overflow-hidden cursor-pointer focus-within:ring-2 focus-within:ring-offset-2">
-          {/* Empty until loaded, so the initial never flashes before the photo or the real name. */}
-          {!loaded ? null : avatar ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={avatar} alt="Profile picture" className="size-full object-cover" />
-          ) : (
-            (profile.name.trim()[0] ?? "L").toUpperCase()
-          )}
-          <input
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            aria-label="Change profile picture"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (!f) return;
-              try {
-                await setAvatar(await resizeAvatar(f));
-              } catch {
-                flash("Could not use that picture");
-              }
-            }}
-          />
-        </label>
-        <span aria-hidden className="pointer-events-none absolute -bottom-1 -right-1 size-6 rounded-full bg-white text-black border border-black grid place-items-center">
-          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-            <circle cx="12" cy="13" r="3.5" />
-          </svg>
-        </span>
-        {loaded && avatar && (
-          <button
-            type="button"
-            aria-label="Remove photo"
-            title="Remove photo"
-            className="absolute -top-1 -right-1 size-6 rounded-full bg-white text-black border border-black grid place-items-center"
-            onClick={() => setAvatar(null)}
-          >
-            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        )}
-        </div>
+        <ProfileAvatar avatar={avatar} name={profile.name} loaded={loaded} href="/profile/edit" className="size-14 text-xl" onError={flash} />
         {loaded ? (
-          <div className="min-w-0">
+          <Link href="/profile/edit" tabIndex={-1} className="min-w-0 flex-1">
             <p className="text-lg font-bold truncate">{profile.name.trim() || "Add your name"}</p>
             <p className="text-xs text-muted truncate">{profile.email || (supabaseConfigured ? "Not signed in" : "Saved on this device")}</p>
-          </div>
+          </Link>
         ) : (
-          <div className="min-w-0 space-y-2" aria-hidden data-testid="profile-skeleton">
+          <div className="min-w-0 flex-1 space-y-2" aria-hidden data-testid="profile-skeleton">
             <div className="h-5 w-32 rounded bg-surface-2" />
             <div className="h-3 w-44 rounded bg-surface-2" />
           </div>
         )}
+        {/* A small pill; the 44px-tall link around it is the tap target. */}
+        <Link href="/profile/edit" aria-label="Edit profile" className="-my-1.5 flex h-11 shrink-0 items-center">
+          <span className="flex h-8 items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[13px] font-semibold">
+            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
+            </svg>
+            Edit
+          </span>
+        </Link>
       </div>
 
       {loaded && (
@@ -274,33 +157,6 @@ export default function ProfilePage() {
       )}
 
       <div className="card mb-2 overflow-hidden">
-      <Collapsible grouped title="Personal information" icon={<Icon d={ICONS.person} />} subtitle={personalSummary || "Name, email, phone, gender, date of birth"}>
-        {loadFailed && (
-          <p className="text-xs text-muted">Your saved profile could not be loaded yet. It loads when you are signed in and online; changes are kept until then.</p>
-        )}
-        <Field label="Name">
-          <input className="field" autoComplete="name" placeholder="Your name" value={profile.name} onChange={(e) => set("name", e.target.value)} />
-        </Field>
-        <Field label="Email">
-          <input className="field" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" value={profile.email} onChange={(e) => set("email", e.target.value)} />
-        </Field>
-        <Field label="Mobile phone">
-          <input className="field" type="tel" autoComplete="tel" inputMode="tel" placeholder="+1 555 123 4567" value={profile.phone} onChange={(e) => set("phone", e.target.value)} />
-        </Field>
-        <Field label="Gender">
-          <div className="flex flex-wrap gap-2">
-            {GENDERS.map((g) => (
-              <button key={g.v} type="button" className={profile.gender === g.v ? "chip-on" : "chip"} onClick={() => set("gender", profile.gender === g.v ? "" : g.v)}>
-                {g.label}
-              </button>
-            ))}
-          </div>
-        </Field>
-        <Field label={`Date of birth${age !== null ? ` · ${age} years old` : ""}`}>
-          <input className="field min-w-0 max-w-full appearance-none text-left" type="date" max={new Date().toISOString().slice(0, 10)} value={profile.birth_date} onChange={(e) => set("birth_date", e.target.value)} />
-        </Field>
-      </Collapsible>
-
       <Collapsible grouped title="Body" icon={<Icon d={ICONS.body} />} subtitle={bodySummary || "Height and weight"}>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Height (cm)">

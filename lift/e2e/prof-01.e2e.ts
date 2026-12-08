@@ -3,11 +3,11 @@ import { test, expect } from "@playwright/test";
 // PROF-01: personal details survive a reload. Blank Supabase, so this is the
 // local-only path: the load is trusted, autosave runs after an edit, and the
 // values come back from the device copy. No "could not be loaded" note.
+// The fields live on Edit profile (Profile > Edit).
 
 test("profile details autosave locally and come back after a reload", async ({ page }) => {
-  await page.goto("/profile");
+  await page.goto("/profile/edit");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: /^Personal information/ }).click();
   await expect(page.getByText("Your saved profile could not be loaded yet.", { exact: false })).toHaveCount(0);
 
   await page.getByLabel("Name").fill("Nat Tester");
@@ -19,10 +19,13 @@ test("profile details autosave locally and come back after a reload", async ({ p
 
   await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(page.getByText("Nat Tester").first()).toBeVisible();
-  await page.getByRole("button", { name: /^Personal information/ }).click();
   await expect(page.getByLabel("Name")).toHaveValue("Nat Tester");
   await expect(page.getByLabel("Mobile phone")).toHaveValue("+1 555 0100");
   await expect(page.getByLabel(/^Date of birth/)).toHaveValue("1995-04-02");
   await expect(page.getByRole("button", { name: "Female", exact: true })).toHaveClass(/chip-on/);
+
+  // The Profile header shows the saved name.
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Nat Tester").first()).toBeVisible();
 });

@@ -207,6 +207,42 @@ describe("ExerciseCard: collapse", () => {
     expect(screen.getByLabelText("2 of 3 sets done")).toHaveTextContent("2/3");
   });
 
+  it("starts open when just added (startOpen), and a fold sticks through re-renders", async () => {
+    await seedActive([set("a"), set("b")]);
+    function Open() {
+      const w = useLiveQuery(() => db.active.get("active"), []);
+      const ex = w?.exercises[0];
+      return ex ? <ExerciseCard ex={ex} info={bench} onPr={() => {}} startOpen /> : null;
+    }
+    render(<Open />);
+    expect(await screen.findByRole("button", { name: "Collapse Bench Press" })).toHaveAttribute("aria-expanded", "true");
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "+ Add set" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Bench Press" }));
+    // A Dexie write re-renders the card with startOpen still true: it stays folded.
+    const s = await liveSets();
+    await db.active.update("active", { exercises: [{ id: CARD_ID, exercise_id: EX_ID, sets: [...s, set("c")], target_reps: "8-12" }] });
+    await waitFor(() => expect(screen.getByLabelText("0 of 3 sets done")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Expand Bench Press" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens once when startOpen turns true after the first render, and not again after a fold", async () => {
+    await seedActive([set("a")]);
+    const ex = (await db.active.get("active"))!.exercises[0];
+    const card = (open: boolean) => <ExerciseCard ex={ex} info={bench} onPr={() => {}} startOpen={open} />;
+    const { rerender } = render(card(false));
+    expect(await screen.findByRole("button", { name: "Expand Bench Press" })).toBeInTheDocument();
+    rerender(card(true));
+    expect(screen.getByRole("button", { name: "Collapse Bench Press" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Bench Press" }));
+    rerender(card(true));
+    expect(screen.getByRole("button", { name: "Expand Bench Press" })).toBeInTheDocument();
+    // Dropping the flag does not fold a card the user opened.
+    fireEvent.click(screen.getByRole("button", { name: "Expand Bench Press" }));
+    rerender(card(false));
+    expect(screen.getByRole("button", { name: "Collapse Bench Press" })).toBeInTheDocument();
+  });
+
   it("keeps the entered values while folded", async () => {
     await seedActive([set("a", { reps: 8, weight: 50 })]);
     renderCard();
