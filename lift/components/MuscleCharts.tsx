@@ -148,7 +148,9 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
 }
 
 function Bar({ fraction }: { fraction: number }) {
-  return <i className="block h-2.5 rounded-full bg-accent" aria-hidden data-bar="Volume" style={{ width: `${Math.round(Math.min(1, fraction) * 100)}%` }} />;
+  // Any volume keeps a visible sliver (2%), even when it rounds to 0% of the largest.
+  const pct = fraction > 0 ? Math.max(2, Math.round(Math.min(1, fraction) * 100)) : 0;
+  return <i className="block h-2.5 rounded-full bg-accent" aria-hidden data-bar="Volume" style={{ width: `${pct}%` }} />;
 }
 
 // Web chart geometry, in viewBox units (360 x 340).

@@ -70,6 +70,19 @@ describe("MuscleCharts: muscle split", () => {
     expect(screen.queryByRole("button", { name: "Secondary muscles" })).toBeNull();
   });
 
+  it("a tiny volume still shows a 2% bar instead of a 0% one; a normal one is not raised", () => {
+    setup([
+      { muscle: "Chest", primary: true, sets: 3, volume: 10000, exercises: ["Bench Press"] },
+      { muscle: "Biceps", primary: true, sets: 1, volume: 20, exercises: ["Curl"] },
+      { muscle: "Triceps", primary: true, sets: 1, volume: 300, exercises: ["Pushdown"] },
+    ]);
+    const width = (name: string) => (rowOf(name).querySelector("[data-bar]") as HTMLElement).style.width;
+    // 20 / 10000 rounds to 0%: kept visible at the minimum.
+    expect(width("Biceps")).toBe("2%");
+    expect(width("Triceps")).toBe("3%");
+    expect(width("Chest")).toBe("100%");
+  });
+
   it("shows volume in pounds when the unit is lb", () => {
     setup(T, "lb");
     expect(within(rowOf("Chest")).getByText("3,968lb")).toBeTruthy();
