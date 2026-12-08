@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({
 
 import { TabBar } from "@/components/TabBar";
 
-const labels = () => screen.getAllByRole("link").map((a) => a.textContent);
+const labels = () => screen.getAllByRole("link").map((a) => a.textContent?.replace("Beta", ""));
 
 beforeEach(async () => {
   path = "/";
@@ -21,13 +21,21 @@ describe("TabBar", () => {
   it("shows Home, Exercises, Coach, Progress, Profile in that order", () => {
     render(<TabBar />);
     expect(labels()).toEqual(["Home", "Exercises", "Coach", "Progress", "Profile"]);
-    expect(screen.getByRole("link", { name: "Coach" })).toHaveAttribute("href", "/coach");
+    expect(screen.getByRole("link", { name: "Coach, beta" })).toHaveAttribute("href", "/coach");
+  });
+
+  it("shows the Beta badge on Coach only, keeping the accessible name Coach, beta", () => {
+    render(<TabBar />);
+    expect(screen.getAllByText("Beta")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Coach, beta" })).toHaveTextContent("Beta");
+    expect(screen.getByRole("link", { name: "Home" })).not.toHaveTextContent("Beta");
+    expect(screen.getByRole("link", { name: "Profile" })).not.toHaveTextContent("Beta");
   });
 
   it("marks Coach active on /coach and only Coach", () => {
     path = "/coach";
     render(<TabBar />);
-    expect(screen.getByRole("link", { name: "Coach" })).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: "Coach, beta" })).toHaveClass("font-semibold");
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveClass("font-semibold");
     expect(screen.getByRole("link", { name: "Profile" })).not.toHaveClass("font-semibold");
   });
@@ -40,7 +48,7 @@ describe("TabBar", () => {
     path = "/profile";
     render(<TabBar />);
     expect(screen.getByRole("link", { name: "Profile" })).toHaveClass("font-semibold");
-    expect(screen.getByRole("link", { name: "Coach" })).not.toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: "Coach, beta" })).not.toHaveClass("font-semibold");
   });
 
   it("shows no Resume item while a workout is running (Home has the Resume button)", async () => {

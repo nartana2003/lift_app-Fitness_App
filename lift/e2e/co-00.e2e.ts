@@ -8,16 +8,16 @@ const nav = (page: Page) => page.getByRole("navigation");
 test("the Coach tab opens Goals and My split, and Profile links to it", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
-  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Exercises", "Coach", "Progress", "Profile"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Exercises", /Coach/, "Progress", "Profile"]);
 
-  await nav(page).getByRole("link", { name: "Coach" }).click();
+  await nav(page).getByRole("link", { name: /^Coach/ }).click();
   await expect(page).toHaveURL(/\/coach$/);
   await expect(page.getByRole("heading", { name: "Coach" })).toBeVisible();
   for (const name of ["Goals", "My split"]) {
     await expect(page.getByRole("button", { name: new RegExp(`^${name}`) })).toBeVisible();
   }
   await expect(page.getByRole("button", { name: /^Ask the coach/ })).toHaveCount(0);
-  await expect(nav(page).getByRole("link", { name: "Coach" })).toHaveClass(/font-semibold/);
+  await expect(nav(page).getByRole("link", { name: /^Coach/ })).toHaveClass(/font-semibold/);
 
   // Goals open and work from here.
   await page.getByRole("button", { name: /^Goals/ }).click();
@@ -51,7 +51,7 @@ test("with a workout running, the tab bar stays at five items and Home shows Res
   await page.waitForLoadState("networkidle");
 
   const links = nav(page).getByRole("link");
-  await expect(links).toHaveText(["Home", "Exercises", "Coach", "Progress", "Profile"]);
+  await expect(links).toHaveText(["Home", "Exercises", /Coach/, "Progress", "Profile"]);
   for (const box of await Promise.all((await links.all()).map((l) => l.boundingBox()))) {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);

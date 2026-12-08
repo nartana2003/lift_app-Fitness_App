@@ -44,7 +44,7 @@ function CoachInner() {
 
   return (
     <div>
-      <PageHeader title="Coach" />
+      <PageHeader title="Coach" right={<span className="rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase text-accent-ink">Beta</span>} />
 
       <Collapsible
         title="Goals"

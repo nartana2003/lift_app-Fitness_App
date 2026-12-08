@@ -73,10 +73,10 @@ const ProfileIcon = ({ active }: IconProps) =>
     active,
   );
 
-const TABS = [
+const TABS: { href: string; label: string; Icon: (p: IconProps) => React.ReactElement; beta?: boolean }[] = [
   { href: "/", label: "Home", Icon: HomeIcon },
   { href: "/exercises", label: "Exercises", Icon: DumbbellIcon },
-  { href: "/coach", label: "Coach", Icon: CoachIcon },
+  { href: "/coach", label: "Coach", Icon: CoachIcon, beta: true },
   { href: "/progress", label: "Progress", Icon: TrendIcon },
   { href: "/profile", label: "Profile", Icon: ProfileIcon },
 ];
@@ -87,12 +87,19 @@ export function TabBar() {
     // transform-gpu gives the bar its own layer so iOS Safari keeps it pinned to the bottom while the page scrolls.
     <nav className="fixed bottom-0 inset-x-0 z-40 transform-gpu bg-bg/90 backdrop-blur border-t border-border pb-safe">
       <ul className="flex max-w-lg mx-auto">
-        {TABS.map(({ href, label, Icon }) => {
+        {TABS.map(({ href, label, Icon, beta }) => {
           const active = href === "/" ? path === "/" || path.startsWith("/history") : path.startsWith(href);
           return (
             <li key={href} className="flex-1 min-w-0">
-              <Link href={href} className={`flex flex-col items-center gap-0.5 px-1 pt-2 text-[11px] ${active ? "text-accent font-semibold" : "text-muted"}`}>
-                <Icon active={active} />
+              <Link href={href} aria-label={beta ? `${label}, beta` : undefined} className={`flex flex-col items-center gap-0.5 px-1 pt-2 text-[11px] ${active ? "text-accent font-semibold" : "text-muted"}`}>
+                <span className="relative">
+                  <Icon active={active} />
+                  {beta && (
+                    <span aria-hidden className="absolute -top-1 -right-4 rounded-full bg-accent px-1 text-[9px] font-semibold uppercase leading-3 text-accent-ink">
+                      Beta
+                    </span>
+                  )}
+                </span>
                 {label}
               </Link>
             </li>

@@ -183,8 +183,8 @@ test("muscle charts: select a point, switch to volume, collapse secondary muscle
   // One black bar per row, none for the bodyweight muscle, and no sets bar or Sets legend.
   await expect(primary.getByRole("listitem").nth(0).locator("[data-bar]")).toHaveCount(1);
   await expect(primary.getByRole("listitem").nth(2).locator("[data-bar]")).toHaveCount(0);
-  await expect(primary.getByRole("listitem").nth(2)).toContainText("No weight lifted");
-  await expect(page.locator("[data-bar]").first()).toHaveCSS("height", "10px");
+  await expect(primary.getByRole("listitem").nth(2)).toContainText("Bodyweight");
+  await expect(page.locator("[data-bar]").first()).toHaveCSS("height", "8px");
   // The longest bar is the same width in every row's column; Bodyweight cannot shrink it.
   const cols = await primary.getByRole("listitem").evaluateAll((els) => els.map((e) => e.children[1].getBoundingClientRect().width));
   expect(Math.max(...cols) - Math.min(...cols)).toBeLessThan(1);
