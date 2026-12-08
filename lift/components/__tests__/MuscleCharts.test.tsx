@@ -38,15 +38,19 @@ describe("MuscleCharts: muscle split", () => {
     const vol = rows[0].querySelector("[data-bar]") as HTMLElement;
     expect(rows[0].querySelectorAll("[data-bar]")).toHaveLength(1);
     expect(vol.className).toContain("bg-accent");
-    expect(vol.className).toContain("h-2.5");
+    expect(vol.className).toContain("h-2");
     expect(vol.style.width).toBe("100%");
     expect((rows[1].querySelector("[data-bar]") as HTMLElement).style.width).toBe("83%");
-    expect(vol.parentElement!.className).not.toContain("bg-surface-2");
-    // Bodyweight muscle: no bar, a muted line instead.
+    expect(vol.parentElement!.className).toContain("bg-surface-2");
+    expect(within(rows[0]).getByText("1,800kg").className).toContain("font-bold");
+    // Bodyweight muscle: no bar, "Bodyweight" under the name, only the sets on the right.
     expect(rows[2].querySelector("[data-bar]")).toBeNull();
-    expect(within(rows[2]).getByText("No weight lifted").className).toContain("text-muted");
+    expect(within(rows[2]).getByText("Bodyweight").className).toContain("text-muted");
+    expect(within(rows[2]).getByText("1 set").className).toContain("font-semibold");
+    expect(within(rows[2]).getAllByText("Bodyweight")).toHaveLength(1);
+    expect(screen.queryByText("No weight lifted")).toBeNull();
     // Every row has the same fixed-width right column, so a bar never shrinks.
-    for (const r of rows) expect(r.className).toContain("grid-cols-[2.5rem_minmax(0,1fr)_78px]");
+    for (const r of rows) expect(r.className).toContain("grid-cols-[22px_minmax(0,1fr)_74px]");
     expect(screen.getByText("Volume", { selector: "span" })).toBeTruthy();
     expect(screen.queryByText("Sets", { selector: "span" })).toBeNull();
     // The body image is the existing muscle figure.
@@ -57,12 +61,28 @@ describe("MuscleCharts: muscle split", () => {
     setup();
     const toggle = screen.getByRole("button", { name: "Secondary muscles" });
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // Same small caps label style as the Primary header, with a top border and aria-controls.
+    expect(screen.getByText("Secondary muscles", { selector: "span" }).className).toBe(screen.getByText("Primary muscles", { selector: "span" }).className);
+    expect(toggle.parentElement!.className).toContain("border-t");
+    expect(toggle.getAttribute("aria-controls")).toBe(screen.getByRole("list", { name: "Secondary muscles" }).id);
     const list = screen.getByRole("list", { name: "Secondary muscles" });
     expect(within(list).getByText("1.5 sets")).toBeTruthy();
     expect(within(list).getByText("900kg")).toBeTruthy();
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.hasAttribute("aria-controls")).toBe(false);
     expect(screen.queryByRole("list", { name: "Secondary muscles" })).toBeNull();
+  });
+
+  it("keeps the bar track visible on a selected row", () => {
+    setup();
+    const row = () => screen.getByRole("list", { name: "Primary muscles" }).querySelectorAll("li")[0] as HTMLElement;
+    expect(row().querySelector("[data-track]")!.className).toContain("bg-surface-2");
+    fireEvent.click(screen.getByRole("button", { name: /^Chest:/ }));
+    expect(row().className).toContain("bg-surface-2");
+    const track = row().querySelector("[data-track]")!.className;
+    expect(track).not.toContain("bg-surface-2");
+    expect(track).toContain("bg-border");
   });
 
   it("has no secondary section when every muscle is primary", () => {

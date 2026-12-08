@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { Collapsible } from "@/components/Collapsible";
+import { useId, useState } from "react";
 import { MuscleIcon } from "@/components/MuscleIcon";
 import { GROUP_MAP } from "@/lib/bodyMap";
 import { fmtSets } from "@/lib/muscleCredit";
@@ -11,6 +10,7 @@ import { fmtVolume, round1, toDisplay, type Unit } from "@/lib/units";
 
 type Metric = "sets" | "volume";
 
+const LABEL = "text-[11px] font-semibold uppercase tracking-wide text-muted";
 const kg = (v: number, unit: Unit) => (v > 0 ? fmtVolume(v, unit) : "Bodyweight");
 const setsText = (n: number) => `${fmtSets(n)} set${n === 1 ? "" : "s"}`;
 
@@ -23,6 +23,8 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
   const [selected, setSelected] = useState<string | null>(null);
   const [metric, setMetric] = useState<Metric>("sets");
   const [info, setInfo] = useState(false);
+  const [secOpen, setSecOpen] = useState(true);
+  const secId = useId();
   if (totals.length === 0) return null;
 
   const toggle = (m: string) => setSelected((cur) => (cur === m ? null : m));
@@ -35,19 +37,29 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
     <li
       key={t.muscle}
       data-selected={t.muscle === selected || undefined}
-      className={`grid grid-cols-[2.5rem_minmax(0,1fr)_78px] items-center gap-3 rounded-xl border px-1.5 py-2.5 ${
+      className={`grid grid-cols-[22px_minmax(0,1fr)_74px] items-center gap-3 rounded-xl border px-1.5 py-1.5 ${
         t.muscle === selected ? "border-accent bg-surface-2" : "border-transparent"
       }`}
     >
-      {t.muscle in GROUP_MAP ? <MuscleIcon muscle={t.muscle as MuscleGroup} className="h-14 mx-auto" /> : <span />}
+      {t.muscle in GROUP_MAP ? <MuscleIcon muscle={t.muscle as MuscleGroup} className="h-11 w-[22px]" /> : <span />}
       <div className="min-w-0">
-        <p className="font-semibold text-[15px] leading-tight mb-1.5 truncate">{t.muscle}</p>
-        {t.volume > 0 ? <Bar fraction={t.volume / maxVol} /> : <p className="text-xs text-muted">No weight lifted</p>}
+        <p className="font-semibold text-[15px] leading-tight truncate">{t.muscle}</p>
+        {t.volume > 0 ? (
+          <div className={`mt-1.5 h-2 rounded-full ${t.muscle === selected ? "bg-border" : "bg-surface-2"}`} aria-hidden data-track>
+            <Bar fraction={t.volume / maxVol} />
+          </div>
+        ) : (
+          <p className="mt-0.5 text-xs text-muted">Bodyweight</p>
+        )}
       </div>
-      <div className="text-right text-[13px] leading-snug">
-        <p className="font-semibold">{kg(t.volume, unit)}</p>
-        <p className="text-muted">{setsText(t.sets)}</p>
-      </div>
+      {t.volume > 0 ? (
+        <div className="text-right leading-snug">
+          <p className="text-[15px] font-bold">{kg(t.volume, unit)}</p>
+          <p className="text-xs text-muted">{setsText(t.sets)}</p>
+        </div>
+      ) : (
+        <p className="text-right text-[13px] font-semibold">{setsText(t.sets)}</p>
+      )}
     </li>
   );
 
@@ -63,19 +75,42 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
         </div>
         {primary.length > 0 && (
           <>
-            <p className="pt-2.5 pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Primary muscles</p>
+            <p className="pt-2.5 pb-1">
+              <span className={LABEL}>Primary muscles</span>
+            </p>
             <ul aria-label="Primary muscles" className="-mx-1.5 pb-2">
               {primary.map(row)}
             </ul>
           </>
         )}
         {secondary.length > 0 && (
-          <div className="-mx-4">
-            <Collapsible title="Secondary muscles" grouped defaultOpen>
-              <ul aria-label="Secondary muscles" className="-mx-1.5 -my-2">
+          <div className="border-t border-border">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between py-3 text-left"
+              aria-expanded={secOpen}
+              aria-controls={secOpen ? secId : undefined}
+              onClick={() => setSecOpen(!secOpen)}
+            >
+              <span className={LABEL}>Secondary muscles</span>
+              <svg
+                viewBox="0 0 24 24"
+                className={`size-5 shrink-0 text-muted transition-transform ${secOpen ? "rotate-180" : ""}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            {secOpen && (
+              <ul id={secId} aria-label="Secondary muscles" className="-mx-1.5 pb-2">
                 {secondary.map(row)}
               </ul>
-            </Collapsible>
+            )}
           </div>
         )}
       </div>
@@ -150,7 +185,7 @@ export function MuscleCharts({ totals, totalSets, totalVolume, unit }: { totals:
 function Bar({ fraction }: { fraction: number }) {
   // Any volume keeps a visible sliver (2%), even when it rounds to 0% of the largest.
   const pct = fraction > 0 ? Math.max(2, Math.round(Math.min(1, fraction) * 100)) : 0;
-  return <i className="block h-2.5 rounded-full bg-accent" aria-hidden data-bar="Volume" style={{ width: `${pct}%` }} />;
+  return <i className="block h-2 rounded-full bg-accent" aria-hidden data-bar="Volume" style={{ width: `${pct}%` }} />;
 }
 
 // Web chart geometry, in viewBox units (360 x 340).
