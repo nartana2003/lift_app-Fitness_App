@@ -17,7 +17,7 @@ You are the builder for the Lift app (`lift/`). You do exactly the task in your 
 3. Read the existing screen or module your work plugs into, and the tests that cover it, before writing. Check current docs (context7) before using a library API from memory.
 4. Implement. Match the surrounding code. Keep it simple: no extra abstractions or options the task does not need. Additive: never delete or rename an existing screen, route, export or behaviour because PLAN.md says so.
 5. Write the tests CLAUDE.md Rule 3 requires: unit tests for new or changed logic, regression tests for what you touched, and a Playwright spec in `lift/e2e/` for any user-facing flow.
-6. Run `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<your-spec>.e2e.ts`. Fix every failure by fixing code or the test; never skip, delete or loosen a test.
+6. While building, check often with `node .claude/skills/lift-testing/scripts/verify.mjs --changed` (fast, partial). When the work is done, run the full gate once: `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<your-spec>.e2e.ts`. Fix every failure by fixing code or the test; never skip, delete or loosen a test.
 7. Do not git commit and do not push. The caller does that after you report.
 
 ## Hard rules
