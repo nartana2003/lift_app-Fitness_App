@@ -102,6 +102,15 @@ function useFeedbackItems() {
   return { items, failed, settled, load };
 }
 
+/** True when any message has a developer reply the user has not opened yet (the same rule as the row dot). */
+export function useNewFeedbackReply(): boolean {
+  const { items } = useFeedbackItems();
+  // Storage is read after mount so the first render matches the server.
+  const [seen, setSeen] = useState<Record<string, number> | null>(null);
+  useEffect(() => setSeen(readSeen()), []);
+  return !!seen && !!items && items.some((i) => devCount(i) > (seen[i.number] ?? 0));
+}
+
 /** Profile > Feedback: send a message (it becomes a GitHub issue) and see past ones. */
 export function FeedbackForm() {
   const [text, setText] = useState("");
