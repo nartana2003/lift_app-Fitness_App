@@ -37,6 +37,7 @@ export function HistoryList() {
   return (
     <section className="mt-6">
       <h2 className="text-lg font-bold mb-3">My History</h2>
+      {workouts.length === 0 && <p className="text-sm text-muted">No workouts yet. Start one to see it here.</p>}
       {[...weeks.entries()].map(([wk, ws]) => (
         <div key={wk} className="mb-5">
           <ul className="space-y-2">
@@ -46,7 +47,7 @@ export function HistoryList() {
               return (
                 <li key={w.id} className="relative">
                   <button
-                    className="absolute top-2 right-2 z-10 size-9 grid place-items-center text-muted"
+                    className="absolute top-1 right-1 z-10 size-11 grid place-items-center text-muted"
                     aria-label="Workout options"
                     aria-expanded={menuId === w.id}
                     onClick={() => setMenuId(menuId === w.id ? null : w.id)}
@@ -58,9 +59,9 @@ export function HistoryList() {
                     </svg>
                   </button>
                   {menuId === w.id && (
-                    <div className="absolute top-11 right-2 z-10 card shadow-md p-1">
+                    <div className="absolute top-12 right-1 z-10 card shadow-md p-1">
                       <button
-                        className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-bad"
+                        className="flex min-h-11 min-w-11 items-center gap-2 px-3 py-2 text-sm font-semibold text-bad"
                         onClick={async () => {
                           setMenuId(null);
                           if (confirm("Delete this workout permanently?")) await deleteWorkout(w.id);
@@ -74,7 +75,7 @@ export function HistoryList() {
                     </div>
                   )}
                   <Link href={`/history/${w.id}`} className="card block p-4">
-                    <div className="flex items-center gap-3 pr-8">
+                    <div className="flex items-center gap-3 pr-10">
                       {name && (
                         avatar ? (
                           // eslint-disable-next-line @next/next/no-img-element

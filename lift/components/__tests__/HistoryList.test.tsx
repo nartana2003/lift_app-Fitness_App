@@ -121,4 +121,27 @@ describe("HistoryList delete menu", () => {
     expect(screen.getByRole("button", { name: "Delete workout" })).toBeInTheDocument();
     expect(screen.getByText("Push A").closest("a")).toHaveAttribute("href", "/history/w1");
   });
+
+  it("shows a muted empty state when there are no workouts, and hides it once there is one", async () => {
+    const { unmount } = render(<HistoryList />);
+    const msg = await screen.findByText("No workouts yet. Start one to see it here.");
+    expect(msg).toHaveClass("text-muted");
+    unmount();
+    await seed("w1", 1, "Push A", [{ exercise_id: "bench", weight: 50, n: 1 }]);
+    render(<HistoryList />);
+    await screen.findByText("Push A");
+    expect(screen.queryByText(/No workouts yet/)).toBeNull();
+  });
+
+  it("the options button and the Delete workout item are at least 44px tap targets, and the title keeps room", async () => {
+    await seed("w1", 1, "Push A", [{ exercise_id: "bench", weight: 50, n: 1 }]);
+    render(<HistoryList />);
+    await screen.findByText("Push A");
+    const opts = screen.getByRole("button", { name: "Workout options" });
+    expect(opts).toHaveClass("size-11");
+    fireEvent.click(opts);
+    const del = screen.getByRole("button", { name: "Delete workout" });
+    expect(del).toHaveClass("min-h-11", "min-w-11");
+    expect(screen.getByText("Push A").closest("div.flex")).toHaveClass("pr-10");
+  });
 });
