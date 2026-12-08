@@ -22,16 +22,16 @@ describe("usualStartTime QA: count thresholds", () => {
     const big = Array.from({ length: 5000 }, (_, i) => at(1 + (i % 28), 6 + (i % 3), 0, i % 12));
     expect(usualStartTime(big)).toMatch(/^\d\d:\d\d$/);
   });
-  it("only the newest 20 count (input order irrelevant)", () => {
-    const newest = Array.from({ length: 20 }, (_, i) => at(1 + i, 18, 0, 9));
+  it("only the newest 10 count (input order irrelevant)", () => {
+    const newest = Array.from({ length: 10 }, (_, i) => at(1 + i, 18, 0, 9));
     const oldest = at(1, 5, 0, 0);
     expect(usualStartTime([oldest, ...newest])).toBe("18:00");
     expect(usualStartTime([...newest, oldest])).toBe("18:00");
-    const old = Array.from({ length: 10 }, (_, i) => at(1 + i, 6, 0, 0));
+    const old = Array.from({ length: 12 }, (_, i) => at(1 + i, 6, 0, 0));
     expect(usualStartTime([...old, ...newest])).toBe("18:00");
   });
-  it("19 new + 1 old: old one is inside the window of 20 but median still new", () => {
-    const newest = Array.from({ length: 19 }, (_, i) => at(1 + i, 18, 0, 9));
+  it("9 new + 1 old: old one is inside the window of 10 but median still new", () => {
+    const newest = Array.from({ length: 9 }, (_, i) => at(1 + i, 18, 0, 9));
     expect(usualStartTime([...newest, at(1, 6, 0, 0)])).toBe("18:00");
   });
   it("min/recent options: recent below min is lifted to min; min 0 clamps to 1", () => {
@@ -115,15 +115,15 @@ describe("suggestedReminderTime QA", () => {
   });
   it("4 workouts -> null, 5 -> suggestion", () => {
     expect(suggestedReminderTime(r(), same(4, 7))).toBeNull();
-    expect(suggestedReminderTime(r(), same(5, 7))).toBe("07:00");
+    expect(suggestedReminderTime(r(), same(5, 7))).toBe("06:30");
   });
   it("null once saved time equals usual; back if time differs by 1 minute", () => {
-    expect(suggestedReminderTime(r({ time: "07:00" }), same(5, 7))).toBeNull();
-    expect(suggestedReminderTime(r({ time: "07:01" }), same(5, 7))).toBe("07:00");
+    expect(suggestedReminderTime(r({ time: "06:30" }), same(5, 7))).toBeNull();
+    expect(suggestedReminderTime(r({ time: "06:31" }), same(5, 7))).toBe("06:30");
   });
   it("independent of days and skip", () => {
-    expect(suggestedReminderTime(r({ days: [] }), same(5, 7))).toBe("07:00");
-    expect(suggestedReminderTime(r({ skipDate: "2026-10-26" }), same(5, 7))).toBe("07:00");
+    expect(suggestedReminderTime(r({ days: [] }), same(5, 7))).toBe("06:30");
+    expect(suggestedReminderTime(r({ skipDate: "2026-10-26" }), same(5, 7))).toBe("06:30");
   });
 });
 
@@ -132,12 +132,12 @@ describe("getRecentWorkoutStarts QA", () => {
   beforeEach(async () => {
     await db.workouts.clear();
   });
-  it("default window is 20, newest first, from 25 rows", async () => {
+  it("default window is 10, newest first, from 25 rows", async () => {
     await db.workouts.bulkAdd(Array.from({ length: 25 }, (_, i) => w(`w${i}`, new Date(Date.UTC(2026, 8, 1 + i, 12)).toISOString())));
     const out = await getRecentWorkoutStarts();
-    expect(out).toHaveLength(20);
+    expect(out).toHaveLength(10);
     expect(out[0]).toBe(new Date(Date.UTC(2026, 8, 25, 12)).toISOString());
-    expect(out[19]).toBe(new Date(Date.UTC(2026, 8, 6, 12)).toISOString());
+    expect(out[9]).toBe(new Date(Date.UTC(2026, 8, 16, 12)).toISOString());
   });
   it("limit 1", async () => {
     await db.workouts.bulkAdd([w("a", "2026-10-01T10:00:00.000Z"), w("b", "2026-10-02T10:00:00.000Z")]);

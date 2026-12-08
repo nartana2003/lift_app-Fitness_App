@@ -20,6 +20,7 @@ import {
   SMART_DAY_START_MIN,
   SMART_MIN_WORKOUTS,
   SMART_RECENT_WORKOUTS,
+  leadTime,
   suggestedReminderTime,
   toggleDayIn,
   toggleSkipToday,
@@ -313,9 +314,11 @@ describe("usualStartTime (smart reminder time)", () => {
     const old = Array.from({ length: 20 }, (_, i) => new Date(2026, 8, i + 1, 7, 0).toISOString());
     const recent = [iso(1, 19), iso(2, 19), iso(3, 19, 30), iso(4, 20), iso(5, 20)];
     expect(usualStartTime([...old, ...recent], { recent: 5 })).toBe("19:30");
-    // Default window is the last 20: 15 mornings and 5 evenings, median is morning.
-    expect(SMART_RECENT_WORKOUTS).toBe(20);
-    expect(usualStartTime([...recent, ...old])).toBe("07:00");
+    // Default window is the last 10: 5 mornings and 5 evenings average to 13:00 ...
+    expect(SMART_RECENT_WORKOUTS).toBe(10);
+    expect(usualStartTime([...recent, ...old])).toBe("13:00");
+    // ... and 6 recent evenings outweigh the older mornings, which the old window of 20 would not.
+    expect(usualStartTime([...recent, iso(6, 19), ...old])).toBe("19:00");
   });
 
   it("accepts a custom minimum", () => {
@@ -328,11 +331,27 @@ describe("suggestedReminderTime", () => {
   const five = (h: number, m = 0) => [1, 2, 3, 4, 5].map((d) => at(d, h, m).toISOString());
 
   it("suggests the usual time when it differs from the saved time", () => {
-    expect(suggestedReminderTime(r({ time: "18:00" }), five(17, 45))).toBe("17:45");
+    expect(suggestedReminderTime(r({ time: "18:00" }), five(17, 45))).toBe("17:15");
+  });
+
+  it("leads the usual start by 30 minutes", () => {
+    expect(suggestedReminderTime(r({ time: "07:00" }), five(18, 14))).toBe("17:44");
+    expect(usualStartTime(five(18, 14))).toBe("18:14");
+  });
+
+  it("wraps the lead past midnight and never gives a negative or 24:xx time", () => {
+    expect(suggestedReminderTime(r(), five(0, 10))).toBe("23:40");
+    expect(suggestedReminderTime(r(), five(0, 0))).toBe("23:30");
+    expect(suggestedReminderTime(r(), five(4, 0))).toBe("03:30");
+    expect(suggestedReminderTime(r(), five(0, 30))).toBe("00:00");
+    expect(leadTime("00:10")).toBe("23:40");
+    expect(leadTime("12:00", 0)).toBe("12:00");
+    expect(leadTime("00:00", 24 * 60 + 5)).toBe("23:55");
   });
 
   it("suggests nothing when it already matches or there is too little history", () => {
-    expect(suggestedReminderTime(r({ time: "17:45" }), five(17, 45))).toBeNull();
+    expect(suggestedReminderTime(r({ time: "17:15" }), five(17, 45))).toBeNull();
+    expect(suggestedReminderTime(r({ time: "17:45" }), five(17, 45))).toBe("17:15");
     expect(suggestedReminderTime(r(), five(17, 45).slice(0, 4))).toBeNull();
   });
 
@@ -400,7 +419,7 @@ describe("usualStartTime midnight wrap, strict dates and future starts", () => {
     // Future evenings do not pull the time.
     const future = [11, 12, 13, 14, 15, 16].map((d) => iso(d, 20));
     expect(usualStartTime([...past, iso(5, 7), ...future], { now })).toBe("07:00");
-    expect(suggestedReminderTime(r(), [...past, iso(5, 7), ...future], now)).toBe("07:00");
+    expect(suggestedReminderTime(r(), [...past, iso(5, 7), ...future], now)).toBe("06:30");
     expect(suggestedReminderTime(r(), [...past, ...future], now)).toBeNull();
   });
 });

@@ -227,7 +227,9 @@ export const isSnoozed = (r: ReminderSettings, now: Date) => !!r.snoozedUntil &&
 /** Smart reminder time: fewest workouts needed before a usual start time is suggested. */
 export const SMART_MIN_WORKOUTS = 5;
 /** Smart reminder time: how many of the most recent workouts are looked at. */
-export const SMART_RECENT_WORKOUTS = 20;
+export const SMART_RECENT_WORKOUTS = 10;
+/** Smart reminder time: the suggested reminder comes this many minutes before the usual start. */
+export const SMART_LEAD_MIN = 30;
 
 /**
  * Smart reminder time: the training "day" starts at 04:00 local. Starts before
@@ -276,14 +278,25 @@ export function usualStartTime(
   return `${p(Math.floor(total / 60))}:${p(total % 60)}`;
 }
 
+/** Pure: "HH:MM" shifted back by `lead` minutes, wrapping past midnight (00:10 less 30 is 23:40). */
+export function leadTime(hhmm: string, lead: number = SMART_LEAD_MIN): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const total = (((h * 60 + m - lead) % (24 * 60)) + 24 * 60) % (24 * 60);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(Math.floor(total / 60))}:${p(total % 60)}`;
+}
+
 /**
- * Pure: the learned start time to offer as the reminder time, or null when
- * there is not enough history or it already matches the saved time. Never
- * changes the settings; the UI saves it only when the user taps it.
+ * Pure: the reminder time to offer (the usual start time led by SMART_LEAD_MIN
+ * minutes), or null when there is not enough history or it already matches the
+ * saved time. Never changes the settings; the UI saves it only when the user
+ * taps it.
  */
 export function suggestedReminderTime(r: ReminderSettings, startedAts: readonly string[], now?: Date): string | null {
   const usual = usualStartTime(startedAts, { now });
-  return usual && usual !== r.time ? usual : null;
+  if (!usual) return null;
+  const lead = leadTime(usual);
+  return lead !== r.time ? lead : null;
 }
 
 /** Start times of the most recent workouts, newest first. */

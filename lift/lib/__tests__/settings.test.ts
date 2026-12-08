@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
-import { DEFAULT_SETTINGS, saveSettings, type Settings } from "../settings";
+import { DEFAULT_SETTINGS, getSettings, saveSettings, type Settings } from "../settings";
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
@@ -11,7 +11,18 @@ const stored = async () => (await db.meta.get("settings"))?.value as Partial<Set
 
 describe("settings", () => {
   it("defaults to kg and a Monday week start", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: false });
+    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: true });
+  });
+
+  it("asks for effort after each set by default, but keeps an explicit off", async () => {
+    expect(DEFAULT_SETTINGS.rirPrompt).toBe(true);
+    expect((await getSettings()).rirPrompt).toBe(true);
+    await saveSettings({ unit: "lb" });
+    expect((await getSettings()).rirPrompt).toBe(true);
+    await saveSettings({ rirPrompt: false });
+    expect((await getSettings()).rirPrompt).toBe(false);
+    await saveSettings({ unit: "kg" });
+    expect((await getSettings()).rirPrompt).toBe(false);
   });
 
   it("stores only what was changed", async () => {
@@ -35,6 +46,6 @@ describe("settings", () => {
 
   it("leaves the defaults object untouched", async () => {
     await saveSettings({ unit: "lb", weekStart: 0 });
-    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: false });
+    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: true });
   });
 });

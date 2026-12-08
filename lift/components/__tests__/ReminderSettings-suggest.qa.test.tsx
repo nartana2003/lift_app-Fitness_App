@@ -29,35 +29,59 @@ describe("ReminderSettings suggestion QA", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument();
     await db.workouts.add(row("w9", new Date(2026, 9, 20, 7, 30)));
-    expect(await screen.findByRole("button", { name: "Use 07:30" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use 07:00" })).toBeInTheDocument();
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("You usually start around 07:30");
+  });
+
+  it("a 00:10 usual start leads to 23:40 the evening before", async () => {
+    await seed(5, 0, 10);
+    render(<ReminderSettings />);
+    expect(await screen.findByRole("button", { name: "Use 23:40" })).toBeInTheDocument();
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("00:10");
+  });
+
+  it("only the 10 most recent workouts count", async () => {
+    // 10 recent workouts at 18:00 outweigh 8 older ones at 06:00.
+    await db.workouts.bulkAdd([
+      ...Array.from({ length: 8 }, (_, i) => row(`o${i}`, new Date(2026, 8, 1 + i, 6, 0))),
+      ...Array.from({ length: 10 }, (_, i) => row(`n${i}`, new Date(2026, 9, 1 + i, 18, 0))),
+    ]);
+    render(<ReminderSettings />);
+    expect(await screen.findByRole("button", { name: "Use 17:30" })).toBeInTheDocument();
+  });
+
+  it("Gym days chips are gone", async () => {
+    render(<ReminderSettings />);
+    expect(screen.queryByText("Gym days")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 
   it("Use changes only the time, keeps other settings, hides suggestion; double click safe", async () => {
     await seed(6, 6, 45);
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1, 3], behindNudge: false, snoozeMin: 30 });
     render(<ReminderSettings />);
-    const use = await screen.findByRole("button", { name: "Use 06:45" });
+    const use = await screen.findByRole("button", { name: "Use 06:15" });
     fireEvent.click(use);
     fireEvent.click(use);
-    await waitFor(async () => expect((await stored())?.time).toBe("06:45"));
+    await waitFor(async () => expect((await stored())?.time).toBe("06:15"));
     expect(await stored()).toMatchObject({ days: [1, 3], behindNudge: false, snoozeMin: 30 });
     await waitFor(() => expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument());
-    expect(screen.getByLabelText("Reminder time")).toHaveValue("06:45");
+    expect(screen.getByLabelText("Reminder time")).toHaveValue("06:15");
   });
 
   it("suggestion returns if the user edits the time away again", async () => {
     await seed(5, 8, 0);
     render(<ReminderSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use 08:00" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 08:00" })).not.toBeInTheDocument());
+    fireEvent.click(await screen.findByRole("button", { name: "Use 07:30" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 07:30" })).not.toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "09:15" } });
-    expect(await screen.findByRole("button", { name: "Use 08:00" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use 07:30" })).toBeInTheDocument();
   });
 
   it("rendering the suggestion never writes settings", async () => {
     await seed(5, 8, 0);
     render(<ReminderSettings />);
-    await screen.findByRole("button", { name: "Use 08:00" });
+    await screen.findByRole("button", { name: "Use 07:30" });
     expect(await stored()).toBeUndefined();
   });
 });

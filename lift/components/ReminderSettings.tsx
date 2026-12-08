@@ -10,7 +10,7 @@ import {
   nextReminder,
   orderedDays,
   suggestedReminderTime,
-  toggleDayIn,
+  usualStartTime,
   updateReminders,
   useMarkedGymDates,
   useMarkedReminderTimes,
@@ -20,6 +20,7 @@ import {
 import { currentPushState, disablePush, enablePush, pushAvailable, syncReminderSettings, type EnableResult } from "@/lib/push/client";
 import { setRestPushEnabled, useRestPushEnabled } from "@/lib/restTimerPushClient";
 import { Collapsible } from "@/components/Collapsible";
+import { PrefRow, Switch as PrefSwitch } from "@/components/PreferenceControls";
 
 export const PUSH_UNAVAILABLE =
   "Push notifications are not set up yet. Your reminder schedule is saved on this device and will be used once they are.";
@@ -36,7 +37,7 @@ export const REST_PUSH_UNAVAILABLE =
   "Rest timer alerts need push notifications, which are not set up yet. The in-app timer still chimes while Lift is open.";
 export const REST_PUSH_NEEDS_NOTIFICATIONS = "Rest timer alerts are on. Enable notifications below so they reach this phone.";
 
-/** Profile → Reminders: gym days, time and nudges. Saves on change. */
+/** Profile → Reminders: time, alerts and nudges. Saves on change. */
 export function ReminderSettings() {
   const r = useReminders();
   const { weekStart } = useSettings();
@@ -44,7 +45,9 @@ export function ReminderSettings() {
   const now = new Date();
   const marked = useMarkedGymDates(localDateKey(now));
   const next = nextReminder(r, now, marked, useMarkedReminderTimes(localDateKey(now)));
-  const suggested = suggestedReminderTime(r, useRecentWorkoutStarts(), now);
+  const starts = useRecentWorkoutStarts();
+  const suggested = suggestedReminderTime(r, starts, now);
+  const usual = usualStartTime(starts, { now });
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const restPushOn = useRestPushEnabled();
@@ -93,48 +96,37 @@ export function ReminderSettings() {
 
   return (
     <div className="space-y-3.5">
-      <p className="text-sm text-muted">Reminders follow the days you mark in Weekly Plan.</p>
-      <div>
-        <span className="font-semibold block">Gym days</span>
-        <span className="text-xs text-muted block mb-2">Optional usual days, reminded every week as well.</span>
-        <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="Gym days">
-          {orderedDays(weekStart).map((d) => {
-            const on = r.days.includes(d);
-            return (
-              <button
-                key={d}
-                type="button"
-                role="checkbox"
-                aria-checked={on}
-                className={on ? "chip-on justify-center px-0 py-2" : "chip justify-center px-0 py-2"}
-                onClick={() =>
-                  void updateReminders((cur) => {
-                    const days = toggleDayIn(cur.days, d);
-                    // A day no longer picked loses its own time.
-                    const dayTimes = Object.fromEntries(Object.entries(cur.dayTimes).filter(([k]) => days.includes(Number(k))));
-                    return { ...cur, days, dayTimes };
-                  })
-                }
-              >
-                {DAY_SHORT[d]}
-              </button>
-            );
-          })}
-        </div>
+      <p className="text-sm text-muted">Reminders follow the days you plan in Weekly Plan.</p>
+
+      <div className="rounded-xl border border-border divide-y divide-border">
+        <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
+          <span className="text-sm font-semibold">Reminder time</span>
+          <input
+            className="field w-auto"
+            type="time"
+            value={r.time}
+            onChange={(e) => {
+              const t = e.target.value;
+              if (isValidTime(t)) void updateReminders((cur) => ({ ...cur, time: t }));
+            }}
+          />
+        </label>
+        {suggested && usual && (
+          <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-1.5">
+            <span className="text-[11px] text-muted">
+              You usually start around <span className="font-semibold">{usual}</span>
+            </span>
+            <button
+              type="button"
+              className="shrink-0 rounded-full bg-surface-2 border border-border px-3 py-1.5 text-xs font-semibold"
+              onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
+            >
+              Use {suggested}
+            </button>
+          </div>
+        )}
       </div>
 
-      <label className="flex items-center justify-between gap-3">
-        <span className="font-semibold">Reminder time</span>
-        <input
-          className="field w-auto"
-          type="time"
-          value={r.time}
-          onChange={(e) => {
-            const t = e.target.value;
-            if (isValidTime(t)) void updateReminders((cur) => ({ ...cur, time: t }));
-          }}
-        />
-      </label>
       {r.days.length > 0 && (
         <Collapsible
           title="Time for each day"
@@ -180,31 +172,19 @@ export function ReminderSettings() {
           </div>
         </Collapsible>
       )}
-      {suggested && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
-          <span className="text-sm">
-            You usually start around <span className="font-semibold">{suggested}</span>.
-          </span>
-          <button
-            type="button"
-            className="chip shrink-0 py-1.5"
-            onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
-          >
-            Use {suggested}
-          </button>
-        </div>
-      )}
 
-      <Switch
-        label="You're behind nudge"
-        hint="On Thursday, if any muscle is short of its weekly set target"
-        on={r.behindNudge}
-        onChange={(v) => void updateReminders((cur) => ({ ...cur, behindNudge: v }))}
-      />
+      <div className="rounded-xl border border-border divide-y divide-border">
+        <PrefRow label="Rest timer alerts" hint="Ping this phone when rest ends with Lift closed">
+          <PrefSwitch label="Rest timer alerts" checked={restPushOn} onChange={toggleRestPush} />
+        </PrefRow>
+        <PrefRow label="You're behind nudge" hint="Late in the week, if a muscle is short of its set target">
+          <PrefSwitch label="You're behind nudge" checked={r.behindNudge} onChange={(v) => void updateReminders((cur) => ({ ...cur, behindNudge: v }))} />
+        </PrefRow>
+      </div>
 
       <p className="text-sm" aria-live="polite">
         {r.days.length === 0 && marked.length === 0 ? (
-          <span className="text-muted">Pick at least one gym day to get reminders.</span>
+          <span className="text-muted">Plan a day in Weekly Plan to get reminders.</span>
         ) : next ? (
           <>
             Next reminder <span className="font-semibold">{formatNext(next, now)}</span>
@@ -214,14 +194,12 @@ export function ReminderSettings() {
         )}
       </p>
 
-      <Switch
-        label="Rest timer alerts"
-        hint="Ping this phone when rest ends with Lift closed"
-        on={restPushOn}
-        onChange={toggleRestPush}
-      />
-
-      <button type="button" className="btn-ghost w-full" disabled={pushBusy} onClick={() => void togglePush()}>
+      <button
+        type="button"
+        className="min-h-11 w-full rounded-xl bg-surface-2 text-sm font-semibold disabled:opacity-50"
+        disabled={pushBusy}
+        onClick={() => void togglePush()}
+      >
         {pushOn ? "Turn off notifications" : "Enable notifications"}
       </button>
       {notice && (
@@ -229,27 +207,6 @@ export function ReminderSettings() {
           {notice}
         </p>
       )}
-    </div>
-  );
-}
-
-function Switch({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span>
-        <span className="font-semibold block">{label}</span>
-        <span className="text-xs text-muted">{hint}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        className={`shrink-0 w-11 h-6 rounded-full border border-border relative transition-colors ${on ? "bg-accent" : "bg-surface-2"}`}
-        onClick={() => onChange(!on)}
-      >
-        <span className={`absolute top-0.5 size-[18px] rounded-full shadow transition-all ${on ? "left-[22px] bg-accent-ink" : "left-0.5 bg-muted"}`} />
-      </button>
     </div>
   );
 }

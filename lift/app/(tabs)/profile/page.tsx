@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
 import { Collapsible } from "@/components/Collapsible";
+import { PrefGroup, PrefRow, Segmented, Switch } from "@/components/PreferenceControls";
 import { ReminderSettings } from "@/components/ReminderSettings";
 import { FeedbackForm, feedbackUser } from "@/components/FeedbackForm";
 import { DEFAULT_REMINDERS, localDateKey, reminderSummary } from "@/lib/reminders";
@@ -178,97 +179,65 @@ export default function ProfilePage() {
       </Collapsible>
 
       <Collapsible grouped title="Preferences" icon={<Icon d={ICONS.sliders} />} subtitle={prefSummary}>
-        <div>
-          <span className="font-semibold block mb-2">Weight unit</span>
-          <div className="grid grid-cols-2 gap-2">
-            {(["kg", "lb"] as const).map((u) => (
-              <button key={u} className={unit === u ? "chip-on justify-center py-2" : "chip justify-center py-2"} onClick={() => saveSettings({ unit: u })}>
-                {u === "kg" ? "Kilograms (kg)" : "Pounds (lb)"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="font-semibold block mb-2">Week starts on</span>
-          <div className="grid grid-cols-2 gap-2">
-            {([1, 0] as const).map((d) => (
-              <button key={d} className={weekStart === d ? "chip-on justify-center py-2" : "chip justify-center py-2"} onClick={() => saveSettings({ weekStart: d })}>
-                {d === 1 ? "Monday" : "Sunday"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="font-semibold block mb-2">Theme</span>
-          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Theme">
-            {THEME_PREFS.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="radio"
-                aria-checked={theme === t}
-                className={theme === t ? "chip-on justify-center py-2" : "chip justify-center py-2"}
-                onClick={() => saveTheme(t)}
-              >
-                {THEME_LABELS[t]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="font-semibold block mb-2">Workout suggestions</span>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Workout suggestions">
-            {([true, false] as const).map((on) => (
-              <button
-                key={String(on)}
-                type="button"
-                role="radio"
-                aria-checked={suggestions === on}
-                className={suggestions === on ? "chip-on justify-center py-2" : "chip justify-center py-2"}
-                onClick={() => saveSettings({ suggestions: on })}
-              >
-                {on ? "On" : "Off"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <span className="font-semibold block">Rate effort after each set</span>
-          <span className="text-xs text-muted block mb-2">Ask how many reps you had left (RIR)</span>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Rate effort after each set">
-            {([true, false] as const).map((on) => (
-              <button
-                key={String(on)}
-                type="button"
-                role="radio"
-                aria-checked={rirPrompt === on}
-                className={rirPrompt === on ? "chip-on justify-center py-2" : "chip justify-center py-2"}
-                onClick={() => saveSettings({ rirPrompt: on })}
-              >
-                {on ? "On" : "Off"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <label className="flex items-center justify-between gap-3">
-          <span>
-            <span className="font-semibold block">Default rest timer</span>
-            <span className="text-xs text-muted">Used for every exercise unless you change it</span>
-          </span>
-          <select
-            className="field w-auto"
-            value={rest}
-            onChange={async (e) => {
-              const v = Number(e.target.value);
-              setRestPick(v);
-              await setRestSec(null, v);
-            }}
-          >
-            {[30, 45, 60, 75, 90, 120, 150, 180, 240, 300].map((s) => (
-              <option key={s} value={s}>{fmtClock(s)}</option>
-            ))}
-          </select>
-        </label>
+        <PrefGroup label="General">
+          <PrefRow label="Weight unit">
+            <Segmented
+              label="Weight unit"
+              value={unit}
+              options={[
+                { value: "kg", label: "kg", ariaLabel: "Kilograms (kg)" },
+                { value: "lb", label: "lb", ariaLabel: "Pounds (lb)" },
+              ]}
+              onChange={(u) => saveSettings({ unit: u })}
+            />
+          </PrefRow>
+          <PrefRow label="Week starts on">
+            <Segmented
+              label="Week starts on"
+              value={weekStart}
+              options={[
+                { value: 1, label: "Mon", ariaLabel: "Monday" },
+                { value: 0, label: "Sun", ariaLabel: "Sunday" },
+              ]}
+              onChange={(d) => saveSettings({ weekStart: d })}
+            />
+          </PrefRow>
+          <PrefRow label="Theme">
+            <Segmented
+              label="Theme"
+              value={theme}
+              options={THEME_PREFS.map((t) => ({ value: t, label: THEME_LABELS[t] }))}
+              onChange={(t) => saveTheme(t)}
+            />
+          </PrefRow>
+        </PrefGroup>
+        <PrefGroup label="Workout">
+          <PrefRow label="Workout suggestions" hint="Last time and target weights">
+            <Switch label="Workout suggestions" checked={suggestions} onChange={(on) => saveSettings({ suggestions: on })} />
+          </PrefRow>
+          <PrefRow label="Rate effort after each set" hint="Ask how many reps you had left (RIR)">
+            <Switch label="Rate effort after each set" checked={rirPrompt} onChange={(on) => saveSettings({ rirPrompt: on })} />
+          </PrefRow>
+          <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold">Default rest timer</span>
+              <span className="block text-[11px] text-muted">Used for every exercise unless you change it</span>
+            </span>
+            <select
+              className="field w-auto shrink-0 rounded-lg !py-1.5 text-sm"
+              value={rest}
+              onChange={async (e) => {
+                const v = Number(e.target.value);
+                setRestPick(v);
+                await setRestSec(null, v);
+              }}
+            >
+              {[30, 45, 60, 75, 90, 120, 150, 180, 240, 300].map((s) => (
+                <option key={s} value={s}>{fmtClock(s)}</option>
+              ))}
+            </select>
+          </label>
+        </PrefGroup>
       </Collapsible>
 
       <Collapsible key={feedbackOpen ? "open" : "closed"} defaultOpen={feedbackOpen} grouped title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">

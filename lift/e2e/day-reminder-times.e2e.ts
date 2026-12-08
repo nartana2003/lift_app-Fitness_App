@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedReminders } from "./reminders-helpers";
 
 // Issue 37: each gym day can have its own reminder time. Wednesday 06:00 and
 // Thursday 17:00, with the default time kept for every other day. Local only
@@ -11,15 +12,15 @@ async function openReminders(page: Page) {
   await page.waitForLoadState("networkidle");
   const header = page.getByRole("button", { name: /^Reminders/ });
   if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-  await expect(page.getByText("Reminders follow the days you mark in Weekly Plan.")).toBeVisible();
+  await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
 }
 
 test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and survive a reload", async ({ page }) => {
   await openReminders(page);
   await expect(page.getByRole("button", { name: /^Time for each day/ })).toHaveCount(0);
 
-  await page.getByRole("checkbox", { name: "Wed" }).click();
-  await page.getByRole("checkbox", { name: "Thu" }).click();
+  await seedReminders(page, { days: [3, 4], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await openReminders(page);
   await page.getByLabel("Reminder time", { exact: true }).fill("18:30");
 
   await page.getByRole("button", { name: /^Time for each day/ }).click();
@@ -42,8 +43,8 @@ test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and sur
 
 test("Default puts a day back on the default time and changing the default moves only those days", async ({ page }) => {
   await openReminders(page);
-  await page.getByRole("checkbox", { name: "Wed" }).click();
-  await page.getByRole("checkbox", { name: "Thu" }).click();
+  await seedReminders(page, { days: [3, 4], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await openReminders(page);
   await page.getByRole("button", { name: /^Time for each day/ }).click();
   await page.getByLabel("Time on Wed").fill("06:00");
   await page.getByLabel("Time on Thu").fill("17:00");
@@ -59,16 +60,13 @@ test("Default puts a day back on the default time and changing the default moves
   await expect(page.getByLabel("Time on Wed")).toHaveValue("06:00");
 });
 
-test("unpicking a day removes its own time", async ({ page }) => {
+test("there are no gym day chips, and stored days with their own time are kept", async ({ page }) => {
   await openReminders(page);
-  await page.getByRole("checkbox", { name: "Wed" }).click();
-  await page.getByRole("button", { name: /^Time for each day/ }).click();
-  await page.getByLabel("Time on Wed").fill("06:00");
-  await page.getByRole("checkbox", { name: "Wed" }).click();
-  await expect(page.getByRole("button", { name: /^Time for each day/ })).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Wed" }).click();
-  await page.getByRole("button", { name: /^Time for each day/ }).click();
-  await expect(page.getByLabel("Time on Wed")).toHaveValue("18:00");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await seedReminders(page, { days: [3], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: { 3: "06:00" } });
+  await openReminders(page);
+  await expect(page.getByLabel("Time on Wed")).toHaveValue("06:00");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
 });
 
 test("Weekly Plan: a marked day's panel has no reminder line while notifications are off, and still works", async ({ page }) => {

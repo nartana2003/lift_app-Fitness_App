@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedReminders } from "./reminders-helpers";
 
 // REM-01 QA: marked dates drive the Profile next reminder; unmarking restores
 // the empty message; persists across reload; usual weekdays still work.
@@ -13,7 +14,7 @@ async function openReminders(page: Page) {
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Reminders follow the days you mark in Weekly Plan.")).toBeVisible();
+  await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
 }
 
 async function setTime(page: Page, t: string) {
@@ -49,24 +50,22 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
   await expect(page.locator(`button[data-day="${day}"]`)).toHaveAttribute("aria-pressed", "false");
 
   await openReminders(page);
-  await expect(page.getByText("Pick at least one gym day to get reminders.")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
   await expect(page.getByText("Next reminder")).toHaveCount(0);
   expect(errs).toEqual([]);
 });
 
-test("usual weekday alone gives a next reminder; the optional-days line is shown; labels unchanged", async ({ page }) => {
+test("a stored usual weekday alone gives a next reminder; gym day chips and their copy are gone", async ({ page }) => {
   const errs = errors(page);
   await openReminders(page);
-  await expect(page.getByText("Optional usual days, reminded every week as well.")).toBeVisible();
-  await expect(page.getByText("Gym days", { exact: true })).toBeVisible();
-  await expect(page.getByText("Pick at least one gym day to get reminders.")).toBeVisible();
-  const group = page.getByRole("group", { name: "Gym days" });
-  await group.getByRole("checkbox", { name: "Mon" }).click();
-  await expect(group.getByRole("checkbox", { name: "Mon" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Optional usual days, reminded every week as well.")).toHaveCount(0);
+  await expect(page.getByText("Gym days", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
+  await seedReminders(page, { days: [1], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByText("Next reminder")).toBeVisible();
-  await expect(page.getByText("Pick at least one gym day to get reminders.")).toHaveCount(0);
-  await group.getByRole("checkbox", { name: "Mon" }).click();
-  await expect(page.getByText("Pick at least one gym day to get reminders.")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
   expect(errs).toEqual([]);
 });
 

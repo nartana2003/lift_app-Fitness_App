@@ -1,0 +1,69 @@
+import { test, expect } from "@playwright/test";
+
+// Profile > Reminders: compact layout, usual-start hint with a 30 minute lead,
+// no Gym days chips. Local only (Dexie); push is unavailable in e2e.
+
+async function seedWorkouts(page: import("@playwright/test").Page, n: number, h: number, m: number) {
+  await page.evaluate(
+    ({ n, h, m }) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("lift");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("workouts", "readwrite");
+          const now = new Date();
+          for (let i = 0; i < n; i++) {
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i - 1, h, m);
+            tx.objectStore("workouts").put({ id: `seed-${i}`, started_at: d.toISOString(), ended_at: null, notes: null, routine_id: null });
+          }
+          tx.oncomplete = () => (open.result.close(), resolve());
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { n, h, m },
+  );
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+}
+
+test("hint leads the usual start by 30 minutes, Use sets the time, Gym days are gone", async ({ page }) => {
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  await seedWorkouts(page, 5, 18, 14);
+  await page.getByRole("button", { name: /^Reminders/ }).click();
+
+  await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
+  await expect(page.getByText("Gym days", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByText(/You usually start around/)).toContainText("18:14");
+  await expect(page.getByLabel("Reminder time")).toHaveValue("18:00");
+
+  await page.getByRole("button", { name: "Use 17:44" }).click();
+  await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
+  await expect(page.getByText(/You usually start around/)).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Reminders/ }).click();
+  await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
+
+  // Switch rows and the full width notifications button.
+  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("switch", { name: "You're behind nudge" }).click();
+  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveAttribute("aria-checked", "false");
+  const btn = page.getByRole("button", { name: "Enable notifications" });
+  const box = await btn.boundingBox();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await btn.click();
+  await expect(page.getByText("Push notifications are not set up yet.", { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("no hint with fewer than 5 workouts", async ({ page }) => {
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  await seedWorkouts(page, 4, 18, 14);
+  await page.getByRole("button", { name: /^Reminders/ }).click();
+  await expect(page.getByLabel("Reminder time")).toBeVisible();
+  await expect(page.getByText(/You usually start around/)).toHaveCount(0);
+});
