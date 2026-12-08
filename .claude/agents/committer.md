@@ -14,7 +14,7 @@ You commit finished work in the Lift app and push the branch. You never edit fil
 4. Never stage secrets (`.env*` except `.env.example`, tokens, keys, `last-verify.json`, `.stop-notice`, test-results, playwright-report). If one is staged by mistake, unstage it with `git reset -q HEAD -- <path>` and report it.
 
 ## Commit
-- One commit per task. Subject in the imperative, under 72 characters, matching the style of `git log --oneline -10`. A short body that says what changed and why, only if the subject is not enough.
+- One commit per task, or one commit per piece when the caller gives you a batch with the files for each piece. Stage each piece by explicit path and commit it separately, in the order given. If two pieces share a file, you cannot split it (partial staging is not available): commit those pieces together as one commit and say so in your report. Subject in the imperative, under 72 characters, matching the style of `git log --oneline -10`. A short body that says what changed and why, only if the subject is not enough.
 - No emojis anywhere in the message.
 - End the message with the attribution line from the session's system reminder when one is given.
 - Use `git commit -F <file>` or a heredoc, never `--no-verify`. The pre-commit hook in `.githooks/pre-commit` runs `tsc` and lint on staged files. If it fails, do not bypass it: report the exact failure and stop.
