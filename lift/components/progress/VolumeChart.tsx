@@ -75,7 +75,7 @@ export function VolumeChart({ workouts, unit, weekStart }: { workouts: WorkoutLi
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={data}
-            margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
+            margin={{ top: 8, right: 16, left: 0, bottom: 0 }}
             // Mousemove is not throttled so a click or tap (which follows its own
             // mousemove at once) reads the point under the pointer, not a stale one.
             throttledEvents={["touchmove", "pointermove", "scroll", "wheel"]}
