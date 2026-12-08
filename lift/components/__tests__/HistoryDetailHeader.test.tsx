@@ -81,6 +81,19 @@ describe("workout detail: header", () => {
     expect(screen.getByRole("menuitem", { name: "Save as routine" })).toBeTruthy();
   });
 
+  it("gives the body maps an explicit width so the stats column cannot collapse (Safari)", async () => {
+    await open();
+    const stats = screen.getByTestId("detail-stats");
+    expect(stats.className).toContain("min-w-[7rem]");
+    expect(stats.parentElement!.className).toContain("max-content");
+    const map = stats.previousElementSibling!.querySelector("span.block")!;
+    expect(map.className).toContain("h-48");
+    expect(map.className).toContain("w-24");
+    for (const v of ["Duration", "Volume", "Sets"]) {
+      expect(screen.getByText(v, { exact: true, selector: "p" }).nextElementSibling!.className).toContain("whitespace-nowrap");
+    }
+  });
+
   it("Edit from the menu closes the menu and shows a primary Done button in the header", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));

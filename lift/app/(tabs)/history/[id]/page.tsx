@@ -153,15 +153,16 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
       </p>
 
       {/* Body maps on the left (about 60%), the four stats stacked on the right. */}
-      <div className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
-        <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-48" />
-        <div className="space-y-3 min-w-0">
+      <div className="mb-6 grid grid-cols-[max-content_minmax(7rem,1fr)] items-center gap-4">
+        {/* Explicit width: Safari does not derive it from the aspect-ratio, which squeezed the stats. */}
+        <BodyMap setsByGroup={Object.fromEntries(muscles)} className="h-48 w-24" />
+        <div data-testid="detail-stats" className="space-y-3 min-w-[7rem]">
           <Stat label="Duration" value={formatDuration(dur)} />
           <Stat label="Volume" value={fmtVolume(w.volume, unit)} />
           <Stat label="Sets" value={String(setCount)} />
           <div>
-            <p className="text-[11px] text-muted">Records</p>
-            <p className="text-lg font-semibold inline-flex items-center gap-1">
+            <p className="text-[11px] text-muted whitespace-nowrap">Records</p>
+            <p className="text-lg font-semibold whitespace-nowrap inline-flex items-center gap-1">
               <TrophyIcon />
               {recordCount}
             </p>
@@ -278,8 +279,8 @@ function badgeText(gains: RecordGain[], unit: Unit): string {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-[11px] text-muted">{label}</p>
-      <p className="text-lg font-semibold">{value}</p>
+      <p className="text-[11px] text-muted whitespace-nowrap">{label}</p>
+      <p className="text-lg font-semibold whitespace-nowrap">{value}</p>
     </div>
   );
 }
