@@ -160,35 +160,39 @@ export default function ProfilePage() {
       <div className="card mb-2 overflow-hidden">
       <Collapsible grouped title="Body" icon={<Icon d={ICONS.body} />} subtitle={bodySummary || "Height and weight"}>
         <div className="rounded-xl border border-border divide-y divide-border">
-          <div className="grid grid-cols-2 gap-3 px-3.5 py-3">
+          <div className="grid grid-cols-2 gap-3 px-3.5 py-2">
             <label className="block" data-testid="body-height">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">Height</span>
-              <span className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2.5 focus-within:border-accent">
-                <input
-                  className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
-                  inputMode="decimal"
-                  placeholder="175"
-                  aria-label="Height (cm)"
-                  value={height}
-                  onChange={(e) => setHeight(e.target.value)}
-                  onBlur={commitHeight}
-                />
-                <span className="w-6 text-right text-sm text-muted">cm</span>
+              <span className="flex min-h-11 items-center" data-testid="height-hit">
+                <span className="field-compact flex w-24 items-center gap-1 px-2! py-1! focus-within:border-accent">
+                  <input
+                    className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                    inputMode="decimal"
+                    placeholder="175"
+                    aria-label="Height (cm)"
+                    value={height}
+                    onChange={(e) => setHeight(e.target.value)}
+                    onBlur={commitHeight}
+                  />
+                  <span className="shrink-0 whitespace-nowrap text-sm text-muted">cm</span>
+                </span>
               </span>
             </label>
             <label className="block" data-testid="body-weight">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">Weight</span>
-              <span className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2.5 focus-within:border-accent">
-                <input
-                  className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
-                  inputMode="decimal"
-                  placeholder="70"
-                  aria-label={`Weight (${unit})`}
-                  value={weight}
-                  onChange={(e) => setWeight(e.target.value)}
-                  onBlur={commitWeight}
-                />
-                <span className="w-6 text-right text-sm text-muted">{unit}</span>
+              <span className="flex min-h-11 items-center" data-testid="weight-hit">
+                <span className="field-compact flex w-24 items-center gap-1 px-2! py-1! focus-within:border-accent">
+                  <input
+                    className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                    inputMode="decimal"
+                    placeholder="70"
+                    aria-label={`Weight (${unit})`}
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    onBlur={commitWeight}
+                  />
+                  <span className="shrink-0 whitespace-nowrap text-sm text-muted">{unit}</span>
+                </span>
               </span>
             </label>
           </div>

@@ -26,9 +26,20 @@ test("height, weight and reminder time save in compact rows and persist", async 
   expect(Math.abs(hBox.y - wBox.y)).toBeLessThan(2);
   expect(Math.abs(hBox.width - wBox.width)).toBeLessThan(2);
   expect(wBox.x).toBeGreaterThan(hBox.x + hBox.width - 1);
-  const field = page.locator("span.flex", { has: height });
-  expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // Same compact box as the Reminder time field: 16px font, under 40px tall, w-24 wide, 44px tap area.
+  const hit = page.getByTestId("height-hit");
+  const field = hit.locator("span.field-compact");
+  expect((await hit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const fBox = (await field.boundingBox())!;
+  const wfBox = (await page.getByTestId("weight-hit").locator("span.field-compact").boundingBox())!;
+  expect(fBox.height).toBeLessThan(40);
+  expect(fBox.width).toBeLessThanOrEqual(96);
+  expect(Math.abs(fBox.width - wfBox.width)).toBeLessThan(1);
   await expect(field).toContainText("cm");
+  expect(await field.evaluate((el) => getComputedStyle(el).borderRadius)).toBe(
+    await page.getByTestId("weight-hit").locator("span.field-compact").evaluate((el) => getComputedStyle(el).borderRadius),
+  );
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByTestId("body-weight").getByText("Weight", { exact: true }).click();
   await expect(weight).toBeFocused();
   await page.getByTestId("body-height").getByText("Height", { exact: true }).click();
