@@ -6,7 +6,6 @@ import { test, expect } from "@playwright/test";
 const NAME = "Fixes routine";
 
 test("Routines view: title, + in the header, all muscle chips, delete from the three dots", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
   await page.goto("/exercises?view=routines");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "Routines", exact: true })).toBeVisible();
@@ -43,6 +42,9 @@ test("Routines view: title, + in the header, all muscle chips, delete from the t
 
   await page.getByRole("button", { name: `Options for ${NAME}` }).click();
   await page.getByRole("button", { name: "Delete routine" }).click();
+  const confirmCard = page.getByRole("alertdialog", { name: "Delete this routine?" });
+  await confirmCard.getByRole("button", { name: "Delete" }).click();
+  await expect(confirmCard).toHaveCount(0);
   await expect(page.getByText(NAME)).toHaveCount(0);
 });
 

@@ -15,6 +15,7 @@ import { FAVORITES, MuscleTab, shortName } from "../ExerciseBrowser";
 import { useFavorites } from "@/lib/favorites";
 import { MuscleIcon } from "../MuscleIcon";
 import { RoutineMenu } from "./RoutineMenu";
+import { confirmDialog } from "@/components/ConfirmDialog";
 import {
   MiniWorkoutCard,
   MuscleCapsules,
@@ -33,7 +34,13 @@ import {
  */
 export async function startRoutine(r: Pick<Routine, "id" | "name" | "exercises">): Promise<boolean> {
   if (await db.active.get("active")) {
-    if (!confirm("You already have a workout in progress. Discard it and start this routine?")) return false;
+    const ok = await confirmDialog({
+      title: "Discard your workout in progress?",
+      body: "You already have a workout in progress. Starting this routine discards it.",
+      confirmLabel: "Discard",
+      destructive: true,
+    });
+    if (!ok) return false;
   }
   await startWorkout({
     name: r.name,

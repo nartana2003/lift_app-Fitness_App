@@ -15,6 +15,7 @@ vi.mock("@/components/planner/WeekStrip", () => ({ WeekStrip: () => <div>Week st
 vi.mock("@/components/HistoryList", () => ({ HistoryList: () => <div>History stub</div> }));
 
 import Home from "@/app/(tabs)/page";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 beforeEach(async () => {
   push.mockReset();
@@ -396,7 +397,7 @@ describe("Home Start Workout", () => {
   });
 
   it("keeps the planned routine button and asks nothing on a double tap", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<ConfirmDialogHost />);
     const { planDay, dayKey } = await import("@/lib/planner");
     const id = await createRoutine({ name: "Push day", exercises: [{ exercise_id: "bench" }] });
     await planDay(dayKey(new Date()), id);
@@ -407,15 +408,14 @@ describe("Home Start Workout", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     await settle();
     expect(push).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect((await db.active.get("active"))?.routine_id).toBe(id);
     expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start workout Push day" })).toBeDisabled();
-    confirm.mockRestore();
   });
 
   it("keeps the menu and Start while a routine from the menu starts, and ignores a second tap", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<ConfirmDialogHost />);
     await openMenu();
     fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
     fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
@@ -426,13 +426,12 @@ describe("Home Start Workout", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     await settle();
     expect(push).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect((await db.active.get("active"))?.name).toBe("Push day");
     expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
     expect(go).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Routine" })).toBeDisabled();
-    confirm.mockRestore();
   });
 
   it("does not offer Start before it knows whether a workout is in progress", async () => {
@@ -444,7 +443,7 @@ describe("Home Start Workout", () => {
   });
 
   it("shows Resume and stays on Home when the user keeps a workout started elsewhere", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<ConfirmDialogHost />);
     await openMenu();
     const other = { key: "active" as const, id: "w-other", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] };
     fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
@@ -454,11 +453,12 @@ describe("Home Start Workout", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
       await put;
     });
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    const dialog = await screen.findByRole("alertdialog", { name: "Discard your workout in progress?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
     expect((await db.active.get("active"))?.id).toBe("w-other");
-    confirm.mockRestore();
   });
 
   it("shows Start again once the workout is finished or deleted", async () => {

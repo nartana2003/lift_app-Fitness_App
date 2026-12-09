@@ -17,6 +17,7 @@ import { QuickLog } from "@/components/workout/QuickLog";
 import { routineExercisesFromActive, type RoutineExerciseInput } from "@/lib/routines";
 import { RestTimer } from "@/components/RestTimer";
 import { FinishPhotos } from "@/components/progress/PhotosTab";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 function Elapsed({ since }: { since: string }) {
   const [now, setNow] = useState(() => Date.now());
@@ -131,7 +132,14 @@ export default function WorkoutPage() {
       <button
         className="w-full mt-6 flex items-center justify-center gap-2 rounded-xl border border-border text-sm font-semibold text-bad py-3.5"
         onClick={async () => {
-          if (confirm("Delete this workout? Nothing will be saved.")) {
+          const ok = await confirmDialog({
+            title: "Delete this workout?",
+            body: "Nothing will be saved.",
+            confirmLabel: "Delete",
+            cancelLabel: "Keep",
+            destructive: true,
+          });
+          if (ok) {
             restTimer.stop();
             leaving.current = true;
             await discardWorkout();

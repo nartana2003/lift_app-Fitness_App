@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { clearSplitQuestion, removeDayQuestion, SplitEditor } from "@/components/goals/SplitEditor";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 const PPL: Split = {
   name: "PPL",
@@ -136,12 +137,14 @@ describe("SplitEditor: routines under each day", () => {
 
   it("removing a day with routines asks first, stating the count; cancelling keeps it", async () => {
     const { pushA } = await seed();
-    const ask = vi.fn(() => false);
-    vi.stubGlobal("confirm", ask);
+    render(<ConfirmDialogHost />);
     render(<SplitEditor />);
     await within(await waitFor(() => dayGroup("Push"))).findByText("Push A");
     fireEvent.click(within(dayItem("Push")).getByRole("button", { name: "Remove" }));
-    expect(ask).toHaveBeenCalledWith("Remove Push? 1 routine will become unassigned. Nothing is deleted.");
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove Push?" });
+    expect(dialog).toHaveAccessibleDescription("1 routine will become unassigned. Nothing is deleted.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await new Promise((r) => setTimeout(r, 20));
     expect(((await db.meta.get("split"))!.value as Split).days).toHaveLength(3);
     expect((await getRoutine(pushA))!.split_day_id).toBe("push");
@@ -149,10 +152,11 @@ describe("SplitEditor: routines under each day", () => {
 
   it("confirming removes the day and leaves its routines unassigned, not deleted", async () => {
     const { pushA } = await seed();
-    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(<ConfirmDialogHost />);
     render(<SplitEditor />);
     await within(await waitFor(() => dayGroup("Push"))).findByText("Push A");
     fireEvent.click(within(dayItem("Push")).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Remove Push?" })).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByDisplayValue("Push")).not.toBeInTheDocument());
     await waitFor(async () => expect((await getRoutine(pushA))!.split_day_id).toBeNull());
     expect(await listRoutines()).toHaveLength(2);
@@ -160,23 +164,23 @@ describe("SplitEditor: routines under each day", () => {
 
   it("removing a day with no routines does not ask", async () => {
     await seed();
-    const ask = vi.fn(() => true);
-    vi.stubGlobal("confirm", ask);
+    render(<ConfirmDialogHost />);
     render(<SplitEditor />);
     await waitFor(() => dayGroup("Legs"));
     fireEvent.click(within(dayItem("Legs")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(screen.queryByDisplayValue("Legs")).not.toBeInTheDocument());
-    expect(ask).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("clearing the split states how many routines become unassigned and keeps them", async () => {
     const { pushA } = await seed();
-    const ask = vi.fn(() => true);
-    vi.stubGlobal("confirm", ask);
+    render(<ConfirmDialogHost />);
     render(<SplitEditor />);
     await within(await waitFor(() => dayGroup("Push"))).findByText("Push A");
     fireEvent.click(screen.getByRole("button", { name: "Clear split" }));
-    expect(ask).toHaveBeenCalledWith("Clear this split? 1 routine will become unassigned. Nothing is deleted.");
+    const dialog = await screen.findByRole("alertdialog", { name: "Clear this split?" });
+    expect(dialog).toHaveAccessibleDescription("1 routine will become unassigned. Nothing is deleted.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
     await screen.findByRole("button", { name: "Build my own" });
     await waitFor(async () => expect((await getRoutine(pushA))!.split_day_id).toBeNull());
     expect(await listRoutines()).toHaveLength(2);

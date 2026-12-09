@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 import { HistoryList } from "@/components/HistoryList";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 const BENCH = {
   id: "bench",
@@ -95,22 +96,26 @@ describe("HistoryList delete menu", () => {
   it("the three-dot menu deletes a workout after confirming, and cancel keeps it", async () => {
     await seed("w1", 2, "Push A", [{ exercise_id: "bench", weight: 50, n: 2 }]);
     await seed("w2", 1, "Push B", [{ exercise_id: "bench", weight: 60, n: 2 }]);
-    render(<HistoryList />);
+    render(
+      <>
+        <HistoryList />
+        <ConfirmDialogHost />
+      </>,
+    );
     await screen.findByText("Push B");
 
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     fireEvent.click(screen.getAllByRole("button", { name: "Workout options" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
-    expect(confirmSpy).toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete this workout?" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(await db.workouts.count()).toBe(2);
 
-    confirmSpy.mockReturnValueOnce(true);
     fireEvent.click(screen.getAllByRole("button", { name: "Workout options" })[0]);
     fireEvent.click(screen.getByRole("button", { name: "Delete workout" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete this workout?" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText("Push B")).toBeNull());
     expect(await db.workouts.count()).toBe(1);
     expect(screen.getByText("Push A")).toBeInTheDocument();
-    confirmSpy.mockRestore();
   });
 
   it("opening the menu does not navigate to the workout", async () => {

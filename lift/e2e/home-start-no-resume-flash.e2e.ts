@@ -103,6 +103,7 @@ test("Start Workout with no routines: a double tap keeps Start and opens one wor
   await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
   await expectWorkoutOpenedWithoutResume(page);
   expect(dialogs).toEqual([]);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // Finishing an empty workout returns Home with Start again.
   await page.getByRole("button", { name: "Finish" }).click();
@@ -127,6 +128,7 @@ test("the routine planned for today starts on a double tap without a Resume flas
   await expectWorkoutOpenedWithoutResume(page);
   await expect(page.locator("header").getByText("E2E Flash Push")).toBeVisible();
   expect(dialogs).toEqual([]);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   // Minimising keeps the workout: Home offers Resume, as before.
   await page.getByRole("button", { name: "Minimise workout" }).click();
@@ -136,9 +138,8 @@ test("the routine planned for today starts on a double tap without a Resume flas
   // Deleting it returns Home with Start again.
   await page.getByRole("link", { name: "Resume workout" }).click();
   await expect(page).toHaveURL(/\/workout$/);
-  page.removeAllListeners("dialog");
-  page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Delete workout" }).click();
+  await page.getByRole("alertdialog", { name: "Delete this workout?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("button", { name: "Start workout E2E Flash Push" })).toBeEnabled();
   await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
@@ -165,6 +166,7 @@ test("a routine from the Start menu keeps the menu and Start until the workout o
   await expectWorkoutOpenedWithoutResume(page);
   await expect(page.locator("header").getByText("E2E Flash Push")).toBeVisible();
   expect(dialogs).toEqual([]);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("button", { name: "Save workout" }).click();

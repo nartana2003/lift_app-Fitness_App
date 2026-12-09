@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 
 // Background sync and photo sync are stubbed; only the banner is under test.
 vi.mock("@/lib/offline/sync", async (orig) => ({ ...(await orig<typeof import("@/lib/offline/sync")>()), startSync: () => () => {} }));
 vi.mock("@/lib/offline/photoSync", () => ({ syncPhotos: async () => ({ uploaded: 0, downloaded: 0, deleted: 0 }) }));
 
-const { SyncStatus, ERASE_LABEL } = await import("@/components/SyncStatus");
+const { SyncStatus, ERASE_LABEL, ERASE_CONFIRM, ERASE_TITLE } = await import("@/components/SyncStatus");
+const { ConfirmDialogHost } = await import("@/components/ConfirmDialog");
 const { DEAD_LETTER_KEY } = await import("@/lib/offline/sync");
 const { OWNER_MISMATCH_EVENT } = await import("@/lib/offline/owner");
 const { OWNER_MISMATCH_TEXT } = await import("@/lib/offline/syncLabel");
@@ -31,15 +32,22 @@ describe("SyncStatus", () => {
   });
 
   it("another account: neutral message and an explicit, confirmed erase button", async () => {
-    render(<SyncStatus />);
+    render(
+      <>
+        <SyncStatus />
+        <ConfirmDialogHost />
+      </>,
+    );
     act(() => void window.dispatchEvent(new CustomEvent(OWNER_MISMATCH_EVENT)));
     await screen.findByText(OWNER_MISMATCH_TEXT);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const del = vi.spyOn(db, "delete");
     fireEvent.click(screen.getByRole("button", { name: ERASE_LABEL }));
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    const dialog = await screen.findByRole("alertdialog", { name: ERASE_TITLE });
+    expect(dialog).toHaveAccessibleDescription(ERASE_CONFIRM);
+    expect(within(dialog).getByRole("button", { name: "Erase" })).toHaveClass("text-bad");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(del).not.toHaveBeenCalled();
-    confirm.mockRestore();
     del.mockRestore();
   });
 });

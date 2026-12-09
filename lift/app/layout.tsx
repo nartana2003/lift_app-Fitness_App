@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { themeInitScript } from "@/lib/theme";
 
 // Inter is self-hosted from @fontsource-variable/inter so the build never downloads from Google.
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={`${inter.variable} font-sans antialiased`}>
         {children}
         <RegisterSW />
+        <ConfirmDialogHost />
       </body>
     </html>
   );
