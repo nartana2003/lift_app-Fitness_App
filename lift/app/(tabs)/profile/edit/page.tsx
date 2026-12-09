@@ -40,7 +40,7 @@ export default function EditProfilePage() {
       </header>
       <h1 className="sr-only">Edit profile</h1>
 
-      <div className="flex justify-center mb-4">
+      <div className="flex justify-center mt-2 mb-4">
         <ProfileAvatar avatar={avatar ?? null} name={profile.name} loaded={loaded} className="size-18 text-[26px]" onError={flash} />
       </div>
 

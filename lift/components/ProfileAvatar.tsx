@@ -35,7 +35,7 @@ export function ProfileAvatar({
   );
 
   return (
-    <div className="relative shrink-0">
+    <div data-testid="profile-avatar" className="relative shrink-0">
       {href ? (
         // The Edit button is the keyboard and screen reader stop for this; the photo is a larger tap target for the same screen.
         <Link href={href} tabIndex={-1} aria-hidden className={circle}>
