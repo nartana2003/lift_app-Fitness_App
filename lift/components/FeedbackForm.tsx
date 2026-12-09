@@ -2,8 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { PrefGroup } from "@/components/PreferenceControls";
-import { canReply, followUpHref, followUpText, loadFeedbackList, readFeedbackCache, writeFeedbackCache, type FeedbackListItem } from "@/lib/feedback/listCache";
+import {
+  canReply,
+  FEEDBACK_FIRST,
+  feedbackCounts,
+  followUpHref,
+  followUpText,
+  loadFeedbackList,
+  matchesFilter,
+  nextShown,
+  readFeedbackCache,
+  sortFeedback,
+  writeFeedbackCache,
+  type FeedbackFilter,
+  type FeedbackListItem,
+} from "@/lib/feedback/listCache";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 
@@ -203,34 +216,96 @@ function StatusPill({ status }: { status: Status }) {
   );
 }
 
-/** "Your messages": one row per message, each opening its own thread screen. */
+const FILTERS: { value: FeedbackFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "fixed", label: "Fixed" },
+];
+
+/**
+ * "Your messages": one row per message, each opening its own thread screen. Open ones first,
+ * then newest. Five show at first; past five there are filter chips and a Show more row.
+ */
 function FeedbackList({ items }: { items: Item[] }) {
   // Only rendered in the browser (the Feedback section opens after load), so storage is read at once.
   const [seen] = useState<Record<string, number>>(readSeen);
+  const [filter, setFilter] = useState<FeedbackFilter>("all");
+  const [shown, setShown] = useState(FEEDBACK_FIRST);
   const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
+  const chips = items.length > FEEDBACK_FIRST;
+  // With no chips the filter is always All (a list that shrinks to five drops a stale filter).
+  const active = chips ? filter : "all";
+  const counts = feedbackCounts(items);
+  const matching = sortFeedback(items).filter((i) => matchesFilter(i, active));
+  const rows = matching.slice(0, shown);
   return (
-    <PrefGroup label="Your messages">
-      <ul className="divide-y divide-border" aria-label="Your feedback">
-        {items.map((i) => (
-          <li key={i.number}>
-            <Link href={`/profile/feedback/${i.number}`} className="flex min-h-[52px] items-center gap-2 px-3.5 py-2">
-              <span aria-hidden className={`size-2 shrink-0 rounded-full ${unseen(i) ? "bg-accent" : ""}`} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{title(i)}</span>
-                <span className="block text-[11px] text-muted">
-                  {fullDate(i.created_at)}
-                  {unseen(i) && " · new reply"}
-                </span>
+    <div>
+      {/* Same label as PrefGroup (components/PreferenceControls.tsx); the chips sit between it and the box. */}
+      <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Your messages</p>
+      {chips && (
+        <div className="flex gap-2 pb-2.5" role="group" aria-label="Filter messages">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={active === f.value}
+              className={`${active === f.value ? "chip-on" : "chip text-text"} relative font-semibold before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']`}
+              onClick={() => {
+                setFilter(f.value);
+                setShown(FEEDBACK_FIRST);
+              }}
+            >
+              {f.label} <span className="font-medium opacity-70">{counts[f.value]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="rounded-xl border border-border divide-y divide-border">
+        {rows.length === 0 ? (
+          <p className="px-3.5 py-4 text-center text-sm text-muted" role="status">
+            {active === "open" ? "No open messages." : "No fixed messages."}
+          </p>
+        ) : (
+          <FeedbackRows rows={rows} unseen={unseen} />
+        )}
+        {matching.length > FEEDBACK_FIRST && (
+          <button type="button" className="flex min-h-12 w-full items-center justify-center gap-1.5 text-sm font-semibold" onClick={() => setShown((s) => nextShown(s, matching.length))}>
+            {shown >= matching.length ? (
+              "Show less"
+            ) : (
+              <>
+                Show more <span className="font-medium text-muted">{matching.length - shown} more</span>
+              </>
+            )}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function FeedbackRows({ rows, unseen }: { rows: Item[]; unseen: (i: Item) => boolean }) {
+  return (
+    <ul className="divide-y divide-border" aria-label="Your feedback">
+      {rows.map((i) => (
+        <li key={i.number}>
+          <Link href={`/profile/feedback/${i.number}`} className="flex min-h-[52px] items-center gap-2 px-3.5 py-2">
+            <span aria-hidden className={`size-2 shrink-0 rounded-full ${unseen(i) ? "bg-accent" : ""}`} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">{title(i)}</span>
+              <span className="block text-[11px] text-muted">
+                {fullDate(i.created_at)}
+                {unseen(i) && " · new reply"}
               </span>
-              <StatusPill status={i.status} />
-              <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M9 6l6 6-6 6" />
-              </svg>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </PrefGroup>
+            </span>
+            <StatusPill status={i.status} />
+            <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }
 
