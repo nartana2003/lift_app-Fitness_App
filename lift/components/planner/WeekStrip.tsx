@@ -202,6 +202,27 @@ export function WeekStrip() {
   // DND-01: drag runs on @dnd-kit. A press becomes a drag after DRAG_START px;
   // dnd-kit then swallows the click the browser fires after the drop.
   const dndId = useId();
+  const infoId = useId();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoWrap = useRef<HTMLDivElement>(null);
+  const infoBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!infoWrap.current?.contains(e.target as Node)) setInfoOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setInfoOpen(false);
+      infoBtn.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [infoOpen]);
   const sensors = useSensors(
     useSensor(DayPointerSensor, { activationConstraint: { distance: DRAG_START } }),
     useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter: dayKeys }),
@@ -232,7 +253,33 @@ export function WeekStrip() {
 
   return (
     <section className="mt-5">
-      <h2 className="text-lg font-bold mb-2">Weekly Plan</h2>
+      <div ref={infoWrap} className="relative flex items-center gap-1">
+        <h2 className="text-lg font-bold mb-2">Weekly Plan</h2>
+        <button
+          ref={infoBtn}
+          type="button"
+          aria-label="About Weekly Plan"
+          aria-expanded={infoOpen}
+          aria-controls={infoId}
+          onClick={() => setInfoOpen((o) => !o)}
+          className="relative -top-1 -m-[13px] p-[13px] text-muted"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5" />
+            <path d="M12 8h.01" />
+          </svg>
+        </button>
+        {infoOpen && (
+          <div
+            id={infoId}
+            role="note"
+            className="absolute left-0 top-full z-20 -mt-1 max-w-xs rounded-xl border border-border bg-surface p-3 text-sm shadow-md"
+          >
+            Plan your training by date. Tap a day to pick a routine and set a reminder, or drag a planned day to move it.
+          </div>
+        )}
+      </div>
       <DndContext
         id={dndId}
         sensors={sensors}
