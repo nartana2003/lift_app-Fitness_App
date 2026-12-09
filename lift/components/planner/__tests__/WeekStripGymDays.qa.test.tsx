@@ -141,7 +141,7 @@ describe("QA marking rules", () => {
   it("an unmarked past date opens the panel with no Remove from plan button and writes nothing", async () => {
     await renderStrip();
     fireEvent.click(dayButton(MON));
-    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^(Change routine|Routine)/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await new Promise((r) => setTimeout(r, 30));
     expect(await db.planned_days.count()).toBe(0);
@@ -332,7 +332,7 @@ describe("QA routine-less marked dates next to routine days", () => {
     await renderStrip();
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     fireEvent.click(dayButton(THU));
-    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^(Change routine|Routine)/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move day" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();

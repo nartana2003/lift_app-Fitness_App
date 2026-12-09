@@ -214,6 +214,24 @@ test("a day with a routine offers Clear this day and no Remove from plan", async
   await expect(page.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
 });
 
+test("the day panel footer is two text-only columns, side by side, 44px or taller", async ({ page, errors }) => {
+  void errors;
+  await open(page, { routines: [PUSH], days: [{ date: THU, routine_id: PUSH.id }] });
+  await day(page, THU).click();
+  const move = page.getByRole("button", { name: "Move day", exact: true });
+  const clear = page.getByRole("button", { name: "Clear this day" });
+  await expect(move.locator("svg")).toHaveCount(0);
+  await expect(clear.locator("svg")).toHaveCount(0);
+  const [a, b] = [await move.boundingBox(), await clear.boundingBox()];
+  expect(a!.height).toBeGreaterThanOrEqual(44);
+  expect(b!.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
+  expect(b!.x).toBeGreaterThan(a!.x + a!.width - 2);
+  expect(Math.abs(a!.width - b!.width)).toBeLessThan(2);
+  await expect(page.getByText(/ · \d+ exercises?$/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("done, skipped and moved dates offer no Remove from plan", async ({ page, errors }) => {
   void errors;
   await open(page, {
@@ -372,10 +390,10 @@ test("tapping a date marks it and lists routines to plan; picking one plans it",
   await expect(page.getByRole("button", { name: /^Gym day:/ })).toHaveCount(0);
   await expect(page.getByText("Plan a routine")).toHaveCount(0);
   await expect(page.getByRole("combobox")).toHaveCount(0);
-  await page.getByRole("button", { name: /^Routine/ }).click();
+  await page.getByRole("button", { name: /^(Change routine|Routine)/ }).click();
   await page.getByRole("dialog", { name: "Select a routine" }).getByRole("button", { name: /^Push/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  for (const name of [/^Routine\s*Push/, "Move day", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
+  for (const name of ["Change routine", "Move day", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   expect(await rows(page)).toEqual([{ date: THU, routine_id: PUSH.id, status: "planned" }]);
 });
@@ -383,7 +401,7 @@ test("the routine card: count line, tick on the current pick, closes on backdrop
   void errors;
   await open(page, { routines: [PUSH], days: [{ date: THU, routine_id: PUSH.id }] });
   await day(page, THU).click();
-  const row = page.getByRole("button", { name: /^Routine\s*Push/ });
+  const row = page.getByRole("button", { name: "Change routine" });
   await row.click();
   const card = page.getByRole("dialog", { name: "Select a routine" });
   const push = card.getByRole("button", { name: /^Push/ });
