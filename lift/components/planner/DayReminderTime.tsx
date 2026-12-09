@@ -6,6 +6,9 @@ import { currentPushState, pushAvailable } from "@/lib/push/client";
 import { setReminderTime } from "@/lib/planner";
 import type { PlannedDayRow } from "@/lib/offline/db";
 
+/** One divided row of the day panel (52px tall, 44px+ tap target). */
+export const PANEL_ROW = "flex min-h-[52px] w-full items-center gap-2.5 border-t border-border px-4 text-left text-[15px]";
+
 /**
  * Weekly Plan day panel: the reminder time for one planned day, with a way to
  * change it for that day only. Shown only while notifications are on for this
@@ -34,11 +37,10 @@ export function DayReminderTime({ date, row }: { date: string; row: PlannedDayRo
       <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
     </svg>
   );
-  const rowClass = "flex min-h-[52px] w-full items-center gap-2.5 border-t border-border px-4 text-left text-[15px]";
 
   if (!editing) {
     return (
-      <button type="button" className={rowClass} onClick={() => setEditing(true)}>
+      <button type="button" className={PANEL_ROW} onClick={() => setEditing(true)}>
         {bell}
         <span>Reminder</span>
         <span className="ml-auto flex items-center gap-1.5 text-sm text-muted">

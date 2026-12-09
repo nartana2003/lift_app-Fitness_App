@@ -142,6 +142,28 @@ describe("Day box with a planned routine", () => {
     expect(await getDay(WED)).toMatchObject({ routine_id: pushId });
   });
 
+  it("focus moves into the card (current pick) and returns to the Routine row on close", async () => {
+    await planDay(WED, pushId);
+    await openDay(WED);
+    const row = await screen.findByRole("button", { name: /^Routine/ });
+    fireEvent.click(row);
+    const card = screen.getByRole("dialog", { name: "Select a routine" });
+    expect(within(card).getByRole("button", { name: /^Push/ })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Routine/ })).toHaveFocus());
+  });
+
+  it("focus goes to the first routine when nothing is picked, and back after picking", async () => {
+    await markGymDay(THU);
+    await openDay(THU);
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    const card = screen.getByRole("dialog", { name: "Select a routine" });
+    expect(within(card).getAllByRole("button")[0]).toHaveFocus();
+    fireEvent.click(within(card).getByRole("button", { name: /^Legs/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Routine/ })).toHaveFocus());
+  });
+
   it("Escape closes the card without changing the plan", async () => {
     await planDay(WED, pushId);
     await openDay(WED);

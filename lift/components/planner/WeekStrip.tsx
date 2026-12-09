@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   closestCenter,
@@ -37,7 +37,7 @@ import { useSettings } from "@/lib/settings";
 import { useSplit, type Split } from "@/lib/splits";
 import { lastDoneByRoutine, nextRoutineForDay, routinesForDay, splitDayIds, type LastDone } from "@/lib/splitRoutines";
 import { canDrag, dropAction, isGymDay } from "@/lib/autofill";
-import { DayReminderTime } from "./DayReminderTime";
+import { DayReminderTime, PANEL_ROW } from "./DayReminderTime";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -377,9 +377,6 @@ function DayCircle({
   );
 }
 
-/** One divided row of the day panel (52px tall, 44px+ tap target). */
-export const PANEL_ROW = "flex min-h-[52px] w-full items-center gap-2.5 border-t border-border px-4 text-left text-[15px]";
-
 function Chevron() {
   return (
     <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -404,6 +401,12 @@ function RoutinePicker({
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
+  const card = useRef<HTMLDivElement>(null);
+  // Move focus into the card: the current pick, else the first routine.
+  useEffect(() => {
+    const els = card.current?.querySelectorAll<HTMLButtonElement>("button");
+    (card.current?.querySelector<HTMLButtonElement>("button[aria-current]") ?? els?.[0])?.focus();
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -437,7 +440,7 @@ function RoutinePicker({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label="Select a routine" className="card max-h-[70vh] w-full max-w-md overflow-y-auto overflow-x-hidden">
+      <div ref={card} role="dialog" aria-label="Select a routine" className="card max-h-[70vh] w-full max-w-md overflow-y-auto overflow-x-hidden">
         {choices.groups.length === 0 ? (
           <>
             {label("Select a routine")}
@@ -493,12 +496,19 @@ function DayPanel({
   // The reminder row (hidden unless notifications are on and the day is planned).
   const reminder = row && <DayReminderTime date={date} row={row} />;
   const closePicker = useCallback(() => setPicking(false), []);
+  // Focus goes back to the Routine row when the card closes.
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const wasPicking = useRef(false);
+  useEffect(() => {
+    if (wasPicking.current && !picking) rowRef.current?.focus();
+    wasPicking.current = picking;
+  }, [picking]);
   // Only a planned day (or a date with no routine yet) can change its routine.
   const canPick = !routine || row?.status === "planned";
 
   const routineRow = routine ? (
     canPick ? (
-      <button type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
+      <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
         <span>Routine</span>
         <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
           <span className="min-w-0 text-right">
@@ -520,7 +530,7 @@ function DayPanel({
   ) : routines.length === 0 ? (
     <p className="border-t border-border px-4 py-3 text-sm text-muted">Create a routine first, then plan it on a day.</p>
   ) : (
-    <button type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
+    <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
       <span>
         <span className="block">Routine</span>
         <span className="block text-xs text-muted">Choose what you will train</span>
