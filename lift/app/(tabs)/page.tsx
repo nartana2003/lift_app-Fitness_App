@@ -152,7 +152,10 @@ export default function Home() {
                     <span className="block text-xs font-normal text-muted">Add exercises as you go</span>
                   </span>
                 </button>
-                <StartRoutinePicker routines={startable} disabled={starting} onStart={(id) => start(() => startRoutine(startable.find((x) => x.id === id)!))} />
+                <StartRoutinePicker routines={startable} disabled={starting} onStart={(id) => {
+                  const r = startable.find((x) => x.id === id);
+                  if (r) start(() => startRoutine(r));
+                }} />
               </div>
             )}
           </>

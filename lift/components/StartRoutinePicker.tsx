@@ -25,6 +25,7 @@ export function StartRoutinePicker({ routines, onStart, disabled = false }: { ro
       if (e.key !== "Escape") return;
       e.stopImmediatePropagation();
       setOpen(false);
+      field.current?.focus();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -51,6 +52,7 @@ export function StartRoutinePicker({ routines, onStart, disabled = false }: { ro
   const pick = (i: number) => {
     setChosen(routines[i].id);
     setOpen(false);
+    field.current?.focus();
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -58,6 +60,11 @@ export function StartRoutinePicker({ routines, onStart, disabled = false }: { ro
       if (!open) return openList();
       const step = e.key === "ArrowDown" ? 1 : -1;
       setActive((a) => Math.min(routines.length - 1, Math.max(0, a + step)));
+    } else if (open && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      setActive(e.key === "Home" ? 0 : routines.length - 1);
+    } else if (open && e.key === "Tab") {
+      setOpen(false);
     } else if (open && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
       pick(active);
@@ -74,7 +81,7 @@ export function StartRoutinePicker({ routines, onStart, disabled = false }: { ro
           role="combobox"
           aria-haspopup="listbox"
           aria-expanded={open}
-          aria-controls={listId}
+          aria-controls={open ? listId : undefined}
           aria-label="Routine"
           aria-activedescendant={open ? `${listId}-${active}` : undefined}
           className={`flex min-h-[50px] w-full items-center gap-2 rounded-xl border px-3.5 text-left text-[15px] ${open ? "border-accent bg-bg" : "border-border bg-surface-2"}`}

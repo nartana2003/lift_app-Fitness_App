@@ -189,20 +189,95 @@ describe("Home Start Workout", () => {
   it("chooses with the arrow keys and Enter, then starts it", async () => {
     await openMenu();
     const field = screen.getByRole("combobox", { name: "Routine" });
+    expect(field).not.toHaveAttribute("aria-controls");
     fireEvent.keyDown(field, { key: "ArrowDown" });
-    expect(screen.getByRole("listbox")).toBeInTheDocument();
-    fireEvent.keyDown(field, { key: "ArrowDown" });
-    fireEvent.keyDown(field, { key: "ArrowDown" });
-    fireEvent.keyDown(field, { key: "ArrowUp" });
-    fireEvent.keyDown(field, { key: "ArrowUp" });
-    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    expect(field).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+    expect(field).toHaveAttribute("aria-activedescendant", options[0].id);
+    // Down, Down, Up, Up, Down from the first row ends on the second (clamped at both ends).
+    const seq: [string, number][] = [["ArrowDown", 1], ["ArrowDown", 1], ["ArrowUp", 0], ["ArrowUp", 0], ["ArrowDown", 1]];
+    for (const [key, idx] of seq) {
+      fireEvent.keyDown(field, { key });
+      expect(field).toHaveAttribute("aria-activedescendant", options[idx].id);
+    }
+    const name = options[1].querySelector("span span")!.textContent!;
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    expect(field).toHaveTextContent(/Push day|Solo day/);
-    const name = field.textContent!.includes("Solo") ? "Solo day" : "Push day";
+    expect(field).toHaveTextContent(name);
+    expect(field).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     expect((await db.active.get("active"))?.name).toBe(name);
+  });
+
+  it("jumps with Home and End and closes on Tab", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    fireEvent.keyDown(field, { key: "End" });
+    expect(field).toHaveAttribute("aria-activedescendant", options[1].id);
+    fireEvent.keyDown(field, { key: "Home" });
+    expect(field).toHaveAttribute("aria-activedescendant", options[0].id);
+    fireEvent.keyDown(field, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-controls");
+    expect(field).not.toHaveAttribute("aria-activedescendant");
+    expect(field).toHaveTextContent("Select a routine");
+  });
+
+  it("returns focus to the field after a click pick and after Escape", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    fireEvent.click(field);
+    const option = screen.getAllByRole("option")[0];
+    option.focus();
+    fireEvent.click(option);
+    expect(field).toHaveFocus();
+    fireEvent.click(field);
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it("opens upward when there is no room below, downward otherwise, and clamps the height", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    const rectAt = (top: number, bottom: number) =>
+      vi.spyOn(field, "getBoundingClientRect").mockReturnValue({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    const inner = window.innerHeight;
+    try {
+      window.innerHeight = 800;
+      rectAt(600, 650); // below = 800-650-96 = 54, above = 592: upward, max 224
+      fireEvent.click(field);
+      let list = screen.getByRole("listbox");
+      expect(list).toHaveClass("bottom-full");
+      expect(list.style.maxHeight).toBe("224px");
+      fireEvent.click(field);
+
+      rectAt(100, 150); // below = 554: downward, max 224
+      fireEvent.click(field);
+      list = screen.getByRole("listbox");
+      expect(list).toHaveClass("top-full");
+      expect(list.style.maxHeight).toBe("224px");
+      fireEvent.click(field);
+
+      rectAt(150, 200); // below = 504 (down); shrink the viewport to 400: below = 104 < 224, above = 142: up, max 134
+      window.innerHeight = 400;
+      fireEvent.click(field);
+      list = screen.getByRole("listbox");
+      expect(list).toHaveClass("bottom-full");
+      expect(list.style.maxHeight).toBe("134px");
+      fireEvent.click(field);
+
+      rectAt(10, 60); // tiny room both ways: floor of 120px
+      window.innerHeight = 200;
+      fireEvent.click(field);
+      expect(screen.getByRole("listbox").style.maxHeight).toBe("120px");
+    } finally {
+      window.innerHeight = inner;
+    }
   });
 
   it("closes the list on the first Escape and the card on the second", async () => {
