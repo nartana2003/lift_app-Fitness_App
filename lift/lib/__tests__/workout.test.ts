@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
 import { deleteWorkout } from "../offline/sync";
-import { addExercises, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
+import { addExercises, discardWorkout, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
 
 const SQUAT = "Barbell_Squat";
@@ -90,5 +90,34 @@ describe("workout flow (offline)", () => {
     expect(outbox[0]).toMatchObject({ table: "workouts", op: "delete", row: { id } });
     expect(await db.workouts.count()).toBe(0);
     expect(await db.sets.count()).toBe(0);
+  });
+});
+
+// Home shows "Resume workout" exactly while this row exists (see HomeStart.test.tsx).
+describe("active workout row", () => {
+  it("exists as soon as startWorkout resolves, before any navigation", async () => {
+    const w = await startWorkout();
+    expect(await getActive()).toEqual(w);
+  });
+
+  it("starting again replaces the one row rather than adding a second", async () => {
+    const first = await startWorkout();
+    const second = await startWorkout({ name: "Push day", routineId: "r1" });
+    expect(await db.active.count()).toBe(1);
+    expect((await getActive())?.id).toBe(second.id);
+    expect(second.id).not.toBe(first.id);
+  });
+
+  it("is cleared by finishing, with or without sets, and by deleting", async () => {
+    await logSets([[60, 10]]);
+    expect(await getActive()).toBeUndefined();
+
+    await startWorkout();
+    await finishWorkout();
+    expect(await getActive()).toBeUndefined();
+
+    await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
+    await discardWorkout();
+    expect(await getActive()).toBeUndefined();
   });
 });
