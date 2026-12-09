@@ -23,11 +23,34 @@ const seconds = (w: { started_at: string; ended_at: string | null }) => (Date.pa
 export default function Home() {
   const router = useRouter();
   const { unit, weekStart } = useSettings();
-  const active = useLiveQuery(() => db.active.get("active"), []);
+  // undefined while loading, null when no workout is running. The floating
+  // button waits for the first read, so it never offers Start for a workout
+  // that is in progress (a tap there would replace it).
+  const active = useLiveQuery(async () => (await db.active.get("active")) ?? null, []);
   const routines = useLiveQuery(listRoutines, [], []).filter((r) => (r.kind ?? "routine") === "routine");
   // Catch-up copies belong to their planned day, so the chooser leaves them out.
   const startable = routines.filter((r) => !isCatchUpRoutine(r.name));
   const [choosing, setChoosing] = useState(false);
+  // Set from the tap until /workout opens. Starting writes the active workout
+  // before the route changes, so without this the button flips to "Resume
+  // workout" mid-start and a second tap starts again or lands on the link.
+  const [starting, setStarting] = useState(false);
+  const resume = !!active && !starting;
+  async function start(begin: () => Promise<boolean>) {
+    if (starting) return;
+    setStarting(true);
+    let ok = false;
+    try {
+      ok = await begin();
+    } finally {
+      if (!ok) setStarting(false);
+    }
+    if (ok) router.push("/workout");
+  }
+  const startEmpty = async () => {
+    await startWorkout();
+    return true;
+  };
   useEffect(() => {
     if (!choosing) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setChoosing(false);
@@ -80,11 +103,11 @@ export default function Home() {
         </div>
       </section>
 
-      {choosing && !active && <button type="button" aria-label="Close start menu" tabIndex={-1} className="fixed inset-0 z-30 cursor-default bg-black/40" onClick={() => setChoosing(false)} />}
+      {choosing && !resume && <button type="button" aria-label="Close start menu" tabIndex={-1} className="fixed inset-0 z-30 cursor-default bg-black/40" onClick={() => setChoosing(false)} />}
 
       {/* Floating action button above the tab bar, like Lyfta. Extras stack above it. */}
       <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-lg -translate-x-1/2 flex-col-reverse items-end gap-2 px-4 pointer-events-none [&>*]:pointer-events-auto">
-        {active ? (
+        {active === undefined ? null : resume ? (
           <Link href="/workout" className="btn-primary rounded-full px-6 py-4 text-base shadow-lg">
             <PlayIcon />
             Resume workout
@@ -95,17 +118,11 @@ export default function Home() {
               className={`btn-primary max-w-full rounded-full px-6 text-base shadow-lg ${planned ? "py-2.5" : "py-4"}`}
               aria-label={planned ? `Start workout ${planned.name}` : undefined}
               aria-expanded={choosing}
-              onClick={async () => {
-                if (planned) {
-                  if (await startRoutine(planned)) router.push("/workout");
-                  return;
-                }
-                if (startable.length > 0) {
-                  setChoosing(!choosing);
-                  return;
-                }
-                await startWorkout();
-                router.push("/workout");
+              disabled={starting}
+              onClick={() => {
+                if (planned) return start(() => startRoutine(planned));
+                if (startable.length > 0) return setChoosing(!choosing);
+                return start(startEmpty);
               }}
             >
               <PlayIcon />
@@ -122,10 +139,8 @@ export default function Home() {
               <div className="card w-full shadow-lg" role="group" aria-label="Start from">
                 <button
                   className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left"
-                  onClick={async () => {
-                    await startWorkout();
-                    router.push("/workout");
-                  }}
+                  disabled={starting}
+                  onClick={() => start(startEmpty)}
                 >
                   <span className="grid size-[34px] flex-none place-items-center rounded-full bg-accent text-accent-ink">
                     <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -137,13 +152,7 @@ export default function Home() {
                     <span className="block text-xs font-normal text-muted">Add exercises as you go</span>
                   </span>
                 </button>
-                <StartRoutinePicker
-                  routines={startable}
-                  onStart={async (id) => {
-                    const r = startable.find((x) => x.id === id);
-                    if (r && (await startRoutine(r))) router.push("/workout");
-                  }}
-                />
+                <StartRoutinePicker routines={startable} disabled={starting} onStart={(id) => start(() => startRoutine(startable.find((x) => x.id === id)!))} />
               </div>
             )}
           </>

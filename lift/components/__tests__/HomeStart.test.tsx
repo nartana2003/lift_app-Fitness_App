@@ -24,7 +24,8 @@ beforeEach(async () => {
 describe("Home Start Workout", () => {
   it("starts an empty workout straight away when there are no routines", async () => {
     render(<Home />);
-    fireEvent.click(screen.getByRole("button", { name: "Start Workout" }));
+    // The button waits for the first read of the active workout.
+    fireEvent.click(await screen.findByRole("button", { name: "Start Workout" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     const active = await db.active.get("active");
     expect(active?.routine_id).toBeNull();
@@ -291,5 +292,110 @@ describe("Home Start Workout", () => {
   it("shows no change against an empty last week (issue #24)", async () => {
     render(<Home />);
     expect(await screen.findAllByLabelText("No change from last week")).toHaveLength(3);
+  });
+  // Bug: "Start Workout shows Resume workout when I hit it sometimes". Starting
+  // writes the active row before /workout opens; the live query then flipped
+  // the button to the Resume link mid-start.
+  const settle = () => act(() => new Promise((r) => setTimeout(r, 100)));
+
+  it("keeps Start Workout while an empty workout starts, with no Resume flash", async () => {
+    render(<Home />);
+    const start = await screen.findByRole("button", { name: "Start Workout" });
+    fireEvent.click(start);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
+    expect(await db.active.get("active")).toBeDefined();
+    await settle();
+    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
+  });
+
+  it("ignores a double tap on Start Workout: one start, one navigation", async () => {
+    render(<Home />);
+    const start = await screen.findByRole("button", { name: "Start Workout" });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
+    await settle();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(await db.active.count()).toBe(1);
+  });
+
+  it("keeps the planned routine button and asks nothing on a double tap", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { planDay, dayKey } = await import("@/lib/planner");
+    const id = await createRoutine({ name: "Push day", exercises: [{ exercise_id: "bench" }] });
+    await planDay(dayKey(new Date()), id);
+    render(<Home />);
+    const start = await screen.findByRole("button", { name: "Start workout Push day" });
+    fireEvent.click(start);
+    fireEvent.click(start);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
+    await settle();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await db.active.get("active"))?.routine_id).toBe(id);
+    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start workout Push day" })).toBeDisabled();
+    confirm.mockRestore();
+  });
+
+  it("keeps the menu and Start while a routine from the menu starts, and ignores a second tap", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await openMenu();
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
+    const go = screen.getByRole("button", { name: "Start routine" });
+    fireEvent.click(go);
+    fireEvent.click(go);
+    fireEvent.click(screen.getByRole("button", { name: /^Empty workout/ }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
+    await settle();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await db.active.get("active"))?.name).toBe("Push day");
+    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
+    expect(go).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Routine" })).toBeDisabled();
+    confirm.mockRestore();
+  });
+
+  it("does not offer Start before it knows whether a workout is in progress", async () => {
+    await db.active.put({ key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] });
+    render(<Home />);
+    expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
+  });
+
+  it("shows Resume and stays on Home when the user keeps a workout started elsewhere", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openMenu();
+    const other = { key: "active" as const, id: "w-other", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] };
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
+    await act(async () => {
+      const put = db.active.put(other);
+      fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
+      await put;
+    });
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect((await db.active.get("active"))?.id).toBe("w-other");
+    confirm.mockRestore();
+  });
+
+  it("shows Start again once the workout is finished or deleted", async () => {
+    const { finishWorkout, discardWorkout, startWorkout } = await import("@/lib/workout");
+    await startWorkout();
+    render(<Home />);
+    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    await act(() => finishWorkout().then(() => undefined));
+    expect(await screen.findByRole("button", { name: "Start Workout" })).toBeEnabled();
+    await act(() => startWorkout().then(() => undefined));
+    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    await act(() => discardWorkout());
+    expect(await screen.findByRole("button", { name: "Start Workout" })).toBeEnabled();
   });
 });

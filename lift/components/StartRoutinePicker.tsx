@@ -9,7 +9,7 @@ const LIST_MAX = 224; // about four rows
 const ROOM_BELOW = 96; // the Start button and tab bar sit under the card
 
 /** Dropdown for the Start Workout menu: pick a routine, then press Start routine. */
-export function StartRoutinePicker({ routines, onStart }: { routines: Item[]; onStart: (id: string) => void }) {
+export function StartRoutinePicker({ routines, onStart, disabled = false }: { routines: Item[]; onStart: (id: string) => void; disabled?: boolean }) {
   const listId = useId();
   const field = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -78,6 +78,7 @@ export function StartRoutinePicker({ routines, onStart }: { routines: Item[]; on
           aria-label="Routine"
           aria-activedescendant={open ? `${listId}-${active}` : undefined}
           className={`flex min-h-[50px] w-full items-center gap-2 rounded-xl border px-3.5 text-left text-[15px] ${open ? "border-accent bg-bg" : "border-border bg-surface-2"}`}
+          disabled={disabled}
           onClick={() => (open ? setOpen(false) : openList())}
           onKeyDown={onKeyDown}
         >
@@ -120,7 +121,7 @@ export function StartRoutinePicker({ routines, onStart }: { routines: Item[]; on
           </ul>
         )}
       </div>
-      <button type="button" className="btn-primary mx-4 mb-4 w-[calc(100%-2rem)] min-h-[48px] disabled:cursor-not-allowed disabled:opacity-40" disabled={!picked} onClick={() => picked && onStart(picked.id)}>
+      <button type="button" className="btn-primary mx-4 mb-4 w-[calc(100%-2rem)] min-h-[48px] disabled:cursor-not-allowed disabled:opacity-40" disabled={!picked || disabled} onClick={() => picked && !disabled && onStart(picked.id)}>
         Start routine
       </button>
     </div>
