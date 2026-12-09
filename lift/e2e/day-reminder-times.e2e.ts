@@ -12,7 +12,7 @@ async function openReminders(page: Page) {
   await page.waitForLoadState("networkidle");
   const header = page.getByRole("button", { name: /^Reminders/ });
   if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-  await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
+  await expect(page.getByText("Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
 }
 
 test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and survive a reload", async ({ page }) => {
@@ -38,7 +38,8 @@ test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and sur
   await expect(page.getByLabel("Time on Wed")).toHaveValue("06:00");
   await expect(page.getByLabel("Time on Thu")).toHaveValue("17:00");
   await expect(page.getByLabel("Reminder time", { exact: true })).toHaveValue("18:30");
-  await expect(page.getByText("Next reminder")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
 });
 
 test("Default puts a day back on the default time and changing the default moves only those days", async ({ page }) => {

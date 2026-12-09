@@ -14,7 +14,7 @@ async function openReminders(page: Page) {
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
+  await expect(page.getByText("Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
 }
 
 async function setTime(page: Page, t: string) {
@@ -33,13 +33,16 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
   await first.click();
   await expect(page.locator(`button[data-day="${day}"]`)).toHaveAttribute("aria-pressed", "true");
 
+  await page.goto("/profile");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText("Next: Today 11:59 pm");
   await openReminders(page);
-  await expect(page.getByText("Next reminder")).toBeVisible();
-  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: Today 11:59 pm")).toBeVisible();
   await page.reload();
   await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText("Next: Today 11:59 pm");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
 
   // Unmark on the strip.
   await page.goto("/");
@@ -51,7 +54,7 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
 
   await openReminders(page);
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
-  await expect(page.getByText("Next reminder")).toHaveCount(0);
+  await expect(page.getByText("Next:")).toHaveCount(0);
   expect(errs).toEqual([]);
 });
 
@@ -64,8 +67,8 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
   await seedReminders(page, { days: [1], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Next reminder")).toBeVisible();
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
   expect(errs).toEqual([]);
 });
 
@@ -85,8 +88,8 @@ test("marking two dates shows the earlier one; works offline at 390px without ov
 
   await context.setOffline(true);
   await page.getByRole("link", { name: /profile/i }).first().click();
+  await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText("Next: Today 11:59 pm");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
   await expect(page.getByRole("button", { name: "Skip today" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Snooze/ })).toHaveCount(0);
 

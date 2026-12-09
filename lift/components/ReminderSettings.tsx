@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSettings } from "@/lib/settings";
 import {
   DAY_SHORT,
   formatClock,
-  formatNext,
   isValidTime,
-  localDateKey,
+  formatNext,
+  leadTime,
   nextReminder,
+  localDateKey,
   orderedDays,
-  suggestedReminderTime,
   usualStartTime,
   updateReminders,
   useMarkedGymDates,
@@ -21,7 +21,7 @@ import {
 import { currentPushState, disablePush, enablePush, pushAvailable, syncReminderSettings, type EnableResult } from "@/lib/push/client";
 import { setRestPushEnabled, useRestPushEnabled } from "@/lib/restTimerPushClient";
 import { Collapsible } from "@/components/Collapsible";
-import { PrefRow, Switch as PrefSwitch } from "@/components/PreferenceControls";
+import { PrefGroup, PrefRow, Switch as PrefSwitch } from "@/components/PreferenceControls";
 
 export const PUSH_UNAVAILABLE =
   "Push notifications are not set up yet. Your reminder schedule is saved on this device and will be used once they are.";
@@ -47,11 +47,34 @@ export function ReminderSettings() {
   const marked = useMarkedGymDates(localDateKey(now));
   const next = nextReminder(r, now, marked, useMarkedReminderTimes(localDateKey(now)));
   const starts = useRecentWorkoutStarts();
-  const suggested = suggestedReminderTime(r, starts, now);
   const usual = usualStartTime(starts, { now });
+  const suggested = usual ? leadTime(usual) : null;
+  const infoId = useId();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoWrap = useRef<HTMLSpanElement>(null);
+  const infoBtn = useRef<HTMLButtonElement>(null);
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const restPushOn = useRestPushEnabled();
+
+  // Close the info popover on an outside tap or Escape (Escape returns focus to the button).
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!infoWrap.current?.contains(e.target as Node)) setInfoOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setInfoOpen(false);
+      infoBtn.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [infoOpen]);
 
   // Is this phone already subscribed? (Only where push can work at all.)
   useEffect(() => {
@@ -97,36 +120,63 @@ export function ReminderSettings() {
 
   return (
     <div className="space-y-3.5">
-      <p className="text-sm text-muted">Reminders follow the days you plan in Weekly Plan.</p>
-
-      <div className="rounded-xl border border-border divide-y divide-border">
-        <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
-          <span className="text-sm font-semibold">Reminder time</span>
+      <PrefGroup label="Reminder time">
+        <PrefRow label="Time">
           <input
             className="field-compact w-24 px-2! py-1! text-center"
             type="time"
+            aria-label="Reminder time"
             value={r.time}
             onChange={(e) => {
               const t = e.target.value;
               if (isValidTime(t)) void updateReminders((cur) => ({ ...cur, time: t }));
             }}
           />
-        </label>
-        {suggested && usual && (
-          <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-1.5">
-            <span className="min-w-0 text-[11px] text-muted">
-              You usually start around <span className="whitespace-nowrap font-semibold">{formatClock(usual)}</span>
-            </span>
+        </PrefRow>
+      </PrefGroup>
+
+      {usual && suggested && (
+        <div className="-mt-1 flex flex-wrap items-center gap-2 px-1 text-sm text-muted">
+          <span>Suggested</span>
+          <span ref={infoWrap} className="relative flex items-center">
             <button
+              ref={infoBtn}
               type="button"
-              className="relative w-24 shrink-0 whitespace-nowrap rounded-full bg-surface-2 border border-border px-1 py-1.5 text-center text-[13px] font-medium before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"
-              onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
+              aria-label="About suggested times"
+              aria-expanded={infoOpen}
+              aria-controls={infoId}
+              onClick={() => setInfoOpen((o) => !o)}
+              className="-m-[13px] p-[13px] text-muted"
             >
-              Use {formatClock(suggested)}
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5" />
+                <path d="M12 8h.01" />
+              </svg>
             </button>
-          </div>
-        )}
-      </div>
+            {infoOpen && (
+              <div
+                id={infoId}
+                role="note"
+                className="absolute left-0 top-full z-20 mt-3 w-60 rounded-xl border border-border bg-surface p-3 text-sm text-text shadow-md"
+              >
+                You usually start around {formatClock(usual)}. The suggestion is 30 minutes before that.
+              </div>
+            )}
+          </span>
+          {[suggested, usual].map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={r.time === t}
+              className={`${r.time === t ? "chip-on" : "chip text-text"} relative before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']`}
+              onClick={() => void updateReminders((cur) => ({ ...cur, time: t }))}
+            >
+              {formatClock(t)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {r.days.length > 0 && (
         <Collapsible
@@ -174,32 +224,29 @@ export function ReminderSettings() {
         </Collapsible>
       )}
 
-      <div className="rounded-xl border border-border divide-y divide-border">
-        <PrefRow label="Rest timer alerts" hint="Ping this phone when rest ends with Lift closed">
+      <PrefGroup label="Notifications">
+        <PrefRow label="Workout reminders">
+          <PrefSwitch label="Workout reminders" checked={pushOn} disabled={pushBusy} onChange={() => void togglePush()} />
+        </PrefRow>
+        <PrefRow label="Rest timer alerts">
           <PrefSwitch label="Rest timer alerts" checked={restPushOn} onChange={toggleRestPush} />
         </PrefRow>
-      </div>
+      </PrefGroup>
 
-      <p className="text-sm" aria-live="polite">
-        {r.days.length === 0 && marked.length === 0 ? (
-          <span className="text-muted">Plan a day in Weekly Plan to get reminders.</span>
-        ) : next ? (
+      <p className="text-[11px] text-muted">
+        Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan.
+      </p>
+      <p className="text-sm text-muted" aria-live="polite">
+        {next ? (
           <>
-            Next reminder <span className="font-semibold">{formatNext(next, now)}</span>
+            Next reminder: <span className="font-semibold text-text">{formatNext(next, now)}</span>
           </>
+        ) : r.days.length === 0 && marked.length === 0 ? (
+          "Plan a day in Weekly Plan to get reminders."
         ) : (
-          <span className="text-muted">No reminder in the next week.</span>
+          "No reminder in the next week."
         )}
       </p>
-
-      <button
-        type="button"
-        className="min-h-11 w-full rounded-xl bg-surface-2 text-sm font-semibold disabled:opacity-50"
-        disabled={pushBusy}
-        onClick={() => void togglePush()}
-      >
-        {pushOn ? "Turn off notifications" : "Enable notifications"}
-      </button>
       {notice && (
         <p className="text-xs text-muted" role="status">
           {notice}

@@ -9,7 +9,7 @@ import { Collapsible } from "@/components/Collapsible";
 import { PrefGroup, PrefRow, Segmented, Switch } from "@/components/PreferenceControls";
 import { ReminderSettings } from "@/components/ReminderSettings";
 import { FeedbackForm, feedbackUser, useNewFeedbackReply } from "@/components/FeedbackForm";
-import { DEFAULT_REMINDERS, localDateKey, reminderSummary } from "@/lib/reminders";
+import { DEFAULT_REMINDERS, formatNext, localDateKey, nextReminder, useMarkedGymDates, useMarkedReminderTimes } from "@/lib/reminders";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 import { setRestSec } from "@/lib/workout";
@@ -47,7 +47,15 @@ export default function ProfilePage() {
   const { unit, weekStart, suggestions, rirPrompt } = local?.settings ?? DEFAULT_SETTINGS;
   const theme = normalizeTheme(local?.settings.theme);
   const reminders = local?.reminders ?? DEFAULT_REMINDERS;
-  const plannedDates = local?.plannedDates ?? [];
+  const markedDates = useMarkedGymDates(today);
+  const markedTimes = useMarkedReminderTimes(today);
+  const now = new Date();
+  const nextRem = nextReminder(reminders, now, markedDates, markedTimes);
+  const reminderSub = nextRem
+    ? `Next: ${formatNext(nextRem, now)}`
+    : reminders.days.length === 0 && markedDates.length === 0
+      ? "Off"
+      : "No reminder in the next week";
   const avatar = local?.avatar ?? null;
   const latestHeight = local?.height;
   const latestWeight = local?.weight;
@@ -216,7 +224,7 @@ export default function ProfilePage() {
         <p className="mt-2 text-[11px] text-muted">Changing weight adds an entry to Progress, Measurements.</p>
       </Collapsible>
 
-      <Collapsible grouped title="Reminders" icon={<Icon d={ICONS.bell} />} subtitle={reminderSummary(reminders, weekStart, plannedDates.length)}>
+      <Collapsible grouped title="Reminders" icon={<Icon d={ICONS.bell} />} subtitle={reminderSub}>
         <ReminderSettings />
       </Collapsible>
 

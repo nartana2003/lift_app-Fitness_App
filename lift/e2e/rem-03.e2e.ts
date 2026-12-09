@@ -38,7 +38,8 @@ test("settings saved with the old smart and behindNudge keys still load without 
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("06:30");
-  await expect(page.getByText("Next reminder")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
   await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Smart reminders" })).toHaveCount(0);
 

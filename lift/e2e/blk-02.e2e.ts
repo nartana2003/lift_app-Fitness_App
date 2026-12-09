@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { seedReminders } from "./reminders-helpers";
 
 // BLK-02: login return-to, push subscription and reminder cron routes. In e2e
 // Supabase is blank (local-only mode), so push stays "unavailable" and the
@@ -28,7 +29,9 @@ test("push routes are closed without keys or the cron secret", async ({ request 
 test("reminders still explain push is unavailable in local-only mode", async ({ page }) => {
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
+  await seedReminders(page, { days: [3], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await page.getByRole("button", { name: "Enable notifications" }).click();
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
+  await page.getByRole("switch", { name: "Workout reminders" }).click();
   await expect(page.getByText("Push notifications are not set up yet.", { exact: false })).toBeVisible();
 });
