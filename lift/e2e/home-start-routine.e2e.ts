@@ -53,10 +53,21 @@ test("with routines Start Workout lists them and starts the chosen one", async (
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Start Workout" }).click();
   const list = page.getByRole("group", { name: "Start from" });
-  await expect(list.getByRole("button", { name: "Empty workout" })).toBeVisible();
-  await expect(list.getByRole("button", { name: "E2E Push day" })).toHaveCount(0);
-  await list.getByRole("button", { name: "Start Routine" }).click();
-  await list.getByRole("button", { name: "E2E Push day" }).click();
+  await expect(list.getByRole("button", { name: /^Empty workout/ })).toBeVisible();
+  await expect(list.getByText("Start a routine")).toBeVisible();
+  await expect(list.getByRole("button", { name: /^E2E Push day/ })).toContainText("1 exercise");
+
+  // Tap outside and Escape both close the menu without starting anything.
+  await page.getByRole("button", { name: "Close start menu" }).click({ position: { x: 10, y: 10 } });
+  await expect(list).toHaveCount(0);
+  await page.getByRole("button", { name: "Start Workout" }).click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+
+  await page.getByRole("button", { name: "Start Workout" }).click();
+  await list.getByRole("button", { name: /^E2E Push day/ }).click();
 
   await expect(page).toHaveURL(/\/workout$/);
   // The routine's exercise card starts collapsed and shows its three sets once opened.

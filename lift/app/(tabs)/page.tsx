@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -27,7 +27,12 @@ export default function Home() {
   // Catch-up copies belong to their planned day, so the chooser leaves them out.
   const startable = routines.filter((r) => !isCatchUpRoutine(r.name));
   const [choosing, setChoosing] = useState(false);
-  const [pickingRoutine, setPickingRoutine] = useState(false);
+  useEffect(() => {
+    if (!choosing) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setChoosing(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [choosing]);
   const week = useLiveQuery(() => {
     const from = startOfWeek(new Date(), weekStart);
     return workoutsBetween(from, addDays(from, 7));
@@ -74,6 +79,8 @@ export default function Home() {
         </div>
       </section>
 
+      {choosing && !active && <button type="button" aria-label="Close start menu" tabIndex={-1} className="fixed inset-0 z-30 cursor-default bg-black/40" onClick={() => setChoosing(false)} />}
+
       {/* Floating action button above the tab bar, like Lyfta. Extras stack above it. */}
       <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-lg -translate-x-1/2 flex-col-reverse items-end gap-2 px-4 pointer-events-none [&>*]:pointer-events-auto">
         {active ? (
@@ -111,50 +118,44 @@ export default function Home() {
               )}
             </button>
             {choosing && (
-              <div className="card w-64 max-w-full p-3 space-y-1.5 shadow-lg" role="group" aria-label="Start from">
+              <div className="card max-h-[60vh] w-full overflow-y-auto shadow-lg" role="group" aria-label="Start from">
                 <button
-                  className="w-full text-left rounded-xl border border-border px-3 py-2.5 text-sm font-medium"
+                  className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left"
                   onClick={async () => {
                     await startWorkout();
                     router.push("/workout");
                   }}
                 >
-                  Empty workout
+                  <span className="grid size-[34px] flex-none place-items-center rounded-full bg-accent text-accent-ink">
+                    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </span>
+                  <span className="min-w-0 text-[15px] font-medium">
+                    Empty workout
+                    <span className="block text-xs font-normal text-muted">Add exercises as you go</span>
+                  </span>
                 </button>
-                <button
-                  className="w-full flex items-center justify-between rounded-xl border border-border px-3 py-2.5 text-sm font-medium"
-                  aria-expanded={pickingRoutine}
-                  onClick={() => setPickingRoutine(!pickingRoutine)}
-                >
-                  Start Routine
-                  <svg
-                    viewBox="0 0 24 24"
-                    className={`size-4 text-muted transition-transform ${pickingRoutine ? "rotate-180" : ""}`}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2.2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
+                <p className="border-t border-border px-4 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Start a routine</p>
+                {startable.map((r) => (
+                  <button
+                    key={r.id}
+                    className="flex min-h-[52px] w-full items-center gap-3 border-t border-border px-4 py-2 text-left"
+                    onClick={async () => {
+                      if (await startRoutine(r)) router.push("/workout");
+                    }}
                   >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </button>
-                {pickingRoutine && (
-                  <div className="space-y-1.5 pl-3" role="group" aria-label="Routines">
-                    {startable.map((r) => (
-                      <button
-                        key={r.id}
-                        className="w-full text-left rounded-xl border border-border px-3 py-2.5 text-sm font-medium"
-                        onClick={async () => {
-                          if (await startRoutine(r)) router.push("/workout");
-                        }}
-                      >
-                        {r.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                    <span className="min-w-0 flex-1 text-[15px] font-medium">
+                      <span className="block truncate">{r.name}</span>
+                      <span className="block text-xs font-normal text-muted">
+                        {r.exercises.length} {r.exercises.length === 1 ? "exercise" : "exercises"}
+                      </span>
+                    </span>
+                    <svg viewBox="0 0 24 24" className="size-[18px] flex-none text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="M9 6l6 6-6 6" />
+                    </svg>
+                  </button>
+                ))}
               </div>
             )}
           </>
