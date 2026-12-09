@@ -19,7 +19,7 @@ test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and sur
   await openReminders(page);
   await expect(page.getByRole("button", { name: /^Time for each day/ })).toHaveCount(0);
 
-  await seedReminders(page, { days: [3, 4], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await seedReminders(page, { days: [3, 4], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await openReminders(page);
   await page.getByLabel("Reminder time", { exact: true }).fill("18:30");
 
@@ -43,7 +43,7 @@ test("Wednesday 06:00 and Thursday 17:00 are kept apart from the default and sur
 
 test("Default puts a day back on the default time and changing the default moves only those days", async ({ page }) => {
   await openReminders(page);
-  await seedReminders(page, { days: [3, 4], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await seedReminders(page, { days: [3, 4], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await openReminders(page);
   await page.getByRole("button", { name: /^Time for each day/ }).click();
   await page.getByLabel("Time on Wed").fill("06:00");
@@ -63,7 +63,7 @@ test("Default puts a day back on the default time and changing the default moves
 test("there are no gym day chips, and stored days with their own time are kept", async ({ page }) => {
   await openReminders(page);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
-  await seedReminders(page, { days: [3], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: { 3: "06:00" } });
+  await seedReminders(page, { days: [3], time: "18:00", snoozeMin: 60, dayTimes: { 3: "06:00" } });
   await openReminders(page);
   await expect(page.getByLabel("Time on Wed")).toHaveValue("06:00");
   await expect(page.getByRole("checkbox")).toHaveCount(0);

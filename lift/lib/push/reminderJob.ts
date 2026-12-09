@@ -18,10 +18,8 @@
  * What it does:
  * sends the gym-day reminder push to every subscribed user whose reminder is
  * due (lib/push/schedule.ts). Subscriptions the push service reports gone
- * (404/410) are deleted. With `extras` (the route wires them) it also sends
- * the "behind on weekly goal" nudge (lib/push/nudges.ts)
- * and puts signed Skip today / Snooze buttons on planned-day pushes
- * (lib/push/reminderAction.ts).
+ * (404/410) are deleted. With `extras` (the route wires them) it puts signed
+ * Skip today / Snooze buttons on planned-day pushes (lib/push/reminderAction.ts).
  *
  * Order: CRON_SECRET bearer check (401) -> config check (503 unavailable when
  * VAPID or the service-role key is missing) -> load -> send. Data access is
@@ -29,9 +27,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCronAuthorized } from "../cronAuth";
-import type { CreditMuscles } from "../muscleCredit";
 import { adminConfiguredFrom, toPushSub, vapidConfiguredFrom, type PushEnv, type PushSub } from "./endpoint";
-import { behindDue, normalizeNudgeReminder, nudgePayload, reminderActions, type NudgeData } from "./nudges";
+import { normalizeNudgeReminder, reminderActions } from "./nudges";
 import { signActionToken } from "./reminderAction";
 import { DEFAULT_WINDOW_MIN, localParts, reminderDue, reminderPayload, safeTimeZone, shiftDate } from "./schedule";
 import type { PushSender } from "./send";
@@ -58,16 +55,8 @@ export type ReminderJobResult = { users: number; due: number; sent: number; fail
 /** Cap on pushes in one run, so a bad row set cannot fan out without limit. */
 export const MAX_SENDS_PER_RUN = 5000;
 
-/** Loads the nudge inputs (this week's sets, targets) per user. */
-export interface NudgeStore {
-  loadNudgeData(userIds: string[], now: Date): Promise<Map<string, NudgeData>>;
-}
-
 /** Optional parts of the job; without them only the gym-day reminder is sent, with no buttons. */
 export type ReminderJobExtras = {
-  nudges?: NudgeStore;
-  /** Muscles of an exercise id (for the "behind" nudge): a list is primary only, an exercise also credits its secondary muscles. */
-  muscleOf?: (exerciseId: string) => CreditMuscles | undefined;
   /** Signs a Skip / Snooze token for a user and local date. */
   signAction?: (userId: string, date: string) => string;
 };
@@ -82,14 +71,6 @@ export async function runReminderJob(
   const out: ReminderJobResult = { users: 0, due: 0, sent: 0, failed: 0, removed: 0 };
   const targets = await store.loadTargets(now);
   out.users = targets.length;
-  let nudgeData = new Map<string, NudgeData>();
-  if (extras.nudges && targets.length) {
-    try {
-      nudgeData = await extras.nudges.loadNudgeData(targets.map((t) => t.userId), now);
-    } catch {
-      // nudges are extra: the gym reminders still go out
-    }
-  }
   let budget = MAX_SENDS_PER_RUN;
   for (const t of targets) {
     const payloads: string[] = [];
@@ -101,11 +82,6 @@ export async function runReminderJob(
     if (due) {
       const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
       payloads.push(JSON.stringify(withActions(reminderPayload(due), date)));
-    }
-    const data = nudgeData.get(t.userId);
-    if (data) {
-      const behind = extras.muscleOf ? behindDue(t.reminders, data, extras.muscleOf, now, t.timezone, windowMin, t.dateTimes) : null;
-      if (behind) payloads.push(JSON.stringify(nudgePayload(behind)));
     }
     out.due += payloads.length;
     const gone = new Set<string>();
@@ -200,62 +176,12 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
   };
 }
 
-/** NudgeStore backed by the service-role Supabase client (server only). */
-export function supabaseNudgeStore(admin: SupabaseClient): NudgeStore {
-  return {
-    async loadNudgeData(userIds, now) {
-      const out = new Map<string, NudgeData>();
-      for (const id of userIds) out.set(id, { weekSets: [], targets: {} });
-      if (!userIds.length) return out;
-      const weekSince = now.getTime() - 8 * 864e5;
-      const { data: workouts, error } = await admin
-        .from("workouts")
-        .select("id, user_id, started_at")
-        .in("user_id", userIds)
-        .gte("started_at", new Date(weekSince).toISOString())
-        .order("started_at", { ascending: false })
-        .limit(MAX_ROWS);
-      if (error) throw new Error("workouts unavailable");
-      const startOf = new Map<string, { user: string; started_at: string }>();
-      for (const w of (workouts ?? []) as { id: unknown; user_id: unknown; started_at: unknown }[]) {
-        if (typeof w.id !== "string" || typeof w.user_id !== "string" || typeof w.started_at !== "string") continue;
-        if (!out.has(w.user_id)) continue;
-        if (Date.parse(w.started_at) >= weekSince) startOf.set(w.id, { user: w.user_id, started_at: w.started_at });
-      }
-
-      const { data: targets } = await admin.from("muscle_targets").select("user_id, muscle_group, weekly_sets").in("user_id", userIds).limit(MAX_ROWS);
-      for (const t of (targets ?? []) as { user_id: unknown; muscle_group: unknown; weekly_sets: unknown }[]) {
-        const d = typeof t.user_id === "string" ? out.get(t.user_id) : undefined;
-        if (d && typeof t.muscle_group === "string" && typeof t.weekly_sets === "number") d.targets[t.muscle_group] = t.weekly_sets;
-      }
-
-      const weekIds = [...startOf.keys()];
-      if (!weekIds.length) return out;
-      const { data: wes } = await admin.from("workout_exercises").select("id, workout_id, exercise_id").in("workout_id", weekIds).limit(MAX_ROWS);
-      const exOf = new Map<string, { user: string; started_at: string; exercise_id: string }>();
-      for (const we of (wes ?? []) as { id: unknown; workout_id: unknown; exercise_id: unknown }[]) {
-        const w = typeof we.workout_id === "string" ? startOf.get(we.workout_id) : undefined;
-        if (!w || typeof we.id !== "string" || typeof we.exercise_id !== "string") continue;
-        exOf.set(we.id, { ...w, exercise_id: we.exercise_id });
-      }
-      if (!exOf.size) return out;
-      const { data: sets } = await admin.from("sets").select("workout_exercise_id, is_warmup").in("workout_exercise_id", [...exOf.keys()]).limit(MAX_ROWS);
-      for (const s of (sets ?? []) as { workout_exercise_id: unknown; is_warmup: unknown }[]) {
-        const e = typeof s.workout_exercise_id === "string" ? exOf.get(s.workout_exercise_id) : undefined;
-        if (!e) continue;
-        out.get(e.user)?.weekSets.push({ started_at: e.started_at, exercise_id: e.exercise_id, is_warmup: s.is_warmup === true });
-      }
-      return out;
-    },
-  };
-}
-
 export type ReminderCronDeps = {
   env: PushEnv;
   store: () => ReminderStore;
   send: () => PushSender;
   now?: () => Date;
-  /** Nudges and notification buttons; see ReminderJobExtras. */
+  /** Notification buttons; see ReminderJobExtras. */
   extras?: () => ReminderJobExtras;
 };
 

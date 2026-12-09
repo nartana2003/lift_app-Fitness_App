@@ -15,6 +15,7 @@ test("no smart time suggestion without workout history; reminder time still edit
 
   await page.getByLabel("Reminder time").fill("07:30");
   await expect(page.getByLabel("Reminder time")).toHaveValue("07:30");
-  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Rest timer alerts" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Smart reminders" })).toHaveCount(0);
 });
