@@ -52,7 +52,14 @@ test("Edit opens Edit profile; changes show on Profile and survive a reload", as
 
   await edit.click();
   await expect(page).toHaveURL(/\/profile\/edit$/);
+  // The title is screen-reader only: the heading exists, the avatar sits right under the back row.
   await expect(page.getByRole("heading", { name: "Edit profile" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Edit profile" })).toHaveCount(1);
+  const back = await page.getByRole("link", { name: "Profile", exact: true }).first().boundingBox();
+  const avatarTop = await page.getByTestId("profile-avatar").boundingBox();
+  expect(back).not.toBeNull();
+  expect(avatarTop).not.toBeNull();
+  expect(avatarTop!.y - (back!.y + back!.height)).toBeLessThanOrEqual(80);
   // Still inside the Profile tab.
   await expect(page.getByRole("link", { name: "Profile", exact: true }).last()).toBeVisible();
 
