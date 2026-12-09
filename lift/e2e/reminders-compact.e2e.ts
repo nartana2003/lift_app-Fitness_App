@@ -47,10 +47,9 @@ test("hint leads the usual start by 30 minutes, Use sets the time, Gym days are 
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
 
-  // Switch rows and the full width notifications button.
-  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("switch", { name: "You're behind nudge" }).click();
-  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveAttribute("aria-checked", "false");
+  // Switch row and the full width notifications button.
+  await expect(page.getByRole("switch", { name: "Rest timer alerts" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveCount(0);
   const btn = page.getByRole("button", { name: "Enable notifications" });
   const box = await btn.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);

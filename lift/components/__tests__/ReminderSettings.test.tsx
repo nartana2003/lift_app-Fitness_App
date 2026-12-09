@@ -43,21 +43,21 @@ describe("ReminderSettings", () => {
     expect(input.closest("label")).toHaveClass("min-h-[52px]");
   });
 
-  it("saves the time and switches", async () => {
+  it("saves the time", async () => {
     render(<ReminderSettings />);
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:30" } });
     await waitFor(async () => expect((await stored())?.time).toBe("07:30"));
-    fireEvent.click(screen.getByRole("switch", { name: "You're behind nudge" }));
-    await waitFor(async () => expect((await stored())?.behindNudge).toBe(false));
   });
 
-  it("has no Smart reminders switch, and old saved smart settings still load", async () => {
-    await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true } });
+  it("has no Smart reminders or behind nudge switch, and old saved settings with those keys still load", async () => {
+    await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true, behindNudge: true } });
     render(<ReminderSettings />);
     expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Smart reminders" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Smart reminders/)).not.toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "You're behind nudge" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "You're behind nudge" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/behind/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("switch")).toHaveLength(1);
     expect(screen.getByRole("switch", { name: "Rest timer alerts" })).toBeInTheDocument();
   });
 
