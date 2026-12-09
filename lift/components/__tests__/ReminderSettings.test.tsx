@@ -34,7 +34,7 @@ describe("ReminderSettings", () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [3] });
     render(<ReminderSettings />);
     await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
-    expect(screen.queryByText(/Next reminder/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/^Next reminder:/)).toBeInTheDocument();
   });
 
   it("the time input is a compact control, not the big field tile", () => {
@@ -54,7 +54,7 @@ describe("ReminderSettings", () => {
   it("has no Smart reminders or behind nudge switch, and old saved settings with those keys still load", async () => {
     await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true, behindNudge: true } });
     render(<ReminderSettings />);
-    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
+    expect(await screen.findByText(/^Next reminder:/)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Smart reminders" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Smart reminders/)).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "You're behind nudge" })).not.toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("ReminderSettings with marked gym days", () => {
     expect(
       screen.getByText("Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan."),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Next reminder")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Next reminder:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Optional usual days/)).not.toBeInTheDocument();
     expect(screen.queryByText("Gym days")).not.toBeInTheDocument();
   });
@@ -99,8 +99,8 @@ describe("ReminderSettings with marked gym days", () => {
     render(<ReminderSettings />);
     expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();
     await markGymDay(plusDays(2));
-    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
-    expect(screen.queryByText("No reminder in the next week.")).not.toBeInTheDocument();
+    expect(await screen.findByText(/^Next reminder:/)).toBeInTheDocument();
+    expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument();
     await unmarkGymDay(plusDays(2));
     await waitFor(() => expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument());
   });
@@ -115,7 +115,7 @@ describe("ReminderSettings with marked gym days", () => {
   it("stores nothing new in the reminder settings", async () => {
     await markGymDay(plusDays(1));
     render(<ReminderSettings />);
-    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
+    expect(await screen.findByText(/^Next reminder:/)).toBeInTheDocument();
     expect(await stored()).toBeUndefined();
   });
 });
@@ -187,6 +187,9 @@ describe("ReminderSettings smart reminder time", () => {
     fireEvent.click(suggestedChip);
     await waitFor(async () => expect((await stored())?.time).toBe("06:00"));
     await waitFor(() => expect(screen.getByLabelText("Reminder time")).toHaveValue("06:00"));
+    expect(screen.getByRole("button", { name: "6:00 am" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "6:00 am" })).toHaveClass("chip-on");
+    expect(screen.getByRole("button", { name: "6:30 am" })).toHaveAttribute("aria-pressed", "false");
     // Both chips stay so the user can switch.
     fireEvent.click(usualChip);
     await waitFor(async () => expect((await stored())?.time).toBe("06:30"));

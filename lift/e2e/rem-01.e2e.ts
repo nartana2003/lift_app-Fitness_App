@@ -26,5 +26,5 @@ test("marking a date on the This Week strip gives a next reminder in Profile", a
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
-  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
 });

@@ -83,15 +83,16 @@ export function Segmented<T extends string | number>({
 }
 
 /** On/off switch. Space and Enter toggle (native button behaviour). */
-export function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] ${
+      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] ${
         checked ? "bg-accent" : "bg-border"
       }`}
     >

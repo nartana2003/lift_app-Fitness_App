@@ -38,6 +38,7 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
   await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText("Next: Today 11:59 pm");
   await openReminders(page);
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: Today 11:59 pm")).toBeVisible();
   await page.reload();
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText("Next: Today 11:59 pm");
@@ -67,7 +68,7 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
   await seedReminders(page, { days: [1], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
-  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
+  await expect(page.getByText("Next reminder: ")).toBeVisible();
   expect(errs).toEqual([]);
 });
 

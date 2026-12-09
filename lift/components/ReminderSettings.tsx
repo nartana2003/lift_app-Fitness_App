@@ -6,6 +6,7 @@ import {
   DAY_SHORT,
   formatClock,
   isValidTime,
+  formatNext,
   leadTime,
   nextReminder,
   localDateKey,
@@ -167,7 +168,8 @@ export function ReminderSettings() {
             <button
               key={t}
               type="button"
-              className="chip relative text-text before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']"
+              aria-pressed={r.time === t}
+              className={`${r.time === t ? "chip-on" : "chip text-text"} relative before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']`}
               onClick={() => void updateReminders((cur) => ({ ...cur, time: t }))}
             >
               {formatClock(t)}
@@ -224,9 +226,7 @@ export function ReminderSettings() {
 
       <PrefGroup label="Notifications">
         <PrefRow label="Workout reminders">
-          <span className={pushBusy ? "opacity-50" : undefined}>
-            <PrefSwitch label="Workout reminders" checked={pushOn} onChange={() => !pushBusy && void togglePush()} />
-          </span>
+          <PrefSwitch label="Workout reminders" checked={pushOn} disabled={pushBusy} onChange={() => void togglePush()} />
         </PrefRow>
         <PrefRow label="Rest timer alerts">
           <PrefSwitch label="Rest timer alerts" checked={restPushOn} onChange={toggleRestPush} />
@@ -236,8 +236,16 @@ export function ReminderSettings() {
       <p className="text-[11px] text-muted">
         Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan.
       </p>
-      <p className="text-sm text-muted empty:hidden" aria-live="polite">
-        {!next && (r.days.length === 0 && marked.length === 0 ? "Plan a day in Weekly Plan to get reminders." : "No reminder in the next week.")}
+      <p className="text-sm text-muted" aria-live="polite">
+        {next ? (
+          <>
+            Next reminder: <span className="font-semibold text-text">{formatNext(next, now)}</span>
+          </>
+        ) : r.days.length === 0 && marked.length === 0 ? (
+          "Plan a day in Weekly Plan to get reminders."
+        ) : (
+          "No reminder in the next week."
+        )}
       </p>
       {notice && (
         <p className="text-xs text-muted" role="status">

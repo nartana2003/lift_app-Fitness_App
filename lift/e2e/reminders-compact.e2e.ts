@@ -61,8 +61,14 @@ test("suggested chips lead the usual start by 30 minutes, tapping sets the time,
   await expect(usualChip).toBeVisible();
   const chipBox = (await chip.boundingBox())!;
   expect(chipBox.height).toBeGreaterThanOrEqual(28);
+  expect(chipBox.height).toBeLessThan(40);
+  // A single line (height under 40 means no wrap) and a hit area reaching 44px.
+  expect(await chip.evaluate((el) => getComputedStyle(el, "::before").top)).toBe("-8px");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
   await chip.click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(usualChip).toHaveAttribute("aria-pressed", "false");
   await usualChip.click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("18:14");
   await chip.click();
@@ -78,7 +84,9 @@ test("suggested chips lead the usual start by 30 minutes, tapping sets the time,
   await expect(page.getByRole("switch", { name: "You're behind nudge" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Enable notifications" })).toHaveCount(0);
   const sw = page.getByRole("switch", { name: "Workout reminders" });
-  expect((await sw.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+  // The switch is 24px tall with a pseudo-element hit area 10px above and below (44px).
+  expect(await sw.evaluate((el) => getComputedStyle(el, "::before").top)).toBe("-10px");
+  expect((await sw.boundingBox())!.height + 20).toBeGreaterThanOrEqual(44);
   await sw.click();
   await expect(page.getByText("Push notifications are not set up yet.", { exact: false })).toBeVisible();
   await expect(sw).toHaveAttribute("aria-checked", "false");

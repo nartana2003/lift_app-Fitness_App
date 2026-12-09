@@ -49,9 +49,10 @@ export default function ProfilePage() {
   const reminders = local?.reminders ?? DEFAULT_REMINDERS;
   const markedDates = useMarkedGymDates(today);
   const markedTimes = useMarkedReminderTimes(today);
-  const nextRem = nextReminder(reminders, new Date(), markedDates, markedTimes);
+  const now = new Date();
+  const nextRem = nextReminder(reminders, now, markedDates, markedTimes);
   const reminderSub = nextRem
-    ? `Next: ${formatNext(nextRem, new Date())}`
+    ? `Next: ${formatNext(nextRem, now)}`
     : reminders.days.length === 0 && markedDates.length === 0
       ? "Off"
       : "No reminder in the next week";

@@ -66,6 +66,8 @@ describe("ReminderSettings suggestion QA", () => {
     await waitFor(async () => expect((await stored())?.time).toBe("06:15"));
     expect(await stored()).toMatchObject({ days: [1, 3], dayTimes: { 1: "07:00" }, snoozeMin: 30 });
     expect(screen.getByLabelText("Reminder time")).toHaveValue("06:15");
+    expect(screen.getByRole("button", { name: "6:15 am" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText(/^Next reminder:/)).toBeInTheDocument();
   });
 
   it("the row stays when the time already equals the suggestion", async () => {

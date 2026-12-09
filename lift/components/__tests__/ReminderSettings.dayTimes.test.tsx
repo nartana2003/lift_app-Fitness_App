@@ -91,6 +91,6 @@ describe("Profile > Reminders: time for each day", () => {
     await screen.findByText("Time for each day");
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "07:30" } });
     await waitFor(async () => expect(await stored()).toMatchObject({ days: [5], time: "07:30", dayTimes: {} }));
-    expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Next reminder:/)).toBeInTheDocument();
   });
 });

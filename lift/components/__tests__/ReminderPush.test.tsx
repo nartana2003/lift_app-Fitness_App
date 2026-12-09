@@ -11,12 +11,14 @@ const push = vi.hoisted(() => ({
   enable: [] as unknown[],
   disabled: 0,
   synced: [] as unknown[],
+  hold: null as Promise<void> | null,
 }));
 vi.mock("@/lib/push/client", () => ({
   pushAvailable: () => push.available,
   currentPushState: async () => push.state,
   enablePush: async (r: unknown) => {
     push.enable.push(r);
+    await push.hold;
     return push.enableResult;
   },
   disablePush: async () => {
@@ -35,7 +37,7 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
   localStorage.clear();
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
-  Object.assign(push, { available: true, state: "off", enableResult: "on", enable: [], disabled: 0, synced: [] });
+  Object.assign(push, { available: true, state: "off", enableResult: "on", enable: [], disabled: 0, synced: [], hold: null });
 });
 
 describe("ReminderSettings push toggle", () => {
@@ -49,6 +51,21 @@ describe("ReminderSettings push toggle", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(PUSH_OFF));
     expect(push.disabled).toBe(1);
     expect(screen.getByRole("switch", { name: "Workout reminders" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("the Workout reminders switch is disabled while the request is in flight", async () => {
+    let release!: () => void;
+    push.hold = new Promise<void>((r) => (release = r));
+    render(<ReminderSettings />);
+    const sw = screen.getByRole("switch", { name: "Workout reminders" });
+    expect(sw).not.toBeDisabled();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw).toBeDisabled());
+    fireEvent.click(sw);
+    expect(push.enable).toHaveLength(1);
+    release();
+    await waitFor(() => expect(sw).not.toBeDisabled());
+    push.hold = null;
   });
 
   it.each(["denied", "signin", "error"] as const)("explains %s", async (res) => {
