@@ -61,8 +61,8 @@ test("running workout: Home has Resume, tab bar does not, Delete workout and swi
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(ticks).toHaveCount(2);
 
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Delete workout" }).click();
+  await page.getByRole("alertdialog", { name: "Delete this workout?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
 });
@@ -85,12 +85,14 @@ test("history card three-dot menu deletes a workout", async ({ page }) => {
 
   await expect(page.getByText("Delete me")).toBeVisible();
   await page.getByRole("button", { name: "Workout options" }).click();
-  page.once("dialog", (d) => d.dismiss());
   await page.getByRole("button", { name: "Delete workout" }).click();
+  const card = page.getByRole("alertdialog", { name: "Delete this workout?" });
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toHaveCount(0);
   await expect(page.getByText("Delete me")).toBeVisible();
 
   await page.getByRole("button", { name: "Workout options" }).click();
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Delete workout" }).click();
+  await card.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("Delete me")).toHaveCount(0);
 });

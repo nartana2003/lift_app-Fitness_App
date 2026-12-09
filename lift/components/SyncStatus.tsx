@@ -8,14 +8,16 @@ import { clearAppLocalStorage, OWNER_MISMATCH_EVENT, OWNER_OK_EVENT } from "@/li
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { syncPhotos } from "@/lib/offline/photoSync";
 import { isNeutralLabel, STUCK_AFTER_MS, syncLabel } from "@/lib/offline/syncLabel";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 export const ERASE_LABEL = "Sign out and erase local data on this device";
+export const ERASE_TITLE = "Sign out and erase this device?";
 export const ERASE_CONFIRM =
-  "This signs you out and deletes everything stored on this device, including changes from the other account that never synced. Continue?";
+  "This signs you out and deletes everything stored on this device, including changes from the other account that never synced.";
 
 /** Explicit, confirmed recovery when another account's unsent data blocks sync. */
 async function signOutAndErase() {
-  if (!window.confirm(ERASE_CONFIRM)) return;
+  if (!(await confirmDialog({ title: ERASE_TITLE, body: ERASE_CONFIRM, confirmLabel: "Erase", destructive: true }))) return;
   try {
     await supabaseBrowser().auth.signOut();
   } catch {

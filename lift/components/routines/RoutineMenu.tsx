@@ -4,6 +4,15 @@ import Link from "next/link";
 import { useState } from "react";
 import { deleteRoutine } from "@/lib/routines";
 import { toggleFavorite, useFavorites } from "@/lib/favorites";
+import { confirmDialog, type ConfirmOptions } from "@/components/ConfirmDialog";
+
+/** Asked before deleting a routine (here and in the routine editor). */
+export const DELETE_ROUTINE: ConfirmOptions = {
+  title: "Delete this routine?",
+  body: "Your logged workouts aren't affected.",
+  confirmLabel: "Delete",
+  destructive: true,
+};
 
 /** Bookmark and three dots on a routine card: save it to Favorites, or open a sheet to edit or delete it. */
 export function RoutineMenu({ id, name }: { id: string; name: string }) {
@@ -49,7 +58,7 @@ export function RoutineMenu({ id, name }: { id: string; name: string }) {
               type="button"
               className="btn-ghost w-full text-bad"
               onClick={async () => {
-                if (!confirm("Delete this routine? Your logged workouts aren't affected.")) return;
+                if (!(await confirmDialog(DELETE_ROUTINE))) return;
                 await deleteRoutine(id);
                 setOpen(false);
               }}
