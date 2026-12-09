@@ -38,7 +38,7 @@ export const REST_PUSH_UNAVAILABLE =
   "Rest timer alerts need push notifications, which are not set up yet. The in-app timer still chimes while Lift is open.";
 export const REST_PUSH_NEEDS_NOTIFICATIONS = "Rest timer alerts are on. Enable notifications below so they reach this phone.";
 
-/** Profile → Reminders: time, alerts and nudges. Saves on change. */
+/** Profile → Reminders: time and alerts. Saves on change. */
 export function ReminderSettings() {
   const r = useReminders();
   const { weekStart } = useSettings();
@@ -177,9 +177,6 @@ export function ReminderSettings() {
       <div className="rounded-xl border border-border divide-y divide-border">
         <PrefRow label="Rest timer alerts" hint="Ping this phone when rest ends with Lift closed">
           <PrefSwitch label="Rest timer alerts" checked={restPushOn} onChange={toggleRestPush} />
-        </PrefRow>
-        <PrefRow label="You're behind nudge" hint="Late in the week, if a muscle is short of its set target">
-          <PrefSwitch label="You're behind nudge" checked={r.behindNudge} onChange={(v) => void updateReminders((cur) => ({ ...cur, behindNudge: v }))} />
         </PrefRow>
       </div>
 

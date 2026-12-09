@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { reminderDue, timeForDate, normalizeServerReminder } from "../schedule";
-import { behindDue } from "../nudges";
 import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import type { PushSub } from "../endpoint";
@@ -78,20 +77,6 @@ describe("reminderDue with a time for one date", () => {
   });
   it("a skipped date stays skipped even with its own time", () => {
     expect(reminderDue({ ...weekday, skipDate: WED }, [WED], at("2026-10-14T09:10:00Z"), "UTC", 60, { [WED]: "09:00" })).toBeNull();
-  });
-});
-
-describe("nudges follow the day's time", () => {
-  const behind = { ...weekday, behindNudge: true };
-  const d = { weekSets: [], targets: { Biceps: 5 } };
-  const muscleOf = (id: string) => (id === "curl" ? ["Biceps"] : []);
-  it("'behind' on Thursday goes out at Thursday's own time", () => {
-    expect(behindDue(behind, d, muscleOf, at("2026-10-15T17:05:00Z"), "UTC")).toMatchObject({ kind: "behind", date: THU });
-    expect(behindDue(behind, d, muscleOf, at("2026-10-15T18:05:00Z"), "UTC")).toBeNull();
-  });
-  it("a date time moves 'behind' too", () => {
-    expect(behindDue(behind, d, muscleOf, at("2026-10-15T09:05:00Z"), "UTC", 60, { [THU]: "09:00" })).toMatchObject({ kind: "behind", date: THU });
-    expect(behindDue(behind, d, muscleOf, at("2026-10-15T17:05:00Z"), "UTC", 60, { [THU]: "09:00" })).toBeNull();
   });
 });
 

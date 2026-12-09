@@ -62,7 +62,7 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
   await expect(page.getByText("Gym days", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
-  await seedReminders(page, { days: [1], time: "18:00", behindNudge: true, snoozeMin: 60, dayTimes: {} });
+  await seedReminders(page, { days: [1], time: "18:00", snoozeMin: 60, dayTimes: {} });
   await page.getByRole("button", { name: /^Reminders/ }).click();
   await expect(page.getByText("Next reminder")).toBeVisible();
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);

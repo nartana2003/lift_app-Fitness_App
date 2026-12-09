@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { creditSets, fmtSets, SECONDARY_SET_CREDIT } from "../muscleCredit";
 import { intensityLevel } from "../bodyMap";
 import { goalProgress } from "../stats";
-import { behindDue } from "../push/nudges";
 import { periodStats, type WorkoutLite } from "../progress";
 
 const bench = { muscle_groups: ["Chest"], secondary_groups: ["Triceps", "Shoulders"] };
@@ -95,24 +94,5 @@ describe("periodStats credits secondary muscles", () => {
   it("a plain primary-only list still counts a full set per muscle", () => {
     const s = periodStats([wk("bench", 2)], ...range, () => ["Chest", "Triceps"]);
     expect(s.sets_by_muscle).toEqual({ Chest: 2, Triceps: 2 });
-  });
-});
-
-describe("behind nudge uses the same credit", () => {
-  const behind = { days: [3, 4], time: "18:00", dayTimes: { 3: "06:00", 4: "17:00" }, behindNudge: true };
-  const now = new Date("2026-10-15T17:05:00Z");
-  const set = (exercise_id: string) => ({ exercise_id, started_at: "2026-10-13T10:00:00Z", is_warmup: false });
-  const muscleOf = (id: string) => (id === "bench" ? bench : undefined);
-
-  it("counts half a set for secondary muscles when working out what is left", () => {
-    // 4 bench sets: Chest 4, Triceps 2, Shoulders 2. Targets 6 each: 2 + 4 + 4 = 10 sets left over 3 muscles.
-    const weekSets = Array.from({ length: 4 }, () => set("bench"));
-    const due = behindDue(behind, { weekSets, targets: { Chest: 6, Triceps: 6, Shoulders: 6 } }, muscleOf, now, "UTC");
-    expect(due).toMatchObject({ kind: "behind", setsLeft: 10, muscles: 3 });
-  });
-
-  it("is not behind when primary plus half credit reaches the targets", () => {
-    const weekSets = Array.from({ length: 4 }, () => set("bench"));
-    expect(behindDue(behind, { weekSets, targets: { Chest: 4, Triceps: 2, Shoulders: 2 } }, muscleOf, now, "UTC")).toBeNull();
   });
 });
