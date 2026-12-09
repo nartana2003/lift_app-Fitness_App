@@ -17,9 +17,10 @@ test("reminders section shows the next reminder for a stored usual day and expla
   await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await seedReminders(page, { days: [3], time: "18:00", snoozeMin: 60, dayTimes: {} });
+  await expect(page.getByRole("button", { name: /^Reminders/ })).toContainText(/Next: (Today|Tomorrow|\w{3}) 6:00 pm/);
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Next reminder")).toBeVisible();
+  await expect(page.getByText("Plan a day in Weekly Plan to get reminders.")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Enable notifications" }).click();
+  await page.getByRole("switch", { name: "Workout reminders" }).click();
   await expect(page.getByText("Push notifications are not set up yet.", { exact: false })).toBeVisible();
 });

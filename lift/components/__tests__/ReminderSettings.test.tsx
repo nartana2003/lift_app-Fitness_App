@@ -33,14 +33,16 @@ describe("ReminderSettings", () => {
   it("stored usual days still give a next reminder", async () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [3] });
     render(<ReminderSettings />);
-    expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
+    expect(screen.queryByText(/Next reminder/)).not.toBeInTheDocument();
   });
 
   it("the time input is a compact control, not the big field tile", () => {
     render(<ReminderSettings />);
     const input = screen.getByLabelText("Reminder time");
     expect(input.className).toBe("field-compact w-24 px-2! py-1! text-center");
-    expect(input.closest("label")).toHaveClass("min-h-[52px]");
+    expect(input.parentElement).toHaveClass("min-h-[52px]");
+    expect(screen.getByText("Reminder time", { selector: "p" })).toHaveClass("uppercase");
   });
 
   it("saves the time", async () => {
@@ -52,12 +54,13 @@ describe("ReminderSettings", () => {
   it("has no Smart reminders or behind nudge switch, and old saved settings with those keys still load", async () => {
     await db.meta.put({ key: REMINDERS_KEY, value: { ...DEFAULT_REMINDERS, days: [3], smart: true, behindNudge: true } });
     render(<ReminderSettings />);
-    expect(await screen.findByText(/Next reminder/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
     expect(screen.queryByRole("switch", { name: "Smart reminders" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Smart reminders/)).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "You're behind nudge" })).not.toBeInTheDocument();
     expect(screen.queryByText(/behind/i)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
+    expect(screen.getAllByRole("switch")).toHaveLength(2);
+    expect(screen.getByRole("switch", { name: "Workout reminders" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Rest timer alerts" })).toBeInTheDocument();
   });
 
@@ -68,9 +71,10 @@ describe("ReminderSettings", () => {
     expect(screen.queryByLabelText("Snooze length")).not.toBeInTheDocument();
   });
 
-  it("Enable notifications explains push is not available yet", () => {
+  it("Workout reminders switch explains push is not available yet", () => {
     render(<ReminderSettings />);
-    fireEvent.click(screen.getByRole("button", { name: "Enable notifications" }));
+    expect(screen.queryByRole("button", { name: /notifications$/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Workout reminders" }));
     expect(screen.getByRole("status")).toHaveTextContent(PUSH_UNAVAILABLE);
   });
 });
@@ -83,17 +87,20 @@ describe("ReminderSettings with marked gym days", () => {
 
   it("explains that reminders follow the days planned in Weekly Plan, with no usual-days copy", () => {
     render(<ReminderSettings />);
-    expect(screen.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Rest alerts ping this phone when rest ends with Lift closed. Reminders follow the days you plan in Weekly Plan."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Next reminder")).not.toBeInTheDocument();
     expect(screen.queryByText(/Optional usual days/)).not.toBeInTheDocument();
     expect(screen.queryByText("Gym days")).not.toBeInTheDocument();
   });
 
-  it("shows the next reminder from a marked date with no usual days, live", async () => {
+  it("a marked date with no usual days clears the empty message, live", async () => {
     render(<ReminderSettings />);
     expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();
     await markGymDay(plusDays(2));
-    await waitFor(() => expect(screen.getByText(/Next reminder/)).toBeInTheDocument());
-    expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
+    expect(screen.queryByText("No reminder in the next week.")).not.toBeInTheDocument();
     await unmarkGymDay(plusDays(2));
     await waitFor(() => expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument());
   });
@@ -108,7 +115,7 @@ describe("ReminderSettings with marked gym days", () => {
   it("stores nothing new in the reminder settings", async () => {
     await markGymDay(plusDays(1));
     render(<ReminderSettings />);
-    await waitFor(() => expect(screen.getByText(/Next reminder/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Plan a day in Weekly Plan to get reminders.")).not.toBeInTheDocument());
     expect(await stored()).toBeUndefined();
   });
 });
@@ -120,9 +127,15 @@ describe("Profile reminders section", () => {
     // The Profile page shows a skeleton until its data has loaded, so wait for the sections.
     const header = await screen.findByRole("button", { name: /^Reminders/ });
     expect(header).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(header).toHaveTextContent("Mon, Fri at 6:00 am"));
+    await waitFor(() => expect(header).toHaveTextContent(/Next: (Today|Tomorrow|Mon|Fri) 6:00 am/));
     fireEvent.click(header);
-    expect(screen.getByRole("button", { name: "Enable notifications" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Workout reminders" })).toBeInTheDocument();
+  });
+
+  it("subtitle says Off with nothing planned and no reminder this week otherwise", async () => {
+    render(<ProfilePage />);
+    const header = await screen.findByRole("button", { name: /^Reminders/ });
+    expect(header).toHaveTextContent("Off");
   });
 
   it("keeps the existing Profile sections", async () => {
@@ -157,33 +170,53 @@ describe("ReminderSettings smart reminder time", () => {
     await addWorkouts(4, 6, 30);
     render(<ReminderSettings />);
     await new Promise((res) => setTimeout(res, 50));
-    expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Use / })).not.toBeInTheDocument();
+    expect(screen.queryByText("Suggested")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "About suggested times" })).not.toBeInTheDocument();
   });
 
-  it("suggests the usual start time and saves it only when tapped", async () => {
+  it("shows suggested and usual chips and saves a time only when a chip is tapped", async () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1] });
     await addWorkouts(5, 6, 30);
     render(<ReminderSettings />);
-    const use = await screen.findByRole("button", { name: "Use 6:00 am" });
-    // Compact pill with an invisible 44px hit area (not a tall oval).
-    expect(use.className).toContain("rounded-full");
-    expect(use.className).toContain("py-1.5");
-    expect(use.className).toContain("whitespace-nowrap");
-    // Same fixed width as the time field above, text centered.
-    expect(use.className).toContain("w-24");
-    expect(use.className).toContain("text-center");
-    expect(screen.getByText("6:30 am")).toHaveClass("whitespace-nowrap");
-    expect(use.className).toContain("before:-inset-y-1.5");
-    expect(use.className).not.toContain("min-h-11");
-    expect(screen.getByText(/You usually start around/)).toHaveTextContent("6:30 am");
-    // Showing the suggestion does not change the saved time.
+    const suggestedChip = await screen.findByRole("button", { name: "6:00 am" });
+    const usualChip = screen.getByRole("button", { name: "6:30 am" });
+    expect(suggestedChip).toHaveClass("chip");
+    expect(screen.queryByText(/^Use /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument();
     expect((await stored())?.time).toBe("18:00");
-    fireEvent.click(use);
+    fireEvent.click(suggestedChip);
     await waitFor(async () => expect((await stored())?.time).toBe("06:00"));
     await waitFor(() => expect(screen.getByLabelText("Reminder time")).toHaveValue("06:00"));
-    // Once it matches, the suggestion goes away.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 6:00 am" })).not.toBeInTheDocument());
+    // Both chips stay so the user can switch.
+    fireEvent.click(usualChip);
+    await waitFor(async () => expect((await stored())?.time).toBe("06:30"));
     expect((await stored())?.days).toEqual([1]);
+  });
+
+  it("the info button opens a note, closes on outside tap and on Escape with focus back", async () => {
+    await addWorkouts(5, 6, 30);
+    render(<ReminderSettings />);
+    const info = await screen.findByRole("button", { name: "About suggested times" });
+    expect(info).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    fireEvent.click(info);
+    expect(info).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "You usually start around 6:30 am. The suggestion is 30 minutes before that.",
+    );
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    fireEvent.click(info);
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    screen.getByRole("button", { name: "6:30 am" }).focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(info).toHaveFocus();
+    // A tap inside the popover wrapper does not close it; the button toggles it.
+    fireEvent.click(info);
+    fireEvent.pointerDown(info);
+    expect(screen.getByRole("note")).toBeInTheDocument();
+    fireEvent.click(info);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

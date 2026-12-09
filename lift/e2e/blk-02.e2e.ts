@@ -29,6 +29,6 @@ test("reminders still explain push is unavailable in local-only mode", async ({ 
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await page.getByRole("button", { name: "Enable notifications" }).click();
+  await page.getByRole("switch", { name: "Workout reminders" }).click();
   await expect(page.getByText("Push notifications are not set up yet.", { exact: false })).toBeVisible();
 });
