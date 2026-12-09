@@ -102,7 +102,7 @@ export function ReminderSettings() {
         <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
           <span className="text-sm font-semibold">Reminder time</span>
           <input
-            className="field-compact"
+            className="field-compact w-24 px-2! py-1! text-center"
             type="time"
             value={r.time}
             onChange={(e) => {
@@ -118,7 +118,7 @@ export function ReminderSettings() {
             </span>
             <button
               type="button"
-              className="shrink-0 rounded-full bg-surface-2 border border-border px-3 py-1.5 text-xs font-semibold"
+              className="shrink-0 rounded-full bg-surface-2 border border-border px-2.5 py-1 text-xs font-semibold"
               onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
             >
               Use {suggested}

@@ -31,7 +31,8 @@ test("height, weight and reminder time save in compact rows and persist", async 
   const time = page.getByLabel("Reminder time", { exact: true });
   await time.fill("07:45");
   const box = (await time.boundingBox())!;
-  expect(box.height).toBeLessThan(44);
+  expect(box.height).toBeLessThan(40);
+  expect(box.width).toBeLessThanOrEqual(96);
   expect((await page.locator("label", { has: time }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 

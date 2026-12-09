@@ -333,8 +333,11 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
           <Bubble key={n} mine={r.from !== "developer"} body={r.body} date={r.created_at} />
         ))}
       </ul>
+      {/* Spacer so the last bubble clears the pinned reply bar. */}
+      <div className="h-24" aria-hidden />
+      <div className="fixed inset-x-0 bottom-[calc(3.5rem+max(env(safe-area-inset-bottom),8px))] z-30 mx-auto max-w-lg bg-bg px-4 pt-2">
       <form
-        className="mt-4 flex items-center gap-2"
+        className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (!off) void reply();
@@ -366,6 +369,7 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
       <p className="mt-1 min-h-4 text-xs text-muted" role="status">
         {err}
       </p>
+      </div>
     </>
   );
 }

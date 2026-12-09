@@ -39,7 +39,7 @@ describe("ReminderSettings", () => {
   it("the time input is a compact control, not the big field tile", () => {
     render(<ReminderSettings />);
     const input = screen.getByLabelText("Reminder time");
-    expect(input.className).toBe("field-compact");
+    expect(input.className).toBe("field-compact w-24 px-2! py-1! text-center");
     expect(input.closest("label")).toHaveClass("min-h-[52px]");
   });
 

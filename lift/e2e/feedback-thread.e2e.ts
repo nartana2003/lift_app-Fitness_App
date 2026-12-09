@@ -197,3 +197,22 @@ for (const width of [320, 390]) {
     expect(list.scrollWidth).toBeLessThanOrEqual(list.vw);
   });
 }
+
+test("the reply bar is pinned at the bottom, above the tab bar, with no sideways scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await fakeServer(page, [structuredClone(answered)]);
+  await page.goto("/profile/feedback/5");
+  await page.waitForLoadState("networkidle");
+  const input = page.getByLabel("Reply", { exact: true });
+  await expect(input).toBeVisible();
+  const nav = (await page.getByRole("navigation").boundingBox())!;
+  const box = (await input.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+  expect(nav.y - (box.y + box.height)).toBeLessThan(40);
+  expect(box.y).toBeGreaterThan(780 / 2);
+  await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Still pinned after the page scrolls.
+  await page.mouse.wheel(0, 400);
+  const after = (await input.boundingBox())!;
+  expect(Math.abs(after.y - box.y)).toBeLessThan(1);
+});
