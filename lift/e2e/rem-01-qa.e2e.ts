@@ -35,11 +35,11 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
 
   await openReminders(page);
   await expect(page.getByText("Next reminder")).toBeVisible();
-  await expect(page.getByText("Today 23:59")).toBeVisible();
+  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
   await page.reload();
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Today 23:59")).toBeVisible();
+  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
 
   // Unmark on the strip.
   await page.goto("/");
@@ -86,7 +86,7 @@ test("marking two dates shows the earlier one; works offline at 390px without ov
   await context.setOffline(true);
   await page.getByRole("link", { name: /profile/i }).first().click();
   await page.getByRole("button", { name: /^Reminders/ }).click();
-  await expect(page.getByText("Today 23:59")).toBeVisible();
+  await expect(page.getByText("Today 11:59 pm")).toBeVisible();
   await expect(page.getByRole("button", { name: "Skip today" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Snooze/ })).toHaveCount(0);
 

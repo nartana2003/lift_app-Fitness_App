@@ -106,8 +106,10 @@ describe("reminderSummary", () => {
 
 describe("formatClock", () => {
   it("formats a valid time and leaves junk alone", () => {
-    expect(formatClock("06:00")).toMatch(/6:00|06:00/);
-    expect(formatClock("17:30")).toMatch(/5:30|17:30/);
+    expect(formatClock("06:00")).toBe("6:00 am");
+    expect(formatClock("17:30")).toBe("5:30 pm");
+    expect(formatClock("00:05")).toBe("12:05 am");
+    expect(formatClock("12:00")).toBe("12:00 pm");
     expect(formatClock("nope")).toBe("nope");
   });
 });

@@ -35,10 +35,10 @@ test("hint leads the usual start by 30 minutes, Use sets the time, Gym days are 
   await expect(page.getByText("Reminders follow the days you plan in Weekly Plan.")).toBeVisible();
   await expect(page.getByText("Gym days", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
-  await expect(page.getByText(/You usually start around/)).toContainText("18:14");
+  await expect(page.getByText(/You usually start around/)).toContainText("6:14 pm");
   await expect(page.getByLabel("Reminder time")).toHaveValue("18:00");
 
-  await page.getByRole("button", { name: "Use 17:44" }).click();
+  await page.getByRole("button", { name: "Use 5:44 pm" }).click();
   await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
   await expect(page.getByText(/You usually start around/)).toHaveCount(0);
 

@@ -191,17 +191,16 @@ export function nextReminder(
   return best;
 }
 
-/** Pure: "HH:MM" as a short clock time in the user's format, e.g. "6:00 AM" or "18:00". */
+/** Pure: "HH:MM" as a 12-hour clock time with lowercase am/pm, e.g. "6:00 am" or "5:30 pm". */
 export function formatClock(time: string): string {
   if (!isValidTime(time)) return time;
   const [hh, mm] = time.split(":").map(Number);
-  return new Date(2000, 0, 1, hh, mm).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "am" : "pm"}`;
 }
 
-/** Pure: "Today 18:00", "Tomorrow 18:00" or "Mon 18:00" for the next-reminder line. */
+/** Pure: "Today 6:00 pm", "Tomorrow 6:00 pm" or "Mon 6:00 pm" for the next-reminder line. */
 export function formatNext(next: Date, now: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  const time = `${p(next.getHours())}:${p(next.getMinutes())}`;
+  const time = formatClock(`${String(next.getHours()).padStart(2, "0")}:${String(next.getMinutes()).padStart(2, "0")}`);
   const today = localDateKey(now);
   const tomorrow = localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const key = localDateKey(next);

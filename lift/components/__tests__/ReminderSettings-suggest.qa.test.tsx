@@ -29,15 +29,15 @@ describe("ReminderSettings suggestion QA", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/You usually start around/)).not.toBeInTheDocument();
     await db.workouts.add(row("w9", new Date(2026, 9, 20, 7, 30)));
-    expect(await screen.findByRole("button", { name: "Use 07:00" })).toBeInTheDocument();
-    expect(screen.getByText(/You usually start around/)).toHaveTextContent("You usually start around 07:30");
+    expect(await screen.findByRole("button", { name: "Use 7:00 am" })).toBeInTheDocument();
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("You usually start around 7:30 am");
   });
 
   it("a 00:10 usual start leads to 23:40 the evening before", async () => {
     await seed(5, 0, 10);
     render(<ReminderSettings />);
-    expect(await screen.findByRole("button", { name: "Use 23:40" })).toBeInTheDocument();
-    expect(screen.getByText(/You usually start around/)).toHaveTextContent("00:10");
+    expect(await screen.findByRole("button", { name: "Use 11:40 pm" })).toBeInTheDocument();
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("12:10 am");
   });
 
   it("only the 10 most recent workouts count", async () => {
@@ -47,7 +47,7 @@ describe("ReminderSettings suggestion QA", () => {
       ...Array.from({ length: 10 }, (_, i) => row(`n${i}`, new Date(2026, 9, 1 + i, 18, 0))),
     ]);
     render(<ReminderSettings />);
-    expect(await screen.findByRole("button", { name: "Use 17:30" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use 5:30 pm" })).toBeInTheDocument();
   });
 
   it("Gym days chips are gone", async () => {
@@ -60,7 +60,7 @@ describe("ReminderSettings suggestion QA", () => {
     await seed(6, 6, 45);
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1, 3], behindNudge: false, snoozeMin: 30 });
     render(<ReminderSettings />);
-    const use = await screen.findByRole("button", { name: "Use 06:15" });
+    const use = await screen.findByRole("button", { name: "Use 6:15 am" });
     fireEvent.click(use);
     fireEvent.click(use);
     await waitFor(async () => expect((await stored())?.time).toBe("06:15"));
@@ -72,16 +72,16 @@ describe("ReminderSettings suggestion QA", () => {
   it("suggestion returns if the user edits the time away again", async () => {
     await seed(5, 8, 0);
     render(<ReminderSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use 07:30" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 07:30" })).not.toBeInTheDocument());
+    fireEvent.click(await screen.findByRole("button", { name: "Use 7:30 am" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 7:30 am" })).not.toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("Reminder time"), { target: { value: "09:15" } });
-    expect(await screen.findByRole("button", { name: "Use 07:30" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use 7:30 am" })).toBeInTheDocument();
   });
 
   it("rendering the suggestion never writes settings", async () => {
     await seed(5, 8, 0);
     render(<ReminderSettings />);
-    await screen.findByRole("button", { name: "Use 07:30" });
+    await screen.findByRole("button", { name: "Use 7:30 am" });
     expect(await stored()).toBeUndefined();
   });
 });

@@ -165,15 +165,15 @@ describe("ReminderSettings smart reminder time", () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [1] });
     await addWorkouts(5, 6, 30);
     render(<ReminderSettings />);
-    const use = await screen.findByRole("button", { name: "Use 06:00" });
-    expect(screen.getByText(/You usually start around/)).toHaveTextContent("06:30");
+    const use = await screen.findByRole("button", { name: "Use 6:00 am" });
+    expect(screen.getByText(/You usually start around/)).toHaveTextContent("6:30 am");
     // Showing the suggestion does not change the saved time.
     expect((await stored())?.time).toBe("18:00");
     fireEvent.click(use);
     await waitFor(async () => expect((await stored())?.time).toBe("06:00"));
     await waitFor(() => expect(screen.getByLabelText("Reminder time")).toHaveValue("06:00"));
     // Once it matches, the suggestion goes away.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 06:00" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use 6:00 am" })).not.toBeInTheDocument());
     expect((await stored())?.days).toEqual([1]);
   });
 });

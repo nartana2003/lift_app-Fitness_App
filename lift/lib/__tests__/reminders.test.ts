@@ -98,9 +98,9 @@ describe("helpers", () => {
 
   it("formats the next-reminder line", () => {
     const now = at(21, 10);
-    expect(formatNext(at(21, 18), now)).toBe("Today 18:00");
-    expect(formatNext(at(22, 7, 5), now)).toBe("Tomorrow 07:05");
-    expect(formatNext(at(24, 18), now)).toBe("Sat 18:00");
+    expect(formatNext(at(21, 18), now)).toBe("Today 6:00 pm");
+    expect(formatNext(at(22, 7, 5), now)).toBe("Tomorrow 7:05 am");
+    expect(formatNext(at(24, 18), now)).toBe("Sat 6:00 pm");
   });
 });
 

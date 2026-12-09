@@ -58,5 +58,5 @@ test("Reminders row says Off with nothing planned and counts a planned day", asy
   await page.waitForLoadState("networkidle");
   await expect(header).toContainText("1 planned day at 18:00");
   await header.click();
-  await expect(page.getByText(/Next reminder Tomorrow 18:00/)).toBeVisible();
+  await expect(page.getByText(/Next reminder Tomorrow 6:00 pm/)).toBeVisible();
 });

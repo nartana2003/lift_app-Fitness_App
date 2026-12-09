@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSettings } from "@/lib/settings";
 import {
   DAY_SHORT,
+  formatClock,
   formatNext,
   isValidTime,
   localDateKey,
@@ -114,14 +115,14 @@ export function ReminderSettings() {
         {suggested && usual && (
           <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-1.5">
             <span className="text-[11px] text-muted">
-              You usually start around <span className="font-semibold">{usual}</span>
+              You usually start around <span className="font-semibold">{formatClock(usual)}</span>
             </span>
             <button
               type="button"
               className="shrink-0 min-h-11 rounded-full bg-surface-2 border border-border px-3 text-xs font-semibold"
               onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
             >
-              Use {suggested}
+              Use {formatClock(suggested)}
             </button>
           </div>
         )}
