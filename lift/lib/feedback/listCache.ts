@@ -88,6 +88,28 @@ export function resetFeedbackList(): void {
 /** A reply is taken unless the issue is fixed or closed (an unknown status leaves it to the server). */
 export const canReply = (status: FeedbackListItem["status"]) => status !== "fixed" && status !== "closed";
 
+/** "Your messages" filter chips. Fixed also holds closed (and any non-open) messages, so there are only three. */
+export type FeedbackFilter = "all" | "open" | "fixed";
+/** Rows shown at first and after a filter change, and how many each "Show more" adds. */
+export const FEEDBACK_FIRST = 5;
+export const FEEDBACK_STEP = 10;
+
+/** Open messages first, then newest first (the higher issue number on a tie). */
+export function sortFeedback(items: FeedbackListItem[]): FeedbackListItem[] {
+  const rank = (i: FeedbackListItem) => (i.status === "open" ? 0 : 1);
+  return [...items].sort((a, b) => rank(a) - rank(b) || Date.parse(b.created_at) - Date.parse(a.created_at) || b.number - a.number);
+}
+
+export const matchesFilter = (i: FeedbackListItem, f: FeedbackFilter) => f === "all" || (f === "open") === (i.status === "open");
+
+export function feedbackCounts(items: FeedbackListItem[]): Record<FeedbackFilter, number> {
+  const open = items.filter((i) => i.status === "open").length;
+  return { all: items.length, open, fixed: items.length - open };
+}
+
+/** Rows after a tap on the bottom row: 10 more, or back to the first 5 once all `total` are showing. */
+export const nextShown = (shown: number, total: number) => (shown >= total ? FEEDBACK_FIRST : shown + FEEDBACK_STEP);
+
 /** Profile link that opens the Feedback compose box as a follow-up to issue `n`. */
 export const followUpHref = (n: number) => `/profile?feedback=open&followup=${n}`;
 

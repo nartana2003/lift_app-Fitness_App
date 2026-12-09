@@ -24,6 +24,13 @@ export const MAX_FEEDBACK_BYTES = 16_384;
 export const MAX_TITLE_CHARS = 60;
 export const FEEDBACK_LABELS = ["feedback", "not planned"] as const;
 export const DEFAULT_FEEDBACK_REPO = "nartana2003/lift_app-Fitness_App";
+/** Most messages the list returns (newest first); older ones are not shown. */
+export const MAX_FEEDBACK_LIST = 100;
+/** GitHub's largest page, and how many pages of feedback issues the list reads at most (the newest 1000). */
+export const GITHUB_PAGE_SIZE = 100;
+export const MAX_GITHUB_PAGES = 10;
+/** Most per-issue comment reads the list has in flight at once. */
+export const MAX_COMMENT_FETCHES = 8;
 
 export type FeedbackIssue = { title: string; body: string; labels: string[] };
 export type FeedbackStatus = "open" | "fixed" | "closed" | "unknown";
@@ -45,7 +52,8 @@ export interface FeedbackStore {
 
 export interface FeedbackGithub {
   create(issue: FeedbackIssue): Promise<number>;
-  states(): Promise<GithubIssueState[]>;
+  /** One page (1-based, GITHUB_PAGE_SIZE per page) of the repo's feedback issues, newest first. */
+  states(page: number): Promise<GithubIssueState[]>;
   comments(issueNumber: number): Promise<GithubComment[]>;
   /** One issue's state, read fresh (a reply is only taken while it is open). */
   state(issueNumber: number): Promise<GithubIssueState>;
@@ -112,6 +120,31 @@ export function feedbackStatus(issue: GithubIssueState | undefined): FeedbackSta
   return "unknown";
 }
 
+/**
+ * GitHub states of the issues in `wanted`. Feedback issues are listed repo-wide, newest
+ * first, so one user's older issues can sit past the first page: pages are read until
+ * every wanted issue is found, a page ends below the oldest wanted number (issue numbers
+ * only grow), the list ends (a short page), or MAX_GITHUB_PAGES is reached. Anything not
+ * found by then (deleted, moved, or older than the newest 1000 feedback issues) is left
+ * out, so it shows as "Status unavailable"; so is everything when page 1 fails, while a
+ * later page that fails keeps what was found. `first` lets page 1 start before `wanted` is known.
+ */
+export async function collectStates(wanted: number[], page: (n: number) => Promise<GithubIssueState[]>, first = page(1)): Promise<GithubIssueState[]> {
+  const missing = new Set(wanted);
+  const oldest = Math.min(...wanted);
+  const out: GithubIssueState[] = [];
+  for (let p = 1; missing.size; p++) {
+    // A later page that fails keeps what the earlier pages found.
+    const batch = p === 1 ? await first : await page(p).catch(() => null);
+    if (!batch) break;
+    for (const s of batch) {
+      if (missing.delete(s.number)) out.push(s);
+    }
+    if (batch.length < GITHUB_PAGE_SIZE || p >= MAX_GITHUB_PAGES || batch.some((s) => s.number < oldest)) break;
+  }
+  return out;
+}
+
 const feedbackConfigured = (env: FeedbackEnv) => Boolean(env.GITHUB_FEEDBACK_TOKEN?.trim());
 
 async function signedInUser(deps: FeedbackDeps): Promise<{ id: string } | null> {
@@ -157,33 +190,41 @@ export async function handleFeedbackSubmit(req: Request, deps: FeedbackDeps): Pr
 export async function handleFeedbackList(deps: FeedbackDeps): Promise<Response> {
   if (!supabaseConfiguredFrom(deps.env)) return Response.json({ items: [] });
   if (!(await signedInUser(deps))) return aiUnauthorized();
-  // The rows and the GitHub states are read side by side, not one after the other:
-  // each is a network round trip and the list waits on both.
-  const statesP: Promise<GithubIssueState[]> = feedbackConfigured(deps.env)
-    ? Promise.resolve()
-        .then(() => deps.github().states())
-        .catch(() => []) // every item shows as unknown
-    : Promise.resolve([]);
+  // The rows and the first page of GitHub states are read side by side, not one after the
+  // other: each is a network round trip and the list waits on both.
+  const page = (n: number) => Promise.resolve().then(() => deps.github().states(n));
+  const firstPage = feedbackConfigured(deps.env) ? page(1) : null;
+  firstPage?.catch(() => {}); // handled below; no unhandled rejection when the store fails first
   let rows: FeedbackRow[];
   try {
     rows = await (await deps.store()).list();
   } catch {
     return Response.json({ error: "failed" }, { status: 500 });
   }
-  const states = rows.length ? await statesP : [];
+  const states =
+    firstPage && rows.length
+      ? await collectStates(
+          rows.map((r) => r.issue_number),
+          page,
+          firstPage,
+        ).catch(() => []) // every item shows as unknown
+      : [];
   const byNumber = new Map(states.map((s) => [s.number, s]));
-  // One call per issue that has comments; a failed one just shows no replies.
+  // One call per issue that has comments, at most MAX_COMMENT_FETCHES at a time (GitHub's
+  // secondary limit dislikes bursts); a failed one just shows no replies.
   const owner = repoOwner(deps.env);
-  const threads = await Promise.all(
-    rows.map(async (r) => {
-      if (!byNumber.get(r.issue_number)?.comments) return [];
+  const threads: FeedbackReply[][] = rows.map(() => []);
+  const todo = rows.flatMap((r, i) => (byNumber.get(r.issue_number)?.comments ? [i] : []));
+  const worker = async () => {
+    for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
       try {
-        return buildReplies(await deps.github().comments(r.issue_number), owner);
+        threads[i] = buildReplies(await deps.github().comments(rows[i].issue_number), owner);
       } catch {
-        return [];
+        // no replies shown for this one
       }
-    }),
-  );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(MAX_COMMENT_FETCHES, todo.length) }, worker));
   const items: FeedbackItem[] = rows.map((r, i) => ({
     number: r.issue_number,
     message: r.message,
@@ -237,8 +278,8 @@ export function githubFeedback(token: string, repo: string, fetchFn: typeof fetc
       if (typeof data.number !== "number") throw new Error("github: no issue number");
       return data.number;
     },
-    async states() {
-      const res = await fetchFn(`${base}?labels=feedback&state=all&per_page=100`, { headers });
+    async states(page) {
+      const res = await fetchFn(`${base}?labels=feedback&state=all&sort=created&direction=desc&per_page=${GITHUB_PAGE_SIZE}&page=${page}`, { headers });
       if (!res.ok) throw new Error(`github ${res.status}`);
       const data = (await res.json()) as unknown;
       if (!Array.isArray(data)) throw new Error("github: not a list");
@@ -282,7 +323,7 @@ export function supabaseFeedbackStore(client: SupabaseClient): FeedbackStore {
         .from("feedback")
         .select("issue_number, message, created_at")
         .order("created_at", { ascending: false })
-        .limit(20);
+        .limit(MAX_FEEDBACK_LIST);
       if (error) throw new Error("select failed");
       return (data ?? []) as FeedbackRow[];
     },

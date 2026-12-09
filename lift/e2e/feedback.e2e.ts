@@ -61,6 +61,64 @@ test("lists past feedback with Open and Fixed status", async ({ page }) => {
   await expect(list.getByText("Open")).not.toHaveClass(/bg-accent/);
 });
 
+test("more than 5 messages: open first, filter chips with counts, Show more and Show less at 390px", async ({ page }) => {
+  // 1 open and 12 fixed or closed, newest is a fixed one.
+  const items = [
+    { number: 1, message: "Weekly snapshot seems off", created_at: "2026-10-01T10:00:00Z", status: "open" },
+    ...Array.from({ length: 12 }, (_, k) => ({
+      number: 10 + k,
+      message: `Fixed thing ${k}`,
+      created_at: new Date(Date.UTC(2026, 10, 1 + k)).toISOString(),
+      status: k === 0 ? "closed" : "fixed",
+    })),
+  ];
+  await page.route("**/api/feedback", (route) => route.fulfill({ json: { items } }));
+  await openFeedback(page);
+  const list = page.getByRole("list", { name: "Your feedback" });
+  const rows = list.getByRole("link");
+  const chips = page.getByRole("group", { name: "Filter messages" });
+  const chip = (name: string) => chips.getByRole("button", { name });
+
+  // First 5, the open one on top, then newest first.
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText("Weekly snapshot seems off");
+  await expect(rows.nth(1)).toContainText("Fixed thing 11");
+  await expect(chip("All 13")).toHaveAttribute("aria-pressed", "true");
+  await expect(chip("Open 1")).toHaveAttribute("aria-pressed", "false");
+  await expect(chip("Fixed 12")).toHaveAttribute("aria-pressed", "false");
+
+  // Show more adds 10 at a time, then turns into Show less.
+  await page.getByRole("button", { name: "Show more 8 more" }).click();
+  await expect(rows).toHaveCount(13);
+  await page.getByRole("button", { name: "Show less" }).click();
+  await expect(rows).toHaveCount(5);
+
+  // Open filter: only the open message, no bottom row.
+  await page.getByRole("button", { name: "Show more 8 more" }).click();
+  await chip("Open 1").click();
+  await expect(chip("Open 1")).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /Show (more|less)/ })).toHaveCount(0);
+
+  // Fixed filter (closed counts here too) starts again at 5.
+  await chip("Fixed 12").click();
+  await expect(rows).toHaveCount(5);
+  await expect(list.getByText("Closed")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show more 7 more" }).click();
+  await expect(rows).toHaveCount(12);
+  await expect(list.getByText("Closed")).toBeVisible();
+  await expect(list.getByText("Open")).toHaveCount(0);
+
+  // Nothing overflows or scrolls sideways at 390px.
+  const box = await chip("Fixed 12").boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  // A row still opens its thread.
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/profile\/feedback\/21$/);
+});
+
 test("real route: 503 without a token, empty list in local-only mode", async ({ request }) => {
   const post = await request.post("/api/feedback", { data: { message: "hi" } });
   expect(post.status()).toBe(503);

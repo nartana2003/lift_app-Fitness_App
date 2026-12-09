@@ -105,9 +105,13 @@ describe("FeedbackForm", () => {
     expect(list.textContent).toContain("Timer sound");
     expect(list.textContent).not.toContain("more detail");
     const links = within(list).getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/profile/feedback/2", "/profile/feedback/1", "/profile/feedback/3", "/profile/feedback/4"]);
+    // Open first, then newest first (the higher number on a tie).
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/profile/feedback/1", "/profile/feedback/2", "/profile/feedback/4", "/profile/feedback/3"]);
     for (const a of links) expect(a.className).toContain("min-h-[52px]");
-    expect(within(links[0]).getByText(fullDate("2026-11-02T10:00:00Z"))).toBeInTheDocument();
+    // Four messages: no filter chips and no Show more row.
+    expect(screen.queryByRole("group", { name: "Filter messages" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
+    expect(within(links[1]).getByText(fullDate("2026-11-02T10:00:00Z"))).toBeInTheDocument();
     expect(screen.getByText("Fixed").className).toContain("bg-accent");
     for (const t of ["Open", "Closed", "Status unavailable"]) {
       expect(screen.getByText(t).className).not.toContain("bg-accent");
@@ -491,5 +495,115 @@ describe("FeedbackForm saved list (issue: list showed about 10 s after opening)"
     expect(screen.queryByText("Your messages")).toBeNull();
     expect(screen.queryByText("Not mine")).toBeNull();
     answer(Response.json({ items: [] }));
+  });
+});
+
+describe("FeedbackForm list filters and Show more", () => {
+  // 1 open (newest by number 1, oldest date) and `fixed` fixed or closed ones, one day apart.
+  const many = (fixed: number) => [
+    { number: 1, message: "Open one", created_at: "2026-01-01T10:00:00Z", status: "open" },
+    ...Array.from({ length: fixed }, (_, k) => ({
+      number: 100 + k,
+      message: `Done ${k}`,
+      created_at: new Date(Date.UTC(2026, 10, 1 + k)).toISOString(),
+      status: k % 3 === 0 ? "closed" : "fixed",
+    })),
+  ];
+  const rows = () => within(screen.getByRole("list", { name: "Your feedback" })).getAllByRole("link");
+  const chip = (name: RegExp) => screen.getByRole("button", { name });
+
+  beforeEach(() => localStorage.removeItem("lift.feedbackSeen"));
+
+  it("shows no chips and no Show more with exactly 5 messages", async () => {
+    getReply = { status: 200, body: { items: many(4) } };
+    render(<FeedbackForm />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(screen.queryByRole("group", { name: "Filter messages" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
+  });
+
+  it("past 5 shows All, Open and Fixed chips with counts as pressable buttons, All on", async () => {
+    getReply = { status: 200, body: { items: many(7) } };
+    render(<FeedbackForm />);
+    const group = await screen.findByRole("group", { name: "Filter messages" });
+    const chips = within(group).getAllByRole("button");
+    expect(chips.map((b) => b.textContent)).toEqual(["All 8", "Open 1", "Fixed 7"]);
+    expect(chips.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
+    expect(chips[0].className).toContain("chip-on");
+    expect(chips[1].className).not.toContain("chip-on");
+    // 44px tap area on a compact chip.
+    for (const b of chips) expect(b.className).toContain("before:-inset-y-2");
+    // The chips sit under the label, above the list.
+    expect(screen.getByText("Your messages").compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows 5 with the open one first, then Show more adds 10 at a time, then Show less", async () => {
+    getReply = { status: 200, body: { items: many(19) } };
+    render(<FeedbackForm />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(rows()[0].textContent).toContain("Open one");
+    // Then newest first.
+    expect(rows()[1].textContent).toContain("Done 18");
+    fireEvent.click(screen.getByRole("button", { name: "Show more 15 more" }));
+    expect(rows()).toHaveLength(15);
+    fireEvent.click(screen.getByRole("button", { name: "Show more 5 more" }));
+    expect(rows()).toHaveLength(20);
+    const less = screen.getByRole("button", { name: "Show less" });
+    expect(less.className).toContain("min-h-12");
+    fireEvent.click(less);
+    expect(rows()).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Show more 15 more" })).toBeInTheDocument();
+  });
+
+  it("filters to Open or Fixed and resets to the first 5 on a filter change", async () => {
+    getReply = { status: 200, body: { items: many(12) } };
+    render(<FeedbackForm />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    fireEvent.click(screen.getByRole("button", { name: "Show more 8 more" }));
+    expect(rows()).toHaveLength(13);
+
+    fireEvent.click(chip(/^Open 1$/));
+    expect(chip(/^Open 1$/)).toHaveAttribute("aria-pressed", "true");
+    expect(chip(/^All 13$/)).toHaveAttribute("aria-pressed", "false");
+    expect(rows().map((a) => a.textContent)).toEqual([expect.stringContaining("Open one")]);
+    expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
+
+    fireEvent.click(chip(/^Fixed 12$/));
+    expect(rows()).toHaveLength(5);
+    for (const r of rows()) expect(r.textContent).toMatch(/Fixed|Closed/);
+    expect(screen.getByRole("button", { name: "Show more 7 more" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show more 7 more" }));
+    expect(rows()).toHaveLength(12);
+
+    // Back to All starts again at 5.
+    fireEvent.click(chip(/^All 13$/));
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("shows a short muted line when a filter has no messages", async () => {
+    getReply = { status: 200, body: { items: many(6).filter((i) => i.status !== "open") } };
+    render(<FeedbackForm />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open 0$/ }));
+    const empty = screen.getByText("No open messages.");
+    expect(empty.className).toContain("text-muted");
+    expect(screen.queryByRole("list", { name: "Your feedback" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
+  });
+
+  it("shows the fixed empty line when every message is open", async () => {
+    getReply = { status: 200, body: { items: many(6).map((i) => ({ ...i, status: "open" })) } };
+    render(<FeedbackForm />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Fixed 0$/ }));
+    expect(screen.getByText("No fixed messages.")).toBeInTheDocument();
+  });
+
+  it("keeps the new-reply dot on rows past the first 5", async () => {
+    const items = many(7).map((i) => (i.number === 100 ? { ...i, replies: [{ from: "developer", body: "On it", created_at: "2026-12-01T10:00:00Z" }] } : i));
+    getReply = { status: 200, body: { items } };
+    render(<FeedbackForm />);
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(screen.queryByText(/new reply/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show more 3 more" }));
+    expect(screen.getByRole("link", { name: /Done 0/ }).textContent).toContain("new reply");
   });
 });

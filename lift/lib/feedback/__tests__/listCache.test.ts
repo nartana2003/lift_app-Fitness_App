@@ -1,5 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { canReply, followUpHref, followUpText, FEEDBACK_CACHE_KEY, FEEDBACK_REUSE_MS, loadFeedbackList, readFeedbackCache, resetFeedbackList, writeFeedbackCache, type FeedbackListItem } from "../listCache";
+import {
+  canReply,
+  FEEDBACK_CACHE_KEY,
+  FEEDBACK_FIRST,
+  FEEDBACK_REUSE_MS,
+  FEEDBACK_STEP,
+  feedbackCounts,
+  followUpHref,
+  followUpText,
+  loadFeedbackList,
+  matchesFilter,
+  nextShown,
+  readFeedbackCache,
+  resetFeedbackList,
+  sortFeedback,
+  writeFeedbackCache,
+  type FeedbackListItem,
+} from "../listCache";
 
 function memoryStore() {
   const m = new Map<string, string>();
@@ -99,5 +116,46 @@ describe("closed feedback threads", () => {
     for (const q of ["", "?feedback=open", "?followup=", "?followup=0", "?followup=05", "?followup=5.0", "?followup=-5", "?followup=%205", "?followup=1234567890", "?followup=<b>"]) {
       expect(followUpText(q), q).toBe("");
     }
+  });
+});
+
+describe("Your messages: sort, chips and paging", () => {
+  const at = (n: number, status: FeedbackListItem["status"], created_at: string): FeedbackListItem => ({ number: n, message: `m${n}`, created_at, status });
+
+  it("puts open messages first, then newest first, then the higher number on a tie", () => {
+    const items = [
+      at(1, "fixed", "2026-12-09T10:00:00Z"),
+      at(2, "open", "2026-11-01T10:00:00Z"),
+      at(3, "closed", "2026-12-01T10:00:00Z"),
+      at(4, "open", "2026-12-05T10:00:00Z"),
+      at(5, "unknown", "2026-12-01T10:00:00Z"),
+    ];
+    expect(sortFeedback(items).map((i) => i.number)).toEqual([4, 2, 1, 5, 3]);
+    // The input is left as it was.
+    expect(items.map((i) => i.number)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("compares dates as times, not text", () => {
+    const items = [at(1, "fixed", "2026-12-01T10:00:00.5+00:00"), at(2, "fixed", "2026-12-01T11:00:00Z")];
+    expect(sortFeedback(items).map((i) => i.number)).toEqual([2, 1]);
+  });
+
+  it("counts All, Open and Fixed, with closed and unknown under Fixed", () => {
+    const items = [at(1, "open", "x"), at(2, "fixed", "x"), at(3, "closed", "x"), at(4, "unknown", "x"), at(5, "open", "x")];
+    expect(feedbackCounts(items)).toEqual({ all: 5, open: 2, fixed: 3 });
+    expect(feedbackCounts([])).toEqual({ all: 0, open: 0, fixed: 0 });
+    expect(items.filter((i) => matchesFilter(i, "fixed")).map((i) => i.number)).toEqual([2, 3, 4]);
+    expect(items.filter((i) => matchesFilter(i, "open")).map((i) => i.number)).toEqual([1, 5]);
+    expect(items.filter((i) => matchesFilter(i, "all"))).toHaveLength(5);
+  });
+
+  it("shows 5, adds 10 per tap, and goes back to 5 once all are showing", () => {
+    expect([FEEDBACK_FIRST, FEEDBACK_STEP]).toEqual([5, 10]);
+    // 20 messages: two taps to see them all, the third collapses.
+    expect(nextShown(5, 20)).toBe(15);
+    expect(nextShown(15, 20)).toBe(25);
+    expect(nextShown(25, 20)).toBe(5);
+    expect(nextShown(20, 20)).toBe(5);
+    expect(nextShown(5, 8)).toBe(15);
   });
 });
