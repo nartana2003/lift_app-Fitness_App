@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createRateLimiter } from "../../ai/guard";
 import {
   buildFeedbackIssue,
+  collectStates,
+  GITHUB_PAGE_SIZE,
+  MAX_COMMENT_FETCHES,
+  MAX_FEEDBACK_LIST,
+  MAX_GITHUB_PAGES,
   feedbackStatus,
   githubFeedback,
   handleFeedbackList,
@@ -255,6 +260,50 @@ describe("handleFeedbackList", () => {
     expect(items[0].status).toBe("open");
   });
 
+  it("finds a user's older issue past the first page of repo-wide feedback issues", async () => {
+    // 250 feedback issues in the repo (250 down to 1); this user owns 240 and 7.
+    const repo = Array.from({ length: 250 }, (_, k) => ({ number: 250 - k, state: "closed", state_reason: "completed" }));
+    const pages: number[] = [];
+    const { deps, rows } = setup({}, { states: async (p) => (pages.push(p), repo.slice((p - 1) * GITHUB_PAGE_SIZE, p * GITHUB_PAGE_SIZE)) });
+    rows.push(row(240), row(7));
+    const { items } = await (await handleFeedbackList(deps)).json();
+    expect(items.map((i: { status: string }) => i.status)).toEqual(["fixed", "fixed"]);
+    expect(pages).toEqual([1, 2, 3]);
+  });
+
+  it("returns only the user's own rows, never other issues from the GitHub list", async () => {
+    const { deps, rows } = setup({}, { states: async () => [{ number: 9, state: "open" }, { number: 8, state: "open" }] });
+    rows.push(row(8));
+    const { items } = await (await handleFeedbackList(deps)).json();
+    expect(items.map((i: { number: number }) => i.number)).toEqual([8]);
+  });
+
+  it("reads comments only for issues that have some, at most MAX_COMMENT_FETCHES at a time, in row order", async () => {
+    expect(MAX_COMMENT_FETCHES).toBe(8);
+    // 30 rows: even numbers have one comment, odd ones none.
+    const numbers = Array.from({ length: 30 }, (_, k) => 30 - k);
+    let inFlight = 0;
+    let peak = 0;
+    const asked: number[] = [];
+    const comments = vi.fn(async (n: number) => {
+      asked.push(n);
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((r) => setTimeout(r, n % 3));
+      inFlight--;
+      if (n === 4) throw new Error("down");
+      return [{ author: "owner", body: `answer ${n}`, created_at: "t" }];
+    });
+    const { deps, rows } = setup({ env: { ...ENV, GITHUB_FEEDBACK_REPO: "owner/repo" } }, { states: async () => numbers.map((n) => ({ number: n, state: "open", comments: n % 2 ? 0 : 1 })), comments });
+    rows.push(...numbers.map(row));
+    const { items } = await (await handleFeedbackList(deps)).json();
+    expect(peak).toBe(MAX_COMMENT_FETCHES);
+    expect(asked.sort((a, b) => a - b)).toEqual(numbers.filter((n) => n % 2 === 0).sort((a, b) => a - b));
+    expect(items.map((i: { number: number }) => i.number)).toEqual(numbers);
+    for (const i of items as { number: number; replies: { body: string }[] }[]) {
+      expect(i.replies.map((r) => r.body), String(i.number)).toEqual(i.number % 2 || i.number === 4 ? [] : [`answer ${i.number}`]);
+    }
+  });
+
   it("does not ask GitHub before the user is known to be signed in", async () => {
     const states = vi.fn(async () => []);
     const { deps } = setup({ resolveUser: async () => null }, { states });
@@ -289,8 +338,18 @@ describe("githubFeedback", () => {
   it("lists feedback issue states and drops malformed entries", async () => {
     const fetchFn = vi.fn(async () => Response.json([{ number: 1, state: "open" }, { state: "open" }, "junk"]));
     const gh = githubFeedback("tok", "me/repo", fetchFn as unknown as typeof fetch);
-    expect(await gh.states()).toEqual([{ number: 1, state: "open" }]);
-    expect((fetchFn.mock.calls[0] as unknown as [string])[0]).toBe("https://api.github.com/repos/me/repo/issues?labels=feedback&state=all&per_page=100");
+    expect(await gh.states(1)).toEqual([{ number: 1, state: "open" }]);
+    await gh.states(3);
+    const urls = fetchFn.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(urls).toEqual([
+      "https://api.github.com/repos/me/repo/issues?labels=feedback&state=all&sort=created&direction=desc&per_page=100&page=1",
+      "https://api.github.com/repos/me/repo/issues?labels=feedback&state=all&sort=created&direction=desc&per_page=100&page=3",
+    ]);
+  });
+
+  it("throws when a states page is not a list or not 2xx", async () => {
+    await expect(githubFeedback("tok", "me/repo", (async () => Response.json({})) as unknown as typeof fetch).states(1)).rejects.toThrow();
+    await expect(githubFeedback("tok", "me/repo", (async () => new Response("no", { status: 403 })) as unknown as typeof fetch).states(1)).rejects.toThrow();
   });
 });
 
@@ -306,11 +365,71 @@ describe("supabaseFeedbackStore", () => {
     expect(insert).toHaveBeenCalledWith({ issue_number: 5, message: "hello" });
     expect(await store.list()).toEqual([{ issue_number: 1, message: "m", created_at: "t" }]);
     expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
-    expect(limit).toHaveBeenCalledWith(20);
+    expect(limit).toHaveBeenCalledWith(MAX_FEEDBACK_LIST);
+    expect(MAX_FEEDBACK_LIST).toBe(100);
   });
 
   it("throws on a Supabase error", async () => {
     const client = { from: () => ({ insert: async () => ({ error: { message: "x" } }) }) } as unknown as SupabaseClient;
     await expect(supabaseFeedbackStore(client).save(1, "m")).rejects.toThrow();
+  });
+});
+
+describe("collectStates", () => {
+  const issue = (n: number): GithubIssueState => ({ number: n, state: "open" });
+  /** A repo with feedback issues `total` down to 1, newest first, served a page at a time. */
+  function repo(total: number) {
+    const all = Array.from({ length: total }, (_, k) => issue(total - k));
+    const calls: number[] = [];
+    const page = vi.fn(async (p: number) => (calls.push(p), all.slice((p - 1) * GITHUB_PAGE_SIZE, p * GITHUB_PAGE_SIZE)));
+    return { page, calls };
+  }
+
+  it("stops after page 1 when every wanted issue is there", async () => {
+    const { page, calls } = repo(500);
+    expect(await collectStates([500, 450], page)).toEqual([issue(500), issue(450)]);
+    expect(calls).toEqual([1]);
+  });
+
+  it("reads on until the oldest wanted issue is found", async () => {
+    const { page, calls } = repo(500);
+    expect((await collectStates([480, 150], page)).map((s) => s.number)).toEqual([480, 150]);
+    expect(calls).toEqual([1, 2, 3, 4]);
+  });
+
+  it("stops at the end of the list (a short page)", async () => {
+    const { page, calls } = repo(120);
+    expect((await collectStates([5, 1000], page)).map((s) => s.number)).toEqual([5]);
+    expect(calls).toEqual([1, 2]);
+  });
+
+  it("stops once a page goes below the oldest wanted number (a deleted or moved issue)", async () => {
+    const { page, calls } = repo(1000);
+    // 850 is on page 2; 799 is missing from the repo, and page 3 (800 to 701) already goes below it.
+    const r = await collectStates([850, 799], (p) => page(p).then((b) => b.filter((s) => s.number !== 799)));
+    expect(r.map((s) => s.number)).toEqual([850]);
+    expect(calls).toEqual([1, 2, 3]);
+  });
+
+  it("reads at most MAX_GITHUB_PAGES pages; older issues are left out", async () => {
+    const { page, calls } = repo(5000);
+    const r = await collectStates([4990, 2], page);
+    expect(r.map((s) => s.number)).toEqual([4990]);
+    expect(calls).toHaveLength(MAX_GITHUB_PAGES);
+    expect(MAX_GITHUB_PAGES * GITHUB_PAGE_SIZE).toBe(1000);
+  });
+
+  it("uses the page 1 request already started, without asking again", async () => {
+    const { page, calls } = repo(50);
+    const first = Promise.resolve([issue(50)]);
+    expect(await collectStates([50], page, first)).toEqual([issue(50)]);
+    expect(calls).toEqual([]);
+  });
+
+  it("fails when page 1 fails, keeps what was found when a later page fails", async () => {
+    await expect(collectStates([1], async () => Promise.reject(new Error("down")))).rejects.toThrow();
+    const { page } = repo(300);
+    const r = await collectStates([290, 3], (p) => (p === 1 ? page(p) : Promise.reject(new Error("rate limited"))));
+    expect(r.map((s) => s.number)).toEqual([290]);
   });
 });
