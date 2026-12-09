@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FEEDBACK_CACHE_KEY, FEEDBACK_REUSE_MS, loadFeedbackList, readFeedbackCache, resetFeedbackList, writeFeedbackCache, type FeedbackListItem } from "../listCache";
+import { canReply, followUpHref, followUpText, FEEDBACK_CACHE_KEY, FEEDBACK_REUSE_MS, loadFeedbackList, readFeedbackCache, resetFeedbackList, writeFeedbackCache, type FeedbackListItem } from "../listCache";
 
 function memoryStore() {
   const m = new Map<string, string>();
@@ -81,5 +81,23 @@ describe("loadFeedbackList", () => {
     resetFeedbackList();
     const noList = vi.fn(async () => Response.json({}));
     expect(await loadFeedbackList("u1", { now: 0, fetchFn: noList })).toEqual({ ok: true, items: [] });
+  });
+});
+
+describe("closed feedback threads", () => {
+  it("takes replies only while the issue is not fixed or closed", () => {
+    expect(canReply("open")).toBe(true);
+    expect(canReply("unknown")).toBe(true);
+    expect(canReply("fixed")).toBe(false);
+    expect(canReply("closed")).toBe(false);
+  });
+  it("links back to the open Feedback section with the follow-up number", () => {
+    expect(followUpHref(5)).toBe("/profile?feedback=open&followup=5");
+    expect(followUpText("?feedback=open&followup=5")).toBe("Follow-up to #5: ");
+  });
+  it("prefills nothing without a plain issue number", () => {
+    for (const q of ["", "?feedback=open", "?followup=", "?followup=0", "?followup=05", "?followup=5.0", "?followup=-5", "?followup=%205", "?followup=1234567890", "?followup=<b>"]) {
+      expect(followUpText(q), q).toBe("");
+    }
   });
 });

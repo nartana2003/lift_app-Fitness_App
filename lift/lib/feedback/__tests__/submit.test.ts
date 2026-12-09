@@ -37,6 +37,7 @@ function setup(o: Partial<FeedbackDeps> = {}, gh: Partial<FeedbackGithub> = {}, 
     create: async (i) => (created.push(i), 42),
     states: async () => [],
     comments: async () => [],
+    state: async (n) => ({ number: n, state: "open" }),
     reply: async () => {},
     ...gh,
   };

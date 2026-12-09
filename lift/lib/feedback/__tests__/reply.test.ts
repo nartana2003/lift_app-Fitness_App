@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRateLimiter } from "../../ai/guard";
-import { buildReplies, githubFeedback, handleFeedbackList, handleFeedbackReply, repoOwner, type FeedbackDeps, type GithubComment } from "../submit";
+import { buildReplies, githubFeedback, handleFeedbackList, handleFeedbackReply, repoOwner, type FeedbackDeps, type GithubComment, type GithubIssueState } from "../submit";
 
 const USER = "1234abcd-5678-90ef-aaaa-bbbbccccdddd";
 const ENV = { NEXT_PUBLIC_SUPABASE_URL: "https://x.supabase.co", NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon", GITHUB_FEEDBACK_TOKEN: "t" };
@@ -20,12 +20,14 @@ describe("buildReplies", () => {
   });
 });
 
-function replySetup(o: Partial<FeedbackDeps> = {}, owns = true) {
+const openState = async (n: number): Promise<GithubIssueState> => ({ number: n, state: "open" });
+
+function replySetup(o: Partial<FeedbackDeps> = {}, owns = true, state: (n: number) => Promise<GithubIssueState> = openState) {
   const replies: [number, string][] = [];
   const deps: FeedbackDeps = {
     env: ENV,
     resolveUser: async () => ({ id: USER }),
-    github: () => ({ create: async () => 1, states: async () => [], comments: async () => [], reply: async (n, b) => void replies.push([n, b]) }),
+    github: () => ({ create: async () => 1, states: async () => [], comments: async () => [], state, reply: async (n, b) => void replies.push([n, b]) }),
     store: async () => ({ save: async () => {}, list: async () => [], owns: async () => owns }),
     limiter: createRateLimiter([{ windowMs: 60_000, max: 100 }]),
     ...o,
@@ -63,8 +65,31 @@ describe("handleFeedbackReply", () => {
     expect((await handleFeedbackReply(post({ message: "a" }), 5, deps)).status).toBe(200);
     expect((await handleFeedbackReply(post({ message: "b" }), 5, deps)).status).toBe(429);
   });
+  it.each([
+    ["fixed", { state: "closed", state_reason: "completed" }],
+    ["closed as not planned", { state: "closed", state_reason: "not_planned" }],
+    ["closed with no reason", { state: "closed", state_reason: null }],
+    ["an unreadable state", { state: "weird" }],
+  ])("409s on a %s issue without posting, so a stale tab cannot reply", async (_name, s) => {
+    const { deps, replies } = replySetup({}, true, async (n) => ({ number: n, ...s }));
+    const res = await handleFeedbackReply(post({ message: "still broken" }), 5, deps);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "closed" });
+    expect(replies).toEqual([]);
+  });
+  it("checks ownership before reading the issue state", async () => {
+    const state = vi.fn(openState);
+    const { deps } = replySetup({}, false, state);
+    expect((await handleFeedbackReply(post({ message: "x" }), 5, deps)).status).toBe(404);
+    expect(state).not.toHaveBeenCalled();
+  });
+  it("500 without posting when the issue state cannot be read", async () => {
+    const { deps, replies } = replySetup({}, true, async () => Promise.reject(new Error("down")));
+    expect((await handleFeedbackReply(post({ message: "x" }), 5, deps)).status).toBe(500);
+    expect(replies).toEqual([]);
+  });
   it("500 when GitHub fails", async () => {
-    const { deps } = replySetup({ github: () => ({ create: async () => 1, states: async () => [], comments: async () => [], reply: async () => Promise.reject(new Error("x")) }) });
+    const { deps } = replySetup({ github: () => ({ create: async () => 1, states: async () => [], comments: async () => [], state: openState, reply: async () => Promise.reject(new Error("x")) }) });
     expect((await handleFeedbackReply(post({ message: "a" }), 5, deps)).status).toBe(500);
   });
 });
@@ -77,6 +102,7 @@ describe("handleFeedbackList replies", () => {
         create: async () => 1,
         states: async () => [{ number: 1, state: "open", comments: 2 }, { number: 2, state: "open", comments: 0 }],
         comments,
+        state: openState,
         reply: async () => {},
       }),
       store: async () => ({
@@ -105,5 +131,24 @@ describe("githubFeedback comments and reply", () => {
     expect(calls[0][0]).toBe("https://api.github.com/repos/o/r/issues/7/comments?per_page=100");
     expect(calls[1][0]).toBe("https://api.github.com/repos/o/r/issues/7/comments");
     expect(JSON.parse(calls[1][1]!.body as string)).toEqual({ body: "User: hi" });
+  });
+});
+
+describe("githubFeedback state", () => {
+  const gh = (body: unknown, status = 200) => {
+    const calls: string[] = [];
+    const fetchFn = (async (url: string) => (calls.push(url), Response.json(body, { status }))) as unknown as typeof fetch;
+    return { gh: githubFeedback("tok", "o/r", fetchFn), calls };
+  };
+  it("reads one issue's state and reason", async () => {
+    const { gh: g, calls } = gh({ number: 7, state: "closed", state_reason: "completed", title: "x" });
+    expect(await g.state(7)).toEqual({ number: 7, state: "closed", state_reason: "completed" });
+    expect(calls).toEqual(["https://api.github.com/repos/o/r/issues/7"]);
+    expect(await gh({ number: 7, state: "open" }).gh.state(7)).toEqual({ number: 7, state: "open", state_reason: null });
+  });
+  it("throws on an error status or a body that is not an issue", async () => {
+    await expect(gh({}, 404).gh.state(7)).rejects.toThrow("github 404");
+    await expect(gh([]).gh.state(7)).rejects.toThrow("not an issue");
+    await expect(gh({ number: "7", state: "open" }).gh.state(7)).rejects.toThrow("not an issue");
   });
 });
