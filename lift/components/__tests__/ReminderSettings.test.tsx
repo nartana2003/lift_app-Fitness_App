@@ -170,6 +170,10 @@ describe("ReminderSettings smart reminder time", () => {
     expect(use.className).toContain("rounded-full");
     expect(use.className).toContain("py-1.5");
     expect(use.className).toContain("whitespace-nowrap");
+    // Same fixed width as the time field above, text centered.
+    expect(use.className).toContain("w-24");
+    expect(use.className).toContain("text-center");
+    expect(screen.getByText("6:30 am")).toHaveClass("whitespace-nowrap");
     expect(use.className).toContain("before:-inset-y-1.5");
     expect(use.className).not.toContain("min-h-11");
     expect(screen.getByText(/You usually start around/)).toHaveTextContent("6:30 am");

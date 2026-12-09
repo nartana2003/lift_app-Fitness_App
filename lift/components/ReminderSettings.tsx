@@ -115,11 +115,11 @@ export function ReminderSettings() {
         {suggested && usual && (
           <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-1.5">
             <span className="min-w-0 text-[11px] text-muted">
-              You usually start around <span className="font-semibold">{formatClock(usual)}</span>
+              You usually start around <span className="whitespace-nowrap font-semibold">{formatClock(usual)}</span>
             </span>
             <button
               type="button"
-              className="relative shrink-0 whitespace-nowrap rounded-full bg-surface-2 border border-border px-3 py-1.5 text-sm font-medium before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"
+              className="relative w-24 shrink-0 whitespace-nowrap rounded-full bg-surface-2 border border-border px-1 py-1.5 text-center text-[13px] font-medium before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"
               onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
             >
               Use {formatClock(suggested)}

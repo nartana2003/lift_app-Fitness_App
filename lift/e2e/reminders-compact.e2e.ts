@@ -42,6 +42,13 @@ test("hint leads the usual start by 30 minutes, Use sets the time, Gym days are 
   const pillBox = (await pill.boundingBox())!;
   expect(pillBox.height).toBeLessThan(40);
   expect(pillBox.height).toBeGreaterThanOrEqual(28);
+  // Same width and right edge as the Reminder time field.
+  const fieldBox = (await page.getByLabel("Reminder time").boundingBox())!;
+  expect(Math.abs(pillBox.width - fieldBox.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pillBox.x + pillBox.width - (fieldBox.x + fieldBox.width))).toBeLessThanOrEqual(1);
+  // The time and its am/pm never split across lines.
+  const timeBox = (await page.getByText("6:14 pm", { exact: true }).boundingBox())!;
+  expect(timeBox.height).toBeLessThan(20);
   // The hit area is a pseudo-element extending 6px above and below.
   expect(await pill.evaluate((el) => getComputedStyle(el, "::before").top)).toBe("-6px");
   await page.mouse.click(pillBox.x + pillBox.width / 2, pillBox.y - 4);
