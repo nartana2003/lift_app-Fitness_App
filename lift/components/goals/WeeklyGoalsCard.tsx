@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import { usePreferred } from "@/lib/favorites";
@@ -75,7 +75,7 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
     <section className="card p-4">
       <div className="flex items-start justify-between gap-2 mb-3">
         <div>
-          <h2 className="text-lg font-bold">Weekly goals</h2>
+          <GoalsInfo />
           <p className="text-xs text-muted">
             {met} of {rows.length} muscles met · {daysLeft} day{daysLeft === 1 ? "" : "s"} left this week
           </p>
@@ -116,6 +116,62 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Schoenfeld, Ogborn and Krieger (2017), the weekly sets meta-analysis the note cites. */
+const SOURCE_URL = "https://doi.org/10.1080/02640414.2016.1210197";
+
+/** The card heading with an info icon that opens a short note on how goals are tracked. */
+function GoalsInfo() {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      btn.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={wrap} className="relative flex items-center gap-1">
+      <h2 className="text-lg font-bold">Weekly goals</h2>
+      <button
+        ref={btn}
+        type="button"
+        aria-label="About Weekly goals"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+        className="-m-[13px] p-[13px] text-muted"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5" />
+          <path d="M12 8h.01" />
+        </svg>
+      </button>
+      {open && (
+        <div id={id} role="note" className="absolute left-0 top-full z-20 mt-1 w-72 max-w-xs rounded-xl border border-border bg-surface p-3 text-sm font-normal shadow-md">
+          Research shows that doing 10 or more sets per muscle each week builds more muscle than doing fewer. A great place to start your weekly goal!
+          <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="mt-1.5 block text-xs text-muted underline">
+            Source: Schoenfeld, Ogborn and Krieger, Journal of Sports Sciences, 2017
+          </a>
+        </div>
+      )}
+    </div>
   );
 }
 
