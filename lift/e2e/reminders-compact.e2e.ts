@@ -38,7 +38,14 @@ test("hint leads the usual start by 30 minutes, Use sets the time, Gym days are 
   await expect(page.getByText(/You usually start around/)).toContainText("6:14 pm");
   await expect(page.getByLabel("Reminder time")).toHaveValue("18:00");
 
-  await page.getByRole("button", { name: "Use 5:44 pm" }).click();
+  const pill = page.getByRole("button", { name: "Use 5:44 pm" });
+  const pillBox = (await pill.boundingBox())!;
+  expect(pillBox.height).toBeLessThan(40);
+  expect(pillBox.height).toBeGreaterThanOrEqual(28);
+  // The hit area is a pseudo-element extending 6px above and below.
+  expect(await pill.evaluate((el) => getComputedStyle(el, "::before").top)).toBe("-6px");
+  await page.mouse.click(pillBox.x + pillBox.width / 2, pillBox.y - 4);
+  await expect(page.getByText(/You usually start around/)).toHaveCount(0);
   await expect(page.getByLabel("Reminder time")).toHaveValue("17:44");
   await expect(page.getByText(/You usually start around/)).toHaveCount(0);
 
