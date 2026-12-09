@@ -118,7 +118,7 @@ export function ReminderSettings() {
             </span>
             <button
               type="button"
-              className="shrink-0 rounded-full bg-surface-2 border border-border px-2.5 py-1 text-xs font-semibold"
+              className="shrink-0 min-h-11 rounded-full bg-surface-2 border border-border px-3 text-xs font-semibold"
               onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
             >
               Use {suggested}

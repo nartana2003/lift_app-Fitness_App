@@ -335,40 +335,41 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
       </ul>
       {/* Spacer so the last bubble clears the pinned reply bar. */}
       <div className="h-24" aria-hidden />
-      <div className="fixed inset-x-0 bottom-[calc(3.5rem+max(env(safe-area-inset-bottom),8px))] z-30 mx-auto max-w-lg bg-bg px-4 pt-2">
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!off) void reply();
-        }}
-      >
-        <input
-          className="field min-w-0 flex-1 rounded-full py-2 text-base"
-          maxLength={FEEDBACK_MAX}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            setErr(null);
+      {/* Sits on the tab bar: 51px (border, pt-2, icon, label) plus its pb-safe. The tab bar is z-40, so a sub-pixel overlap is hidden. */}
+      <div className="fixed inset-x-0 bottom-[calc(51px+max(env(safe-area-inset-bottom),8px))] z-30 mx-auto max-w-lg bg-bg px-4 pt-2">
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!off) void reply();
           }}
-          aria-label="Reply"
-          placeholder="Write a reply"
-        />
-        <button
-          type="submit"
-          className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink disabled:bg-border disabled:text-muted"
-          disabled={off}
-          aria-label="Send reply"
-          aria-busy={sending}
         >
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M12 19V5M6 11l6-6 6 6" />
-          </svg>
-        </button>
-      </form>
-      <p className="mt-1 min-h-4 text-xs text-muted" role="status">
-        {err}
-      </p>
+          <input
+            className="field min-w-0 flex-1 rounded-full py-2 text-base"
+            maxLength={FEEDBACK_MAX}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setErr(null);
+            }}
+            aria-label="Reply"
+            placeholder="Write a reply"
+          />
+          <button
+            type="submit"
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink disabled:bg-border disabled:text-muted"
+            disabled={off}
+            aria-label="Send reply"
+            aria-busy={sending}
+          >
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+          </button>
+        </form>
+        <p className="mt-1 min-h-4 text-xs text-muted" role="status">
+          {err}
+        </p>
       </div>
     </>
   );

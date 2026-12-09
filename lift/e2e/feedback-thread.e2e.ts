@@ -216,3 +216,19 @@ test("the reply bar is pinned at the bottom, above the tab bar, with no sideways
   const after = (await input.boundingBox())!;
   expect(Math.abs(after.y - box.y)).toBeLessThan(1);
 });
+
+test("on desktop the reply bar sits inside the column, flush on the tab bar", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fakeServer(page, [structuredClone(answered)]);
+  await page.goto("/profile/feedback/5");
+  await page.waitForLoadState("networkidle");
+  const input = page.getByLabel("Reply", { exact: true });
+  const bar = (await input.locator("xpath=ancestor::div[contains(@class,'fixed')]").boundingBox())!;
+  const nav = (await page.getByRole("navigation").boundingBox())!;
+  const heading = (await page.getByRole("heading", { name: /Rest timer/ }).boundingBox())!;
+  expect(bar.width).toBeLessThanOrEqual(512);
+  expect(Math.abs(bar.x + bar.width / 2 - 640)).toBeLessThan(2);
+  expect(heading.x).toBeGreaterThanOrEqual(bar.x);
+  expect(nav.y - (bar.y + bar.height)).toBeGreaterThanOrEqual(-1);
+  expect(nav.y - (bar.y + bar.height)).toBeLessThan(2);
+});
