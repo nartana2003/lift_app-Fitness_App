@@ -118,7 +118,7 @@ export default function Home() {
               )}
             </button>
             {choosing && (
-              <div className="card w-full overflow-hidden shadow-lg" role="group" aria-label="Start from">
+              <div className="card max-h-[60vh] w-full overflow-y-auto shadow-lg" role="group" aria-label="Start from">
                 <button
                   className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left"
                   onClick={async () => {

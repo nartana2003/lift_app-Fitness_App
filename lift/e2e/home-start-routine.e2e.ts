@@ -58,7 +58,7 @@ test("with routines Start Workout lists them and starts the chosen one", async (
   await expect(list.getByRole("button", { name: /^E2E Push day/ })).toContainText("1 exercise");
 
   // Tap outside and Escape both close the menu without starting anything.
-  await page.mouse.click(195, 40);
+  await page.getByRole("button", { name: "Close start menu" }).click({ position: { x: 10, y: 10 } });
   await expect(list).toHaveCount(0);
   await page.getByRole("button", { name: "Start Workout" }).click();
   await expect(list).toBeVisible();
