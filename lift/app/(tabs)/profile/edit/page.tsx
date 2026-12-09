@@ -38,7 +38,7 @@ export default function EditProfilePage() {
         </Link>
         <span className={`text-xs text-muted transition-opacity ${status ? "opacity-100" : "opacity-0"}`}>{status ?? ""}</span>
       </header>
-      <h1 className="text-2xl font-bold tracking-tight mb-4">Edit profile</h1>
+      <h1 className="sr-only">Edit profile</h1>
 
       <div className="flex justify-center mb-4">
         <ProfileAvatar avatar={avatar ?? null} name={profile.name} loaded={loaded} className="size-18 text-[26px]" onError={flash} />
