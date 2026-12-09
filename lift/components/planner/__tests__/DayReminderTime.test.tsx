@@ -33,7 +33,7 @@ describe("Weekly Plan day: reminder time", () => {
     await markGymDay(WED);
     await show(WED);
     expect(await screen.findByText(/Reminder/)).toBeInTheDocument();
-    expect(screen.getByText(/6:00|18:00/)).toBeInTheDocument();
+    expect(screen.getByText("6:00 pm")).toBeInTheDocument();
     expect(screen.queryByText(/this day only/)).not.toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe("Weekly Plan day: reminder time", () => {
     await saveReminders({ ...DEFAULT_REMINDERS, days: [3], dayTimes: { 3: "06:00" } });
     await markGymDay(WED);
     await show(WED);
-    expect(await screen.findByText(/6:00|06:00/)).toBeInTheDocument();
+    expect(await screen.findByText("6:00 am")).toBeInTheDocument();
     expect(screen.queryByText(/this day only/)).not.toBeInTheDocument();
   });
 
@@ -91,7 +91,7 @@ describe("Weekly Plan day: reminder time", () => {
     expect(bell).toHaveAttribute("stroke-linecap", "round");
     expect(Number(bell.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(1.8);
     expect(Number(bell.getAttribute("stroke-width"))).toBeLessThanOrEqual(2.2);
-    expect(row.querySelector(".font-semibold")).toHaveTextContent(/6:00|18:00/);
+    expect(row.querySelector(".font-semibold")).toHaveTextContent("6:00 pm");
   });
 
   it("Done closes the time picker and brings Edit time back", async () => {

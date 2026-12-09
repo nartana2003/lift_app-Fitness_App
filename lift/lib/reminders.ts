@@ -117,17 +117,17 @@ export function localDateKey(d: Date): string {
 }
 
 /**
- * Pure: short summary for the Profile row, e.g. "Mon, Wed, Fri at 18:00" or "Off".
+ * Pure: short summary for the Profile row, e.g. "Mon, Wed, Fri at 6:00 pm" or "Off".
  * `planned` is the number of upcoming days marked on the This Week strip; they
  * are reminded too, so they count as on even with no usual weekdays picked.
  */
 export function reminderSummary(r: ReminderSettings, weekStart: 0 | 1 = 1, planned = 0): string {
-  if (r.days.length === 0) return planned > 0 ? `${planned} planned ${planned === 1 ? "day" : "days"} at ${r.time}` : "Off";
+  if (r.days.length === 0) return planned > 0 ? `${planned} planned ${planned === 1 ? "day" : "days"} at ${formatClock(r.time)}` : "Off";
   const picked = orderedDays(weekStart).filter((d) => r.days.includes(d));
   const own = picked.some((d) => r.dayTimes[d]);
   const usual = own
-    ? picked.map((d) => `${DAY_SHORT[d]} ${r.dayTimes[d] ?? r.time}`).join(", ")
-    : `${r.days.length === 7 ? "Every day" : picked.map((d) => DAY_SHORT[d]).join(", ")} at ${r.time}`;
+    ? picked.map((d) => `${DAY_SHORT[d]} ${formatClock(r.dayTimes[d] ?? r.time)}`).join(", ")
+    : `${r.days.length === 7 ? "Every day" : picked.map((d) => DAY_SHORT[d]).join(", ")} at ${formatClock(r.time)}`;
   return planned > 0 ? `${usual} + ${planned} planned` : usual;
 }
 

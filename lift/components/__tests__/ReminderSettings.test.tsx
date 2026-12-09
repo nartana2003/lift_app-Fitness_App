@@ -120,7 +120,7 @@ describe("Profile reminders section", () => {
     // The Profile page shows a skeleton until its data has loaded, so wait for the sections.
     const header = await screen.findByRole("button", { name: /^Reminders/ });
     expect(header).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(header).toHaveTextContent("Mon, Fri at 06:00"));
+    await waitFor(() => expect(header).toHaveTextContent("Mon, Fri at 6:00 am"));
     fireEvent.click(header);
     expect(screen.getByRole("button", { name: "Enable notifications" })).toBeInTheDocument();
   });

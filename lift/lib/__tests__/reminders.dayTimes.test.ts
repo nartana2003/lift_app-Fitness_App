@@ -93,14 +93,14 @@ describe("nextReminder with their own times", () => {
 
 describe("reminderSummary", () => {
   it("without own times is unchanged", () => {
-    expect(reminderSummary(settings({ days: [1, 3, 5], time: "18:00" }))).toBe("Mon, Wed, Fri at 18:00");
-    expect(reminderSummary(settings({ days: [0, 1, 2, 3, 4, 5, 6] }))).toBe("Every day at 18:00");
+    expect(reminderSummary(settings({ days: [1, 3, 5], time: "18:00" }))).toBe("Mon, Wed, Fri at 6:00 pm");
+    expect(reminderSummary(settings({ days: [0, 1, 2, 3, 4, 5, 6] }))).toBe("Every day at 6:00 pm");
   });
   it("lists each day's time when some have their own", () => {
-    expect(reminderSummary(settings({ days: [3, 4, 5], time: "18:00", dayTimes: { 3: "06:00", 4: "17:00" } }))).toBe("Wed 06:00, Thu 17:00, Fri 18:00");
+    expect(reminderSummary(settings({ days: [3, 4, 5], time: "18:00", dayTimes: { 3: "06:00", 4: "17:00" } }))).toBe("Wed 6:00 am, Thu 5:00 pm, Fri 6:00 pm");
   });
   it("adds planned days after the usual ones", () => {
-    expect(reminderSummary(settings({ days: [3], dayTimes: { 3: "06:00" } }), 1, 2)).toBe("Wed 06:00 + 2 planned");
+    expect(reminderSummary(settings({ days: [3], dayTimes: { 3: "06:00" } }), 1, 2)).toBe("Wed 6:00 am + 2 planned");
   });
 });
 

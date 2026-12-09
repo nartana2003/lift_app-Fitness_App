@@ -88,12 +88,12 @@ describe("helpers", () => {
 
   it("summarises the schedule", () => {
     expect(reminderSummary(r())).toBe("Off");
-    expect(reminderSummary(r(), 1, 1)).toBe("1 planned day at 18:00");
-    expect(reminderSummary(r(), 1, 3)).toBe("3 planned days at 18:00");
-    expect(reminderSummary(r({ days: [1] }), 1, 2)).toBe("Mon at 18:00 + 2 planned");
-    expect(reminderSummary(r({ days: [0, 1, 3] }), 1)).toBe("Mon, Wed, Sun at 18:00");
-    expect(reminderSummary(r({ days: [0, 1, 3] }), 0)).toBe("Sun, Mon, Wed at 18:00");
-    expect(reminderSummary(r({ days: [0, 1, 2, 3, 4, 5, 6], time: "07:15" }))).toBe("Every day at 07:15");
+    expect(reminderSummary(r(), 1, 1)).toBe("1 planned day at 6:00 pm");
+    expect(reminderSummary(r(), 1, 3)).toBe("3 planned days at 6:00 pm");
+    expect(reminderSummary(r({ days: [1] }), 1, 2)).toBe("Mon at 6:00 pm + 2 planned");
+    expect(reminderSummary(r({ days: [0, 1, 3] }), 1)).toBe("Mon, Wed, Sun at 6:00 pm");
+    expect(reminderSummary(r({ days: [0, 1, 3] }), 0)).toBe("Sun, Mon, Wed at 6:00 pm");
+    expect(reminderSummary(r({ days: [0, 1, 2, 3, 4, 5, 6], time: "07:15" }))).toBe("Every day at 7:15 am");
   });
 
   it("formats the next-reminder line", () => {
@@ -101,6 +101,7 @@ describe("helpers", () => {
     expect(formatNext(at(21, 18), now)).toBe("Today 6:00 pm");
     expect(formatNext(at(22, 7, 5), now)).toBe("Tomorrow 7:05 am");
     expect(formatNext(at(24, 18), now)).toBe("Sat 6:00 pm");
+    expect(formatNext(at(22, 0, 5), now)).toBe("Tomorrow 12:05 am");
   });
 });
 
