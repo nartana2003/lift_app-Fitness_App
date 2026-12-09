@@ -108,14 +108,14 @@ describe("FeedbackForm", () => {
     // Open first, then newest first (the higher number on a tie).
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/profile/feedback/1", "/profile/feedback/2", "/profile/feedback/4", "/profile/feedback/3"]);
     for (const a of links) expect(a.className).toContain("min-h-[52px]");
-    // Four messages: no filter chips and no Show more row.
-    expect(screen.queryByRole("group", { name: "Filter messages" })).toBeNull();
+    // Four messages: the filter chips show, but no Show more row.
+    expect(screen.getByRole("group", { name: "Filter messages" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
     expect(within(links[1]).getByText(fullDate("2026-11-02T10:00:00Z"))).toBeInTheDocument();
-    expect(screen.getByText("Fixed").className).toContain("bg-accent");
+    expect(within(list).getByText("Fixed").className).toContain("bg-accent");
     for (const t of ["Open", "Closed", "Status unavailable"]) {
-      expect(screen.getByText(t).className).not.toContain("bg-accent");
-      expect(screen.getByText(t).className).toContain("text-muted");
+      expect(within(list).getByText(t).className).not.toContain("bg-accent");
+      expect(within(list).getByText(t).className).toContain("text-muted");
     }
     // Nothing from the developer: no new-reply dot.
     expect(list.textContent).not.toContain("new reply");
@@ -514,15 +514,16 @@ describe("FeedbackForm list filters and Show more", () => {
 
   beforeEach(() => localStorage.removeItem("lift.feedbackSeen"));
 
-  it("shows no chips and no Show more with exactly 5 messages", async () => {
+  it("shows the chips but no Show more with exactly 5 messages", async () => {
     getReply = { status: 200, body: { items: many(4) } };
     render(<FeedbackForm />);
     await waitFor(() => expect(rows()).toHaveLength(5));
-    expect(screen.queryByRole("group", { name: "Filter messages" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Filter messages" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^All 5$/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("button", { name: /Show (more|less)/ })).toBeNull();
   });
 
-  it("past 5 shows All, Open and Fixed chips with counts as pressable buttons, All on", async () => {
+  it("shows All, Open and Fixed chips with counts as pressable buttons, All on", async () => {
     getReply = { status: 200, body: { items: many(7) } };
     render(<FeedbackForm />);
     const group = await screen.findByRole("group", { name: "Filter messages" });

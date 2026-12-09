@@ -59,6 +59,12 @@ test("lists past feedback with Open and Fixed status", async ({ page }) => {
   await expect(list.getByText("Fixed")).toHaveClass(/bg-accent/);
   await expect(list.getByText("Open")).toBeVisible();
   await expect(list.getByText("Open")).not.toHaveClass(/bg-accent/);
+  // Two messages: the filter chips already show, but there is no Show more row.
+  const chips = page.getByRole("group", { name: "Filter messages" });
+  await expect(chips.getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chips.getByRole("button", { name: "Open 1" })).toBeVisible();
+  await expect(chips.getByRole("button", { name: "Fixed 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Show (more|less)/ })).toHaveCount(0);
 });
 
 test("more than 5 messages: open first, filter chips with counts, Show more and Show less at 390px", async ({ page }) => {

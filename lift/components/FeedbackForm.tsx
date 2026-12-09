@@ -224,7 +224,7 @@ const FILTERS: { value: FeedbackFilter; label: string }[] = [
 
 /**
  * "Your messages": one row per message, each opening its own thread screen. Open ones first,
- * then newest. Five show at first; past five there are filter chips and a Show more row.
+ * then newest. Filter chips always show; five rows show at first and a Show more row appears past five.
  */
 function FeedbackList({ items }: { items: Item[] }) {
   // Only rendered in the browser (the Feedback section opens after load), so storage is read at once.
@@ -232,38 +232,33 @@ function FeedbackList({ items }: { items: Item[] }) {
   const [filter, setFilter] = useState<FeedbackFilter>("all");
   const [shown, setShown] = useState(FEEDBACK_FIRST);
   const unseen = (i: Item) => devCount(i) > (seen[i.number] ?? 0);
-  const chips = items.length > FEEDBACK_FIRST;
-  // With no chips the filter is always All (a list that shrinks to five drops a stale filter).
-  const active = chips ? filter : "all";
   const counts = feedbackCounts(items);
-  const matching = sortFeedback(items).filter((i) => matchesFilter(i, active));
+  const matching = sortFeedback(items).filter((i) => matchesFilter(i, filter));
   const rows = matching.slice(0, shown);
   return (
     <div>
       {/* Same label as PrefGroup (components/PreferenceControls.tsx); the chips sit between it and the box. */}
       <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Your messages</p>
-      {chips && (
-        <div className="flex gap-2 pb-2.5" role="group" aria-label="Filter messages">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={active === f.value}
-              className={`${active === f.value ? "chip-on" : "chip text-text"} relative font-semibold before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']`}
-              onClick={() => {
-                setFilter(f.value);
-                setShown(FEEDBACK_FIRST);
-              }}
-            >
-              {f.label} <span className="font-medium opacity-70">{counts[f.value]}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex gap-2 pb-2.5" role="group" aria-label="Filter messages">
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            type="button"
+            aria-pressed={filter === f.value}
+            className={`${filter === f.value ? "chip-on" : "chip text-text"} relative font-semibold before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']`}
+            onClick={() => {
+              setFilter(f.value);
+              setShown(FEEDBACK_FIRST);
+            }}
+          >
+            {f.label} <span className="font-medium opacity-70">{counts[f.value]}</span>
+          </button>
+        ))}
+      </div>
       <div className="rounded-xl border border-border divide-y divide-border">
         {rows.length === 0 ? (
           <p className="px-3.5 py-4 text-center text-sm text-muted" role="status">
-            {active === "open" ? "No open messages." : "No fixed messages."}
+            {filter === "open" ? "No open messages." : "No fixed messages."}
           </p>
         ) : (
           <FeedbackRows rows={rows} unseen={unseen} />
