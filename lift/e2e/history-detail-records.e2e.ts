@@ -165,3 +165,21 @@ test.describe("record badges with long weights at 390px", () => {
     await expect(card.getByRole("textbox")).toHaveCount(0);
   });
 });
+
+// Compact cards: a 3-set card is short, set rows are 34px and a badge does not grow its row.
+test.describe("compact exercise card at 390px", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a card with 3 sets is under 200px tall with no horizontal overflow", async ({ page }) => {
+    await seed(page, { reps: 5, weight: 8 }, [{ reps: 5, weight: 10 }, { reps: 5, weight: 6 }, { reps: 5, weight: 6 }]);
+    const card = page.getByRole("region", { name: "3/4 Sit-Up" });
+    await expect(card.getByText("+2kg · +10kg vol")).toBeVisible();
+    expect((await box(card)).height).toBeLessThan(200);
+    const rows = card.getByRole("listitem");
+    await expect(rows).toHaveCount(3);
+    for (let i = 0; i < 3; i++) expect((await box(rows.nth(i))).height).toBeLessThanOrEqual(34.5);
+    expect((await box(card.getByRole("img", { name: "3/4 Sit-Up" }))).width).toBeLessThanOrEqual(44.5);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

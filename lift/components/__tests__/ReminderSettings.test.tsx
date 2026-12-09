@@ -166,6 +166,12 @@ describe("ReminderSettings smart reminder time", () => {
     await addWorkouts(5, 6, 30);
     render(<ReminderSettings />);
     const use = await screen.findByRole("button", { name: "Use 6:00 am" });
+    // Compact pill with an invisible 44px hit area (not a tall oval).
+    expect(use.className).toContain("rounded-full");
+    expect(use.className).toContain("py-1.5");
+    expect(use.className).toContain("whitespace-nowrap");
+    expect(use.className).toContain("before:-inset-y-1.5");
+    expect(use.className).not.toContain("min-h-11");
     expect(screen.getByText(/You usually start around/)).toHaveTextContent("6:30 am");
     // Showing the suggestion does not change the saved time.
     expect((await stored())?.time).toBe("18:00");

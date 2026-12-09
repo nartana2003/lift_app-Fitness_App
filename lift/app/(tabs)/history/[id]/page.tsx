@@ -194,7 +194,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
       </div>
 
       <h2 className="text-lg font-semibold mb-3">Exercises</h2>
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {w.exercises.map((e) => {
           const info = get(e.exercise_id);
           const name = info?.name ?? e.exercise_id;
@@ -202,34 +202,34 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
           const working = e.sets.filter((x) => !x.is_warmup).length || e.sets.length;
           const earned = records?.perSet.get(e.id);
           return (
-            <section key={e.id} className="card p-4" aria-label={name}>
+            <section key={e.id} className="card px-3.5 pb-2 pt-3" aria-label={name}>
               <div className="flex items-center gap-3">
                 {thumb.kind === "image" ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={thumb.src} alt={name} loading="lazy" className="size-14 shrink-0 rounded-xl object-cover bg-white border border-border" />
+                  <img src={thumb.src} alt={name} loading="lazy" className="size-11 shrink-0 rounded-[10px] object-cover bg-white border border-border" />
                 ) : (
-                  <span aria-hidden className="size-14 shrink-0 rounded-xl bg-surface-2 text-muted flex items-center justify-center text-xl font-semibold">
+                  <span aria-hidden className="size-11 shrink-0 rounded-[10px] bg-surface-2 text-muted flex items-center justify-center text-base font-semibold">
                     {thumb.letter}
                   </span>
                 )}
                 <div className="min-w-0">
                   <h3 className="font-semibold leading-tight">{name}</h3>
-                  <p className="text-sm text-muted">
+                  <p className="text-xs text-muted">
                     {working} set{working === 1 ? "" : "s"}
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-[1.5rem_1fr_auto] gap-x-3 px-2 mt-4 text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <div className="grid grid-cols-[1.5rem_1fr_auto] gap-x-3 px-2 mt-1.5 h-[22px] items-center text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
                 <span>Set</span>
                 <span>Weight &amp; reps</span>
                 <span />
               </div>
-              <ul className="mt-1">
+              <ul>
                 {e.sets.map((s, i) => {
                   const gains = earned?.[i]?.filter((g) => shown(g.type)) ?? [];
                   // Flex with wrap: the badge is pushed right by ml-auto and drops to its own line when the row is too narrow.
                   return (
-                    <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
+                    <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[34px] rounded-[10px] px-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
                       <span className="w-6 shrink-0 text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
                       <div>
                         {editing ? (
