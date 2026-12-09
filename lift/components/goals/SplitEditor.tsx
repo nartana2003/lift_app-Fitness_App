@@ -11,6 +11,7 @@ import { isCatchUpRoutine } from "@/lib/catchUp";
 import { routinesForDay, unassignedRoutines } from "@/lib/splitRoutines";
 import { MuscleCapsules } from "@/components/routines/MiniWorkoutCard";
 import { startRoutine } from "@/components/routines/RoutineList";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -24,6 +25,12 @@ export function removeDayQuestion(dayName: string, linked: number): string | nul
 export function clearSplitQuestion(linked: number): string {
   if (linked === 0) return "Clear this split?";
   return `Clear this split? ${plural(linked, "routine")} will become unassigned. Nothing is deleted.`;
+}
+
+/** Shows a question as the confirm card: the first sentence is the title, the rest the explanation. */
+function ask(question: string, confirmLabel: string): Promise<boolean> {
+  const end = question.indexOf("?") + 1;
+  return confirmDialog({ title: question.slice(0, end), body: question.slice(end).trim() || undefined, confirmLabel, destructive: true });
 }
 
 /** Routines linked to one split day: Start, Edit, Remove from this day, and Add routine. */
@@ -133,10 +140,10 @@ export function SplitEditor() {
   };
 
   // Removing a day unlinks its routines (they are kept), so ask first when it has any.
-  const removeDay = (i: number) => {
+  const removeDay = async (i: number) => {
     const d = split.days[i];
     const q = removeDayQuestion(d.name, d.id ? routinesForDay(routines, d.id, { includeMini: true }).length : 0);
-    if (q && !confirm(q)) return;
+    if (q && !(await ask(q, "Remove"))) return;
     void update({ ...split, days: split.days.filter((_, idx) => idx !== i) });
   };
 
@@ -206,7 +213,12 @@ export function SplitEditor() {
         </p>
       )}
 
-      <button className="btn-ghost w-full py-2 text-sm text-bad" onClick={() => confirm(clearSplitQuestion(linkedCount)) && clearSplit()}>
+      <button
+        className="btn-ghost w-full py-2 text-sm text-bad"
+        onClick={async () => {
+          if (await ask(clearSplitQuestion(linkedCount), "Clear")) await clearSplit();
+        }}
+      >
         Clear split
       </button>
     </div>

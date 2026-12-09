@@ -16,6 +16,7 @@ import { addMonths } from "@/lib/stats";
 import type { Unit } from "@/lib/units";
 import { toBaseStats } from "./RecapCard";
 import { Segmented } from "./Segmented";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 type Pose = "front" | "side" | "back";
 const POSES: { v: Pose; label: string }[] = [
@@ -797,7 +798,7 @@ export function PhotosTab() {
               className="text-sm"
               onClick={async (e) => {
                 e.stopPropagation();
-                if (confirm("Delete this photo?")) {
+                if (await confirmDialog({ title: "Delete this photo?", confirmLabel: "Delete", destructive: true })) {
                   await db.photos.delete(view.id);
                   // Remove the cloud backup copy too (no-op when not synced).
                   await queuePhotoDelete(view.id);

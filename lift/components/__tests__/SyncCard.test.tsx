@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 
 // Profile > Sync card (BLK-04) and the SyncStatus follow-ups. Background sync
@@ -10,6 +10,7 @@ vi.mock("@/lib/offline/photoSync", () => ({ syncPhotos: async () => ({ uploaded:
 
 const { SyncCard, syncCardSummary, SYNC_EMPTY_TEXT, SYNC_LOCAL_TEXT } = await import("@/components/SyncCard");
 const { SyncStatus, ERASE_LABEL } = await import("@/components/SyncStatus");
+const { ConfirmDialogHost } = await import("@/components/ConfirmDialog");
 const { DEAD_LETTER_KEY, MAX_DEAD_LETTER_TRIES } = await import("@/lib/offline/sync");
 const { OWNER_MISMATCH_EVENT, OWNER_OK_EVENT } = await import("@/lib/offline/owner");
 const { OWNER_MISMATCH_TEXT } = await import("@/lib/offline/syncLabel");
@@ -97,21 +98,25 @@ describe("SyncStatus follow-ups", () => {
     localStorage.setItem("lift:rest", "{}");
     localStorage.setItem("lift-theme", "dark");
     localStorage.setItem("someone-else", "keep");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const del = vi.spyOn(db, "delete").mockResolvedValue(undefined);
     const close = vi.spyOn(db, "close").mockImplementation(() => {});
     const assign = vi.fn();
     const loc = window.location;
     Object.defineProperty(window, "location", { configurable: true, value: { ...loc, assign } });
-    render(<SyncStatus />);
+    render(
+      <>
+        <SyncStatus />
+        <ConfirmDialogHost />
+      </>,
+    );
     act(() => void window.dispatchEvent(new CustomEvent(OWNER_MISMATCH_EVENT)));
     fireEvent.click(await screen.findByRole("button", { name: ERASE_LABEL }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Erase" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/login"));
     expect(localStorage.getItem("lift:rest")).toBeNull();
     expect(localStorage.getItem("lift-theme")).toBeNull();
     expect(localStorage.getItem("someone-else")).toBe("keep");
     Object.defineProperty(window, "location", { configurable: true, value: loc });
-    confirm.mockRestore();
     del.mockRestore();
     close.mockRestore();
   });

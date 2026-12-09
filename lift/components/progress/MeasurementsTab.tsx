@@ -15,6 +15,7 @@ import {
 } from "@/lib/measurements";
 import { useSettings } from "@/lib/settings";
 import { dispNum, fromDisplay, type Unit } from "@/lib/units";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 type Def = (typeof MEASUREMENTS)[number];
 
@@ -145,7 +146,14 @@ function MeasurementModal({ def, onClose }: { def: Def; onClose: () => void }) {
               <li key={r.id} className="flex items-center justify-between py-2 text-sm">
                 <span className="text-muted">{new Date(r.date + "T00:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span>
                 <span className="font-semibold">{toShown(def, r.value, unit)} {unitOf(def, unit)}</span>
-                <button className="text-muted text-xs" onClick={() => confirm("Delete this entry?") && deleteMeasurement(r.id)}>Delete</button>
+                <button
+                  className="text-muted text-xs"
+                  onClick={async () => {
+                    if (await confirmDialog({ title: "Delete this entry?", confirmLabel: "Delete", destructive: true })) await deleteMeasurement(r.id);
+                  }}
+                >
+                  Delete
+                </button>
               </li>
             ))}
           </ul>

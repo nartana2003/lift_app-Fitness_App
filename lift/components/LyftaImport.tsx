@@ -8,6 +8,7 @@ import type { LyftaWorkout } from "@/lib/lyfta/convert";
 import { buildPlan, fetchLyfta, forgetKey, getSavedKey, runImport, saveKey, type ImportResult, type PlanRow } from "@/lib/lyfta/run";
 import { useSettings } from "@/lib/settings";
 import type { Unit } from "@/lib/units";
+import { confirmDialog } from "@/components/ConfirmDialog";
 
 type Stage = "start" | "loading" | "review" | "importing" | "done";
 
@@ -62,7 +63,15 @@ export function LyftaImport() {
   }
 
   async function doImport() {
-    if (isSample && !confirm("These are Lyfta's sample workouts, not yours. Importing adds them to your history and stats (you can delete them later). Import anyway?")) return;
+    if (
+      isSample &&
+      !(await confirmDialog({
+        title: "Import sample workouts?",
+        body: "These are Lyfta's sample workouts, not yours. Importing adds them to your history and stats (you can delete them later).",
+        confirmLabel: "Import",
+      }))
+    )
+      return;
     setStage("importing");
     try {
       setResult(await runImport(workouts, plan, unit));

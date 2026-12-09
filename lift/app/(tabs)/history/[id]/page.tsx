@@ -17,7 +17,8 @@ import { repRangeFrom } from "@/lib/routines";
 import { exerciseThumb, recordGainsBySet, type RecordGain } from "@/lib/homeFeed";
 import type { PrType } from "@/lib/prs";
 import { BodyMap } from "@/components/MuscleIcon";
-import { TrophyIcon } from "@/components/HistoryList";
+import { DELETE_WORKOUT, TrophyIcon } from "@/components/HistoryList";
+import { confirmDialog } from "@/components/ConfirmDialog";
 import { MuscleCharts } from "@/components/MuscleCharts";
 import { muscleTotals } from "@/lib/muscleSplit";
 
@@ -86,7 +87,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   }
 
   async function remove() {
-    if (confirm("Delete this workout permanently?")) {
+    if (await confirmDialog(DELETE_WORKOUT)) {
       await deleteWorkout(w!.id);
       router.replace("/");
     }

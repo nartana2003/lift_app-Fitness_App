@@ -12,7 +12,9 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { groupRoutinesBySplit, RoutineList } from "@/components/routines/RoutineList";
+import { groupRoutinesBySplit, RoutineList, startRoutine } from "@/components/routines/RoutineList";
+import { getActive, startWorkout } from "@/lib/workout";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 const CATALOGUE = [
   {
@@ -151,12 +153,19 @@ describe("RoutineList menu and filters", () => {
 
   it("deletes a routine from the three dots menu after confirming", async () => {
     await seed([routine("r1", "Push day", "2026-01-01"), routine("r2", "Leg day", "2026-01-02")]);
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    render(<RoutineList />);
+    render(
+      <>
+        <RoutineList />
+        <ConfirmDialogHost />
+      </>,
+    );
     await screen.findByText("Push day");
     fireEvent.click(screen.getByRole("button", { name: "Options for Push day" }));
     expect(screen.getByRole("link", { name: "Edit routine" })).toHaveAttribute("href", "/routines/r1");
     fireEvent.click(screen.getByRole("button", { name: "Delete routine" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this routine?" });
+    expect(dialog).toHaveAccessibleDescription("Your logged workouts aren't affected.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText("Push day")).not.toBeInTheDocument(), { timeout: 8000 });
     expect(screen.getByText("Leg day")).toBeInTheDocument();
     expect((await db.routines.toArray()).map((r) => r.id)).toEqual(["r2"]);
@@ -164,12 +173,48 @@ describe("RoutineList menu and filters", () => {
 
   it("keeps the routine when delete is declined", async () => {
     await seed([routine("r1", "Push day", "2026-01-01")]);
-    vi.stubGlobal("confirm", vi.fn(() => false));
-    render(<RoutineList />);
+    render(
+      <>
+        <RoutineList />
+        <ConfirmDialogHost />
+      </>,
+    );
     await screen.findByText("Push day");
     fireEvent.click(screen.getByRole("button", { name: "Options for Push day" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete routine" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(await db.routines.count()).toBe(1);
+    expect(screen.getByRole("button", { name: "Options for Push day" })).toBeInTheDocument();
+  });
+});
+
+describe("startRoutine", () => {
+  const PUSH = { id: "r1", name: "Push day", exercises: [{ exercise_id: "pushup", target_sets: 3, target_reps: "8-12" }] } as Parameters<typeof startRoutine>[0];
+
+  it("starts at once when no workout is in progress", async () => {
+    render(<ConfirmDialogHost />);
+    expect(await startRoutine(PUSH)).toBe(true);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect((await getActive())?.routine_id).toBe("r1");
+  });
+
+  it("asks before discarding a workout in progress: Keep leaves it, Discard replaces it", async () => {
+    render(<ConfirmDialogHost />);
+    await startWorkout({ name: "Legs" });
+    let answer = startRoutine(PUSH);
+    let dialog = await screen.findByRole("alertdialog", { name: "Discard your workout in progress?" });
+    expect(dialog).toHaveAccessibleDescription("You already have a workout in progress. Starting this routine discards it.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await answer).toBe(false);
+    expect((await getActive())?.name).toBe("Legs");
+
+    answer = startRoutine(PUSH);
+    dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Discard" })).toHaveClass("text-bad");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    expect(await answer).toBe(true);
+    expect((await getActive())?.routine_id).toBe("r1");
   });
 });
 

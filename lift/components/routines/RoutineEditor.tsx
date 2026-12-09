@@ -10,6 +10,8 @@ import { useCatalogue } from "@/lib/catalogue";
 import { createRoutine, deleteRoutine, getRoutine, updateRoutine, DEFAULT_REPS, DEFAULT_SETS, type RoutineExerciseInput } from "@/lib/routines";
 import { useSplit } from "@/lib/splits";
 import { ROUTINES_HREF } from "./LibrarySwitch";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import { DELETE_ROUTINE } from "./RoutineMenu";
 
 type Row = Required<RoutineExerciseInput>;
 
@@ -195,7 +197,7 @@ export function RoutineEditor({
         <button
           className="w-full mt-4 text-sm text-bad py-3"
           onClick={async () => {
-            if (confirm("Delete this routine? Your logged workouts aren't affected.")) {
+            if (await confirmDialog(DELETE_ROUTINE)) {
               await deleteRoutine(routineId);
               router.push(ROUTINES_HREF);
             }

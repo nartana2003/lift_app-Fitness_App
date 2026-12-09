@@ -54,6 +54,7 @@ vi.mock("@/components/workout/ExercisePicker", () => ({
 }));
 
 import { dayFromSearch, RoutineEditor } from "@/components/routines/RoutineEditor";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 beforeEach(async () => {
   push.mockReset();
@@ -238,21 +239,25 @@ describe("RoutineEditor: edit", () => {
 
   it("deletes the routine after confirming", async () => {
     const id = await seedPush();
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
+    render(<ConfirmDialogHost />);
     await renderEdit(id);
     fireEvent.click(screen.getByRole("button", { name: "Delete routine" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this routine?" });
+    expect(dialog).toHaveAccessibleDescription("Your logged workouts aren't affected.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/exercises?view=routines"));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await getRoutine(id)).toBeUndefined();
     expect(await db.routine_exercises.count()).toBe(0);
   });
 
   it("keeps the routine when delete is cancelled", async () => {
     const id = await seedPush();
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    render(<ConfirmDialogHost />);
     await renderEdit(id);
     fireEvent.click(screen.getByRole("button", { name: "Delete routine" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await new Promise((r) => setTimeout(r, 20));
     expect(push).not.toHaveBeenCalled();
     expect(await getRoutine(id)).toBeDefined();
