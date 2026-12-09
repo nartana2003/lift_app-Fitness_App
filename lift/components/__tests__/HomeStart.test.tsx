@@ -361,6 +361,7 @@ describe("Home Start Workout", () => {
     const card = heading.nextElementSibling!;
     expect(card).toHaveClass("card");
     expect(card.querySelector("h2")).toBeNull();
+    expect(card).toHaveClass("grid-cols-[repeat(3,minmax(0,1fr))]", "text-center");
     expect(card.children).toHaveLength(3);
     expect(card).toHaveTextContent("workouts");
   });

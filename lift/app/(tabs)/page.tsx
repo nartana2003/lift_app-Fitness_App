@@ -84,7 +84,7 @@ export default function Home() {
     <>
       <section className="mt-4">
         <h2 className="text-lg font-bold mb-2">Weekly Snapshot</h2>
-        <div className="card p-4 grid grid-cols-3 gap-2 text-center">
+        <div className="card p-4 grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2 text-center">
           <div>
             <p className="text-2xl font-bold">{sessions}</p>
             <p className="text-xs text-muted">workouts</p>
