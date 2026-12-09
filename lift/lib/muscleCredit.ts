@@ -1,6 +1,6 @@
 // How a set counts toward each muscle: full credit for the exercise's primary
 // muscles, half a set for each secondary muscle. Pure and server-safe; shared by
-// Progress, weekly goals, catch-up and the "behind" nudge so they all agree.
+// Progress, weekly goals and catch-up so they all agree.
 
 /** Share of a set credited to each secondary muscle. */
 export const SECONDARY_SET_CREDIT = 0.5;

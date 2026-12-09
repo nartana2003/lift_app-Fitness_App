@@ -38,7 +38,7 @@ export const REST_PUSH_UNAVAILABLE =
   "Rest timer alerts need push notifications, which are not set up yet. The in-app timer still chimes while Lift is open.";
 export const REST_PUSH_NEEDS_NOTIFICATIONS = "Rest timer alerts are on. Enable notifications below so they reach this phone.";
 
-/** Profile → Reminders: time, alerts and nudges. Saves on change. */
+/** Profile → Reminders: time and alerts. Saves on change. */
 export function ReminderSettings() {
   const r = useReminders();
   const { weekStart } = useSettings();
@@ -114,12 +114,12 @@ export function ReminderSettings() {
         </label>
         {suggested && usual && (
           <div className="flex min-h-11 items-center justify-between gap-3 px-3.5 py-1.5">
-            <span className="text-[11px] text-muted">
+            <span className="min-w-0 text-[11px] text-muted">
               You usually start around <span className="font-semibold">{formatClock(usual)}</span>
             </span>
             <button
               type="button"
-              className="shrink-0 min-h-11 rounded-full bg-surface-2 border border-border px-3 text-xs font-semibold"
+              className="relative shrink-0 whitespace-nowrap rounded-full bg-surface-2 border border-border px-3 py-1.5 text-sm font-medium before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']"
               onClick={() => void updateReminders((cur) => ({ ...cur, time: suggested }))}
             >
               Use {formatClock(suggested)}
@@ -177,9 +177,6 @@ export function ReminderSettings() {
       <div className="rounded-xl border border-border divide-y divide-border">
         <PrefRow label="Rest timer alerts" hint="Ping this phone when rest ends with Lift closed">
           <PrefSwitch label="Rest timer alerts" checked={restPushOn} onChange={toggleRestPush} />
-        </PrefRow>
-        <PrefRow label="You're behind nudge" hint="Late in the week, if a muscle is short of its set target">
-          <PrefSwitch label="You're behind nudge" checked={r.behindNudge} onChange={(v) => void updateReminders((cur) => ({ ...cur, behindNudge: v }))} />
         </PrefRow>
       </div>
 

@@ -72,6 +72,7 @@ describe("workout detail: one combined record badge per set", () => {
     expect(row.className).toContain("flex-wrap");
     expect(row.className).toContain("items-center");
     expect(row.className).toContain("px-2");
+    expect(row.className).toContain("min-h-[34px]");
     expect(row.children).toHaveLength(3);
     expect(row.children[1].textContent).toBe("10kg × 5");
     expect(row.children[2]).toBe(b);
