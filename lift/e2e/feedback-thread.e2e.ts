@@ -41,6 +41,9 @@ const answered: Item = {
   replies: [{ from: "developer", body: "Made it louder in the next build", created_at: "2026-12-04T10:00:00Z" }],
 };
 
+// Replies are only taken while the issue is open; the reply-bar tests use this one.
+const open: Item = { ...answered, status: "open" };
+
 test("send a message, open its thread, reply and go back to the open Feedback section", async ({ page }) => {
   const items: Item[] = [structuredClone(answered)];
   const posted = await fakeServer(page, items);
@@ -115,7 +118,7 @@ test("the collapsed Feedback header shows a new-reply dot until the thread is op
 });
 
 test("a reply error keeps the text and shows the existing message", async ({ page }) => {
-  await fakeServer(page, [structuredClone(answered)]);
+  await fakeServer(page, [structuredClone(open)]);
   await page.route("**/api/feedback/5/reply", (route) => route.fulfill({ status: 429, json: {} }));
   await page.goto("/profile/feedback/5");
   await page.waitForLoadState("networkidle");
@@ -177,7 +180,7 @@ for (const width of [320, 390]) {
   test(`a long thread and the list fit a ${width}px phone`, async ({ page }) => {
     const long = "Averyveryverylongwordwithoutanyspaces".repeat(8) + " and then a long sentence that keeps going ".repeat(10);
     await fakeServer(page, [
-      { ...structuredClone(answered), message: long, replies: [{ from: "developer", body: long, created_at: "2026-12-04T10:00:00Z" }, { from: "you", body: long, created_at: "2026-12-05T10:00:00Z" }] },
+      { ...structuredClone(open), message: long, replies: [{ from: "developer", body: long, created_at: "2026-12-04T10:00:00Z" }, { from: "you", body: long, created_at: "2026-12-05T10:00:00Z" }] },
     ]);
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/profile/feedback/5");
@@ -200,7 +203,7 @@ for (const width of [320, 390]) {
 
 test("the reply bar is pinned at the bottom, above the tab bar, with no sideways scroll", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
-  await fakeServer(page, [structuredClone(answered)]);
+  await fakeServer(page, [structuredClone(open)]);
   await page.goto("/profile/feedback/5");
   await page.waitForLoadState("networkidle");
   const input = page.getByLabel("Reply", { exact: true });
@@ -219,7 +222,7 @@ test("the reply bar is pinned at the bottom, above the tab bar, with no sideways
 
 test("on desktop the reply bar sits inside the column, flush on the tab bar", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await fakeServer(page, [structuredClone(answered)]);
+  await fakeServer(page, [structuredClone(open)]);
   await page.goto("/profile/feedback/5");
   await page.waitForLoadState("networkidle");
   const input = page.getByLabel("Reply", { exact: true });
@@ -231,4 +234,62 @@ test("on desktop the reply bar sits inside the column, flush on the tab bar", as
   expect(heading.x).toBeGreaterThanOrEqual(bar.x);
   expect(nav.y - (bar.y + bar.height)).toBeGreaterThanOrEqual(-1);
   expect(nav.y - (bar.y + bar.height)).toBeLessThan(2);
+});
+
+// Fixed or closed: no reply box, a note and a way to send new feedback that references the old report.
+for (const [status, note] of [
+  ["fixed", "This feedback is marked fixed."],
+  ["closed", "This feedback is closed."],
+] as const) {
+  test(`a ${status} thread cannot be replied to and "Still happening?" opens a follow-up`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    const items: Item[] = [{ ...structuredClone(answered), status }];
+    const posted = await fakeServer(page, items);
+    await page.goto("/profile/feedback/5");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Made it louder in the next build")).toBeVisible();
+    await expect(page.getByText(note)).toBeVisible();
+    await expect(page.getByLabel("Reply", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Send reply" })).toHaveCount(0);
+
+    // Pinned in the reply bar's place, flush on the tab bar, 44px tall.
+    const button = page.getByRole("link", { name: "Still happening? Send new feedback" });
+    const nav = (await page.getByRole("navigation").boundingBox())!;
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.y + box.height).toBeLessThanOrEqual(nav.y);
+    expect(nav.y - (box.y + box.height)).toBeLessThan(40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // The compose form on Profile > Feedback, prefilled with a reference to the old report.
+    await button.click();
+    await expect(page).toHaveURL(/\/profile\?feedback=open&followup=5$/);
+    const compose = page.getByLabel("Feedback message");
+    await expect(compose).toHaveValue("Follow-up to #5: ");
+    await compose.press("End");
+    await compose.pressSequentially("still too quiet on my phone");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Thanks, your feedback was sent.")).toBeVisible();
+    expect(posted).toEqual([{ message: "Follow-up to #5: still too quiet on my phone" }]);
+    await expect(page.getByRole("list", { name: "Your feedback" }).getByRole("link")).toHaveCount(2);
+  });
+}
+
+test("a reply from a stale tab to an issue closed since it loaded is refused and the bar turns into the note", async ({ page }) => {
+  const items: Item[] = [structuredClone(open)];
+  const posted = await fakeServer(page, items);
+  await page.goto("/profile/feedback/5");
+  await page.waitForLoadState("networkidle");
+  // Closed elsewhere; the server refuses the reply like handleFeedbackReply does.
+  await page.route("**/api/feedback/5/reply", (route) => {
+    posted.push(route.request().postDataJSON());
+    items[0].status = "closed";
+    return route.fulfill({ status: 409, json: { error: "closed" } });
+  });
+  await page.getByLabel("Reply", { exact: true }).fill("Still broken");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText("This feedback is closed.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Reply", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Conversation" }).getByRole("listitem")).toHaveCount(2);
+  expect(posted).toEqual([{ message: "Still broken" }]);
 });

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PrefGroup } from "@/components/PreferenceControls";
-import { loadFeedbackList, readFeedbackCache, writeFeedbackCache, type FeedbackListItem } from "@/lib/feedback/listCache";
+import { canReply, followUpHref, followUpText, loadFeedbackList, readFeedbackCache, writeFeedbackCache, type FeedbackListItem } from "@/lib/feedback/listCache";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 
@@ -62,6 +62,7 @@ function errorText(status: number): string {
   if (status === 503) return "Feedback is not set up yet.";
   if (status === 429) return "Too many messages, try again in a minute.";
   if (status === 401) return "Sign in to send feedback.";
+  if (status === 409) return "This feedback is closed. Send new feedback instead.";
   return "Could not send. Check your connection and try again.";
 }
 
@@ -117,6 +118,12 @@ export function FeedbackForm() {
   const [sending, setSending] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const { items, load } = useFeedbackItems();
+
+  // "Still happening?" on a fixed or closed thread opens this box as a follow-up to that report.
+  useEffect(() => {
+    const prefill = followUpText(window.location.search);
+    if (prefill) setText((t) => t || prefill);
+  }, []);
 
   const send = async () => {
     setSending(true);
@@ -295,7 +302,11 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [sentLocal, setSentLocal] = useState<Reply[]>([]);
 
+  const open = canReply(item.status);
+
   const reply = async () => {
+    // Fixed or closed: no reply (the server refuses it too).
+    if (!open) return;
     const body = text.trim();
     setSending(true);
     setErr(null);
@@ -311,6 +322,8 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
         onSent();
       } else {
         setErr(errorText(res.status));
+        // Closed since this screen loaded: reload so the reply bar turns into the closed note.
+        if (res.status === 409) onSent();
       }
     } catch {
       setErr(errorText(0));
@@ -337,38 +350,48 @@ function Thread({ item, onSent }: { item: Item; onSent: () => void }) {
       <div className="h-24" aria-hidden />
       {/* Sits on the tab bar: 51px (border, pt-2, icon, label) plus its pb-safe. The tab bar is z-40, so a sub-pixel overlap is hidden. */}
       <div className="fixed inset-x-0 bottom-[calc(51px+max(env(safe-area-inset-bottom),8px))] z-30 mx-auto max-w-lg bg-bg px-4 pt-2">
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!off) void reply();
-          }}
-        >
-          <input
-            className="field min-w-0 flex-1 rounded-full py-2 text-base"
-            maxLength={FEEDBACK_MAX}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setErr(null);
+        {open ? (
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!off) void reply();
             }}
-            aria-label="Reply"
-            placeholder="Write a reply"
-          />
-          <button
-            type="submit"
-            className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink disabled:bg-border disabled:text-muted"
-            disabled={off}
-            aria-label="Send reply"
-            aria-busy={sending}
           >
-            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M12 19V5M6 11l6-6 6 6" />
-            </svg>
-          </button>
-        </form>
+            <input
+              className="field min-w-0 flex-1 rounded-full py-2 text-base"
+              maxLength={FEEDBACK_MAX}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                setErr(null);
+              }}
+              aria-label="Reply"
+              placeholder="Write a reply"
+            />
+            <button
+              type="submit"
+              className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-accent-ink disabled:bg-border disabled:text-muted"
+              disabled={off}
+              aria-label="Send reply"
+              aria-busy={sending}
+            >
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M12 19V5M6 11l6-6 6 6" />
+              </svg>
+            </button>
+          </form>
+        ) : (
+          // Fixed or closed: no reply box, a way back to the compose form instead.
+          <div className="flex flex-col gap-1.5">
+            <p className="text-center text-xs text-muted">{item.status === "fixed" ? "This feedback is marked fixed." : "This feedback is closed."}</p>
+            <Link href={followUpHref(item.number)} className="flex min-h-11 items-center justify-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-ink">
+              Still happening? Send new feedback
+            </Link>
+          </div>
+        )}
         <p className="mt-1 min-h-4 text-xs text-muted" role="status">
-          {err}
+          {open && err}
         </p>
       </div>
     </>

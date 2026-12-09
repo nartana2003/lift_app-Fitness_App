@@ -84,3 +84,15 @@ export function loadFeedbackList(user: string, { fresh = false, now = Date.now()
 export function resetFeedbackList(): void {
   last = null;
 }
+
+/** A reply is taken unless the issue is fixed or closed (an unknown status leaves it to the server). */
+export const canReply = (status: FeedbackListItem["status"]) => status !== "fixed" && status !== "closed";
+
+/** Profile link that opens the Feedback compose box as a follow-up to issue `n`. */
+export const followUpHref = (n: number) => `/profile?feedback=open&followup=${n}`;
+
+/** Compose prefill for a `?followup=<n>` search string: "Follow-up to #n: ", or "" when there is none. */
+export function followUpText(search: string): string {
+  const n = new URLSearchParams(search).get("followup");
+  return n && /^[1-9]\d{0,8}$/.test(n) ? `Follow-up to #${n}: ` : "";
+}

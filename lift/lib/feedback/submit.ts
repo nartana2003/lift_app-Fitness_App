@@ -47,6 +47,8 @@ export interface FeedbackGithub {
   create(issue: FeedbackIssue): Promise<number>;
   states(): Promise<GithubIssueState[]>;
   comments(issueNumber: number): Promise<GithubComment[]>;
+  /** One issue's state, read fresh (a reply is only taken while it is open). */
+  state(issueNumber: number): Promise<GithubIssueState>;
   reply(issueNumber: number, body: string): Promise<void>;
 }
 
@@ -192,7 +194,10 @@ export async function handleFeedbackList(deps: FeedbackDeps): Promise<Response> 
   return Response.json({ items });
 }
 
-/** POST /api/feedback/[number]/reply { message }: adds a "User:" comment to the user's own feedback issue. */
+/**
+ * POST /api/feedback/[number]/reply { message }: adds a "User:" comment to the user's own feedback issue.
+ * Only while the issue is open: a fixed or closed one answers 409 {error:"closed"}, so a stale tab cannot post.
+ */
 export async function handleFeedbackReply(req: Request, issueNumber: number, deps: FeedbackDeps): Promise<Response> {
   const { env } = deps;
   if (!feedbackConfigured(env)) return Response.json({ unavailable: true }, { status: 503 });
@@ -207,7 +212,9 @@ export async function handleFeedbackReply(req: Request, issueNumber: number, dep
   if (!message || !Number.isSafeInteger(issueNumber) || issueNumber < 1) return invalidRequest();
   try {
     if (!(await (await deps.store()).owns(issueNumber))) return Response.json({ error: "not_found" }, { status: 404 });
-    await deps.github().reply(issueNumber, `${USER_REPLY_PREFIX} ${message}`);
+    const github = deps.github();
+    if (feedbackStatus(await github.state(issueNumber)) !== "open") return Response.json({ error: "closed" }, { status: 409 });
+    await github.reply(issueNumber, `${USER_REPLY_PREFIX} ${message}`);
   } catch {
     return Response.json({ error: "failed" }, { status: 500 });
   }
@@ -248,6 +255,13 @@ export function githubFeedback(token: string, repo: string, fetchFn: typeof fetc
         out.push({ author: c.user.login, body: c.body, created_at: c.created_at });
       }
       return out;
+    },
+    async state(issueNumber) {
+      const res = await fetchFn(`${base}/${issueNumber}`, { headers });
+      if (!res.ok) throw new Error(`github ${res.status}`);
+      const data = (await res.json()) as unknown;
+      if (!isObj(data) || typeof data.number !== "number" || typeof data.state !== "string") throw new Error("github: not an issue");
+      return { number: data.number, state: data.state, state_reason: typeof data.state_reason === "string" ? data.state_reason : null };
     },
     async reply(issueNumber, body) {
       const res = await fetchFn(`${base}/${issueNumber}/comments`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ body }) });

@@ -136,6 +136,22 @@ describe("FeedbackForm", () => {
     expect(await screen.findByRole("link", { name: /New one/ })).toBeInTheDocument();
   });
 
+  it("prefills a follow-up to the old report from ?followup=", () => {
+    window.history.replaceState(null, "", "/profile?feedback=open&followup=7");
+    try {
+      render(<FeedbackForm />);
+      expect(box().value).toBe("Follow-up to #7: ");
+      expect(sendBtn()).toBeEnabled();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("prefills nothing without ?followup=", () => {
+    render(<FeedbackForm />);
+    expect(box().value).toBe("");
+  });
+
   it("shows nothing below the form when there are no messages yet", async () => {
     render(<FeedbackForm />);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
@@ -225,7 +241,7 @@ describe("FeedbackForm new-reply dot", () => {
 describe("FeedbackThread", () => {
   const thread = (replies: unknown[] = [], extra: object = {}) => ({
     status: 200,
-    body: { items: [{ number: 7, message: "Dark mode\nfor the night", created_at: "2026-11-01T10:00:00Z", status: "fixed", replies, ...extra }] },
+    body: { items: [{ number: 7, message: "Dark mode\nfor the night", created_at: "2026-11-01T10:00:00Z", status: "open", replies, ...extra }] },
   });
   const dev = { from: "developer", body: "Added in the next build", created_at: "2026-11-02T10:00:00Z" };
   const you = { from: "you", body: "Thanks", created_at: "2026-11-03T10:00:00Z" };
@@ -236,7 +252,7 @@ describe("FeedbackThread", () => {
   beforeEach(() => localStorage.clear());
 
   it("shows the title, status, date and a chat with the message as the first bubble", async () => {
-    getReply = thread([dev, you]);
+    getReply = thread([dev, you], { status: "fixed" });
     render(<FeedbackThread number={7} />);
     expect(await screen.findByRole("heading", { name: "Dark mode" })).toBeInTheDocument();
     expect(screen.getByText("Fixed").className).toContain("bg-accent");
@@ -332,6 +348,56 @@ describe("FeedbackThread", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(replyBox().value).toBe("x");
     expect(bubbles()).toHaveLength(1);
+  });
+
+  it("keeps the reply bar while the status is unknown (the server decides)", async () => {
+    getReply = thread([], { status: "unknown" });
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    expect(replyBox()).toBeInTheDocument();
+  });
+
+  it.each([
+    ["fixed", "This feedback is marked fixed."],
+    ["closed", "This feedback is closed."],
+  ])("a %s thread has no reply box, a note and a link to send new feedback", async (status, note) => {
+    getReply = thread([dev], { status });
+    render(<FeedbackThread number={7} />);
+    await screen.findByText("Added in the next build");
+    expect(screen.queryByLabelText("Reply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send reply" })).toBeNull();
+    expect(screen.getByText(note)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Still happening? Send new feedback" });
+    expect(link).toHaveAttribute("href", "/profile?feedback=open&followup=7");
+    // Same pinned bar as the reply box, with a 44px tap target.
+    expect(link.className).toContain("min-h-11");
+    expect(link.closest("div.fixed")).not.toBeNull();
+    expect(posted).toEqual([]);
+  });
+
+  it("turns into the closed note when the server refuses a reply to an issue closed since the screen loaded", async () => {
+    getReply = thread();
+    postReplies = [{ status: 409, body: { error: "closed" } }];
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    fireEvent.change(replyBox(), { target: { value: "Still broken" } });
+    getReply = thread([], { status: "closed" });
+    fireEvent.click(sendReply());
+    expect(await screen.findByText("This feedback is closed.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reply")).toBeNull();
+    expect(posted).toEqual([{ message: "Still broken" }]);
+    expect(bubbles()).toHaveLength(1);
+  });
+
+  it("shows the closed error and keeps the bar if the reload still says open", async () => {
+    getReply = thread();
+    postReplies = [{ status: 409 }];
+    render(<FeedbackThread number={7} />);
+    await screen.findByRole("heading", { name: "Dark mode" });
+    fireEvent.change(replyBox(), { target: { value: "x" } });
+    fireEvent.click(sendReply());
+    expect(await screen.findByText("This feedback is closed. Send new feedback instead.")).toBeInTheDocument();
+    expect(replyBox().value).toBe("x");
   });
 
   it("shows Message not found for an unknown or deleted issue, with the back link", async () => {
