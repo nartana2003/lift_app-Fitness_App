@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { db, type MeasurementRow, type PhotoRow } from "@/lib/offline/db";
 import type { WorkoutLite } from "@/lib/progress";
 import {
@@ -483,5 +484,27 @@ describe("CompareSlider and the compare overlay", () => {
     fireEvent.click(screen.getByRole("button", { name: /· side/ }));
     fireEvent.click(screen.getByRole("button", { name: "Compare (2/2)" }));
     expect(screen.queryByRole("slider")).toBeNull();
+  });
+  it("deleting from the photo viewer asks first: Cancel keeps the photo, Delete removes it", async () => {
+    await db.photos.bulkPut([photo("e", at(9, 1), "front")]);
+    render(
+      <>
+        <PhotosTab />
+        <ConfirmDialogHost />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /· front/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    let dialog = await screen.findByRole("alertdialog", { name: "Delete this photo?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await db.photos.count()).toBe(1);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+    dialog = await screen.findByRole("alertdialog", { name: "Delete this photo?" });
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toHaveClass("text-bad");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(async () => expect(await db.photos.count()).toBe(0));
+    await screen.findByText("Add your first progress photo.");
   });
 });

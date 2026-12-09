@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { Suspense } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 import WorkoutDetailPage from "@/app/(tabs)/history/[id]/page";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -34,6 +35,7 @@ async function open() {
     render(
       <Suspense fallback={null}>
         <WorkoutDetailPage params={Promise.resolve({ id: "w1" })} />
+        <ConfirmDialogHost />
       </Suspense>,
     );
   });
@@ -50,19 +52,20 @@ describe("workout detail: Delete workout", () => {
   });
 
   it("deletes the workout and returns home when confirmed", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => true));
     fireEvent.click(await open());
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete this workout?" });
+    expect(dialog).toHaveAccessibleDescription("It is removed permanently from your history.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
     expect(await db.workouts.get("w1")).toBeUndefined();
-    vi.unstubAllGlobals();
   });
 
   it("keeps the workout when the confirmation is declined", async () => {
-    vi.stubGlobal("confirm", vi.fn(() => false));
     fireEvent.click(await open());
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(replace).not.toHaveBeenCalled();
     expect(await db.workouts.get("w1")).toBeDefined();
-    vi.unstubAllGlobals();
   });
 });

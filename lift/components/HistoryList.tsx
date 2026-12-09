@@ -11,6 +11,15 @@ import { formatDuration, startOfWeek } from "@/lib/stats";
 import { useSettings } from "@/lib/settings";
 import { fmtVolume } from "@/lib/units";
 import { formatWorkoutDate, useAvatar, useProfileName } from "@/lib/avatar";
+import { confirmDialog, type ConfirmOptions } from "@/components/ConfirmDialog";
+
+/** Asked before deleting a finished workout (here and on its detail screen). */
+export const DELETE_WORKOUT: ConfirmOptions = {
+  title: "Delete this workout?",
+  body: "It is removed permanently from your history.",
+  confirmLabel: "Delete",
+  destructive: true,
+};
 
 /** Finished workouts, newest first, grouped by week. Lives on the Home screen. */
 export function HistoryList() {
@@ -64,7 +73,7 @@ export function HistoryList() {
                         className="flex min-h-11 min-w-11 items-center gap-2 px-3 py-2 text-sm font-semibold text-bad"
                         onClick={async () => {
                           setMenuId(null);
-                          if (confirm("Delete this workout permanently?")) await deleteWorkout(w.id);
+                          if (await confirmDialog(DELETE_WORKOUT)) await deleteWorkout(w.id);
                         }}
                       >
                         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

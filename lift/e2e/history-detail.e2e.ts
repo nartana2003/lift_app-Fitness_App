@@ -311,13 +311,15 @@ test("options menu floats over the page, closes, and deletes the workout", async
 
   // Declining the confirmation keeps the workout; accepting deletes it and goes home.
   await dots.click();
-  page.once("dialog", (d) => d.dismiss());
   await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  const card = page.getByRole("alertdialog", { name: "Delete this workout?" });
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toHaveCount(0);
   await expect(page).toHaveURL(/\/history\/e2e-menu$/);
   await expect(page.getByRole("heading", { name: "Menu day" })).toBeVisible();
   await dots.click();
-  page.once("dialog", (d) => d.accept());
   await page.getByRole("menuitem", { name: "Delete workout" }).click();
+  await card.getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText("Menu day")).toHaveCount(0);
 

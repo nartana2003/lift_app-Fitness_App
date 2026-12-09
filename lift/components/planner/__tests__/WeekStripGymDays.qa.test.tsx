@@ -27,6 +27,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { WeekStrip, circleClass } from "@/components/planner/WeekStrip";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 
 // QA for WEEK-01. "Today" is Wednesday 14 Oct 2026; the week is Mon 12 .. Sun 18.
 const NOW = new Date(2026, 9, 14, 12, 0, 0);
@@ -201,13 +202,13 @@ describe("QA marking rules", () => {
 
   it("a routine-less unmark never asks to confirm", async () => {
     await markGymDay(THU);
-    const c = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<ConfirmDialogHost />);
     await renderStrip();
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     fireEvent.click(dayButton(THU));
     fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(THU)).toBeUndefined());
-    expect(c).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("done, skipped and moved dates offer no Remove from plan and keep their status", async () => {

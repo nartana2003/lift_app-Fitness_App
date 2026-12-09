@@ -8,7 +8,6 @@ const NAME = "E2E NAV Push";
 test("routines live on Exercises > Routines: create, start, delete", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("dialog", (d) => d.accept());
 
   // Home: no My Routines section.
   await page.goto("/");
@@ -57,6 +56,9 @@ test("routines live on Exercises > Routines: create, start, delete", async ({ pa
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: `Options for ${NAME}` }).click();
   await page.getByRole("button", { name: "Delete routine" }).click();
+  const confirmCard = page.getByRole("alertdialog", { name: "Delete this routine?" });
+  await confirmCard.getByRole("button", { name: "Delete" }).click();
+  await expect(confirmCard).toHaveCount(0);
   await expect(page.getByText(NAME)).toHaveCount(0);
 
   // Home still lists no routines.
