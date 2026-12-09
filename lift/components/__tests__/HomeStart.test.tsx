@@ -42,11 +42,14 @@ describe("Home Start Workout", () => {
     fireEvent.click(start);
     const list = await screen.findByRole("group", { name: "Start from" });
     expect(list).toHaveTextContent("Empty workout");
-    expect(list).toHaveTextContent("Start a routine");
-    expect(screen.getByRole("button", { name: /^Pull day/ })).toBeInTheDocument();
+    expect(list).toHaveTextContent("Or start a routine");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    expect(screen.getByRole("option", { name: /^Pull day/ })).toBeInTheDocument();
     expect(await db.active.get("active")).toBeUndefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Push day/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     const active = await db.active.get("active");
     expect(active?.routine_id).toBe(id);
@@ -113,8 +116,9 @@ describe("Home Start Workout", () => {
     await act(() => new Promise((r) => setTimeout(r, 100)));
     fireEvent.click(await screen.findByRole("button", { name: "Start Workout" }));
     const list = await screen.findByRole("group", { name: "Start from" });
-    expect(within(list).getByRole("button", { name: /^Push day/ })).toBeInTheDocument();
-    expect(within(list).queryByRole("button", { name: /catch up/ })).not.toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("combobox", { name: "Routine" }));
+    expect(within(list).getByRole("option", { name: /^Push day/ })).toBeInTheDocument();
+    expect(within(list).queryByRole("option", { name: /catch up/ })).not.toBeInTheDocument();
   });
 
   async function openMenu() {
@@ -131,9 +135,10 @@ describe("Home Start Workout", () => {
 
   it("shows the exercise count under each routine, singular for one", async () => {
     await openMenu();
-    expect(screen.getByRole("button", { name: /^Push day/ })).toHaveTextContent("2 exercises");
-    expect(screen.getByRole("button", { name: /^Solo day/ })).toHaveTextContent("1 exercise");
-    expect(screen.getByRole("button", { name: /^Solo day/ })).not.toHaveTextContent("1 exercises");
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    expect(screen.getByRole("option", { name: /^Push day/ })).toHaveTextContent("2 exercises");
+    expect(screen.getByRole("option", { name: /^Solo day/ })).toHaveTextContent("1 exercise");
+    expect(screen.getByRole("option", { name: /^Solo day/ })).not.toHaveTextContent("1 exercises");
     expect(screen.getByText("Add exercises as you go")).toBeInTheDocument();
   });
 
@@ -153,6 +158,152 @@ describe("Home Start Workout", () => {
     expect(screen.getByRole("group", { name: "Start from" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Start from" })).not.toBeInTheDocument();
+  });
+
+  it("shows a muted placeholder and a disabled Start routine until one is chosen", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    expect(field).toHaveAttribute("aria-haspopup", "listbox");
+    expect(field).toHaveAttribute("aria-expanded", "false");
+    expect(field).toHaveTextContent("Select a routine");
+    const go = screen.getByRole("button", { name: "Start routine" });
+    expect(go).toBeDisabled();
+    expect(go).toHaveClass("btn-primary");
+    fireEvent.click(go);
+    expect(push).not.toHaveBeenCalled();
+    expect(await db.active.get("active")).toBeUndefined();
+
+    fireEvent.click(field);
+    expect(field).toHaveAttribute("aria-expanded", "true");
+    const list = screen.getByRole("listbox");
+    expect(field).toHaveAttribute("aria-controls", list.id);
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("option", { name: /^Solo day/ }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).toHaveTextContent("Solo day");
+    expect(go).toBeEnabled();
+    fireEvent.click(field);
+    expect(screen.getByRole("option", { name: /^Solo day/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: /^Push day/ })).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("chooses with the arrow keys and Enter, then starts it", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    expect(field).not.toHaveAttribute("aria-controls");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    expect(field).toHaveAttribute("aria-controls", screen.getByRole("listbox").id);
+    expect(field).toHaveAttribute("aria-activedescendant", options[0].id);
+    // Down, Down, Up, Up, Down from the first row ends on the second (clamped at both ends).
+    const seq: [string, number][] = [["ArrowDown", 1], ["ArrowDown", 1], ["ArrowUp", 0], ["ArrowUp", 0], ["ArrowDown", 1]];
+    for (const [key, idx] of seq) {
+      fireEvent.keyDown(field, { key });
+      expect(field).toHaveAttribute("aria-activedescendant", options[idx].id);
+    }
+    const name = options[1].querySelector("span span")!.textContent!;
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).toHaveTextContent(name);
+    expect(field).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
+    expect((await db.active.get("active"))?.name).toBe(name);
+  });
+
+  it("jumps with Home and End and closes on Tab", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    fireEvent.keyDown(field, { key: "End" });
+    expect(field).toHaveAttribute("aria-activedescendant", options[1].id);
+    fireEvent.keyDown(field, { key: "Home" });
+    expect(field).toHaveAttribute("aria-activedescendant", options[0].id);
+    fireEvent.keyDown(field, { key: "Tab" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-controls");
+    expect(field).not.toHaveAttribute("aria-activedescendant");
+    expect(field).toHaveTextContent("Select a routine");
+  });
+
+  it("returns focus to the field after a click pick and after Escape", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    fireEvent.click(field);
+    const option = screen.getAllByRole("option")[0];
+    option.focus();
+    fireEvent.click(option);
+    expect(field).toHaveFocus();
+    fireEvent.click(field);
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it("opens upward when there is no room below, downward otherwise, and clamps the height", async () => {
+    await openMenu();
+    const field = screen.getByRole("combobox", { name: "Routine" });
+    const rectAt = (top: number, bottom: number) =>
+      vi.spyOn(field, "getBoundingClientRect").mockReturnValue({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    const inner = window.innerHeight;
+    try {
+      window.innerHeight = 800;
+      rectAt(600, 650); // below = 800-650-96 = 54, above = 592: upward, max 224
+      fireEvent.click(field);
+      let list = screen.getByRole("listbox");
+      expect(list).toHaveClass("bottom-full");
+      expect(list.style.maxHeight).toBe("224px");
+      fireEvent.click(field);
+
+      rectAt(100, 150); // below = 554: downward, max 224
+      fireEvent.click(field);
+      list = screen.getByRole("listbox");
+      expect(list).toHaveClass("top-full");
+      expect(list.style.maxHeight).toBe("224px");
+      fireEvent.click(field);
+
+      rectAt(150, 200); // below = 504 (down); shrink the viewport to 400: below = 104 < 224, above = 142: up, max 134
+      window.innerHeight = 400;
+      fireEvent.click(field);
+      list = screen.getByRole("listbox");
+      expect(list).toHaveClass("bottom-full");
+      expect(list.style.maxHeight).toBe("134px");
+      fireEvent.click(field);
+
+      rectAt(10, 60); // tiny room both ways: floor of 120px
+      window.innerHeight = 200;
+      fireEvent.click(field);
+      expect(screen.getByRole("listbox").style.maxHeight).toBe("120px");
+    } finally {
+      window.innerHeight = inner;
+    }
+  });
+
+  it("closes the list on the first Escape and the card on the second", async () => {
+    await openMenu();
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Start from" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Start from" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the list scrollable and unclipped for many routines", async () => {
+    for (let i = 1; i <= 12; i++) await createRoutine({ name: `Routine ${i}`, exercises: [{ exercise_id: "bench" }] });
+    render(<Home />);
+    await waitFor(() => expect(db.routines.count()).resolves.toBe(12));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    fireEvent.click(await screen.findByRole("button", { name: "Start Workout" }));
+    fireEvent.click(await screen.findByRole("combobox", { name: "Routine" }));
+    const list = screen.getByRole("listbox");
+    expect(screen.getAllByRole("option")).toHaveLength(12);
+    expect(list).toHaveClass("overflow-y-auto");
+    expect(list.style.maxHeight).toBe("224px");
+    const card = screen.getByRole("group", { name: "Start from" });
+    expect(card.className).not.toMatch(/overflow|max-h/);
   });
 
   it("places Start Workout below Weekly Snapshot (issue #24)", async () => {
@@ -266,9 +417,11 @@ describe("Home Start Workout", () => {
   it("keeps the menu and Start while a routine from the menu starts, and ignores a second tap", async () => {
     render(<ConfirmDialogHost />);
     await openMenu();
-    const push_day = screen.getByRole("button", { name: /^Push day/ });
-    fireEvent.click(push_day);
-    fireEvent.click(push_day);
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
+    const go = screen.getByRole("button", { name: "Start routine" });
+    fireEvent.click(go);
+    fireEvent.click(go);
     fireEvent.click(screen.getByRole("button", { name: /^Empty workout/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     await settle();
@@ -277,7 +430,8 @@ describe("Home Start Workout", () => {
     expect((await db.active.get("active"))?.name).toBe("Push day");
     expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /^Push day/ })).toBeDisabled();
+    expect(go).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Routine" })).toBeDisabled();
   });
 
   it("does not offer Start before it knows whether a workout is in progress", async () => {
@@ -292,9 +446,11 @@ describe("Home Start Workout", () => {
     render(<ConfirmDialogHost />);
     await openMenu();
     const other = { key: "active" as const, id: "w-other", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] };
+    fireEvent.click(screen.getByRole("combobox", { name: "Routine" }));
+    fireEvent.click(screen.getByRole("option", { name: /^Push day/ }));
     await act(async () => {
       const put = db.active.put(other);
-      fireEvent.click(screen.getByRole("button", { name: /^Push day/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Start routine" }));
       await put;
     });
     const dialog = await screen.findByRole("alertdialog", { name: "Discard your workout in progress?" });

@@ -54,8 +54,16 @@ test("with routines Start Workout lists them and starts the chosen one", async (
   await page.getByRole("button", { name: "Start Workout" }).click();
   const list = page.getByRole("group", { name: "Start from" });
   await expect(list.getByRole("button", { name: /^Empty workout/ })).toBeVisible();
-  await expect(list.getByText("Start a routine")).toBeVisible();
-  await expect(list.getByRole("button", { name: /^E2E Push day/ })).toContainText("1 exercise");
+  await expect(list.getByText("Or start a routine")).toBeVisible();
+  await expect(list.getByRole("combobox", { name: "Routine" })).toContainText("Select a routine");
+  await expect(list.getByRole("button", { name: "Start routine" })).toBeDisabled();
+  await list.getByRole("combobox", { name: "Routine" }).click();
+  await expect(list.getByRole("option", { name: /^E2E Push day/ })).toContainText("1 exercise");
+
+  // The first Escape closes only the dropdown, the second closes the card.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(list).toBeVisible();
 
   // Tap outside and Escape both close the menu without starting anything.
   await page.getByRole("button", { name: "Close start menu" }).click({ position: { x: 10, y: 10 } });
@@ -67,7 +75,10 @@ test("with routines Start Workout lists them and starts the chosen one", async (
   await expect(page).toHaveURL(/\/$/);
 
   await page.getByRole("button", { name: "Start Workout" }).click();
-  await list.getByRole("button", { name: /^E2E Push day/ }).click();
+  await list.getByRole("combobox", { name: "Routine" }).click();
+  await list.getByRole("option", { name: /^E2E Push day/ }).click();
+  await expect(list.getByRole("combobox", { name: "Routine" })).toContainText("E2E Push day");
+  await list.getByRole("button", { name: "Start routine" }).click();
 
   await expect(page).toHaveURL(/\/workout$/);
   // The routine's exercise card starts collapsed and shows its three sets once opened.

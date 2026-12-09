@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { startWorkout } from "@/lib/workout";
+import { StartRoutinePicker } from "@/components/StartRoutinePicker";
 import { HistoryList } from "@/components/HistoryList";
 import { startRoutine } from "@/components/routines/RoutineList";
 import { listRoutines } from "@/lib/routines";
@@ -135,7 +136,7 @@ export default function Home() {
               )}
             </button>
             {choosing && (
-              <div className="card max-h-[60vh] w-full overflow-y-auto shadow-lg" role="group" aria-label="Start from">
+              <div className="card w-full shadow-lg" role="group" aria-label="Start from">
                 <button
                   className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2 text-left"
                   disabled={starting}
@@ -151,25 +152,10 @@ export default function Home() {
                     <span className="block text-xs font-normal text-muted">Add exercises as you go</span>
                   </span>
                 </button>
-                <p className="border-t border-border px-4 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Start a routine</p>
-                {startable.map((r) => (
-                  <button
-                    key={r.id}
-                    className="flex min-h-[52px] w-full items-center gap-3 border-t border-border px-4 py-2 text-left"
-                    disabled={starting}
-                    onClick={() => start(() => startRoutine(r))}
-                  >
-                    <span className="min-w-0 flex-1 text-[15px] font-medium">
-                      <span className="block truncate">{r.name}</span>
-                      <span className="block text-xs font-normal text-muted">
-                        {r.exercises.length} {r.exercises.length === 1 ? "exercise" : "exercises"}
-                      </span>
-                    </span>
-                    <svg viewBox="0 0 24 24" className="size-[18px] flex-none text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                      <path d="M9 6l6 6-6 6" />
-                    </svg>
-                  </button>
-                ))}
+                <StartRoutinePicker routines={startable} disabled={starting} onStart={(id) => {
+                  const r = startable.find((x) => x.id === id);
+                  if (r) start(() => startRoutine(r));
+                }} />
               </div>
             )}
           </>

@@ -156,9 +156,12 @@ test("a routine from the Start menu keeps the menu and Start until the workout o
   await page.evaluate(() => (window.__resumeSeen = 0));
   await page.getByRole("button", { name: "Start Workout" }).click();
   const list = page.getByRole("group", { name: "Start from" });
-  const routine = list.getByRole("button", { name: /^E2E Flash Push/ });
+  await list.getByRole("combobox", { name: "Routine" }).click();
+  await list.getByRole("option", { name: /^E2E Flash Push/ }).click();
+  const routine = list.getByRole("button", { name: "Start routine" });
   await routine.dblclick();
   await expect(routine).toBeDisabled();
+  await expect(list.getByRole("combobox", { name: "Routine" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Start Workout" })).toBeDisabled();
   await expectWorkoutOpenedWithoutResume(page);
   await expect(page.locator("header").getByText("E2E Flash Push")).toBeVisible();
