@@ -14,7 +14,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 import { setRestSec } from "@/lib/workout";
 import { fmtClock } from "@/lib/restTimer";
-import { ageFrom } from "@/lib/profile";
+import { bmiDotPercent } from "@/lib/bmiScale";
 import { useProfileForm } from "@/lib/useProfileForm";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { bmi,bmiLabel, saveMeasurement } from "@/lib/measurements";
@@ -109,7 +109,7 @@ export default function ProfilePage() {
   const h = num(height);
   const w = fromDisplay(num(weight), unit);
   const b = h > 0 && w > 0 ? bmi(w, h) : 0;
-  const age = ageFrom(profile.birth_date);
+  const dot = bmiDotPercent(b);
 
   const prefSummary = `${unit} · Week starts ${weekStart === 1 ? "Monday" : "Sunday"} · Rest ${fmtClock(rest)} · ${THEME_LABELS[theme]} theme`;
   const bodySummary = [h > 0 ? `${h} cm` : null, num(weight) > 0 ? `${num(weight)} ${unit}` : null, b > 0 ? `BMI ${b}` : null]
@@ -149,56 +149,71 @@ export default function ProfilePage() {
 
       {loaded && (
       <>
-      {(num(weight) > 0 || h > 0 || age !== null) && (
-        <div className="grid grid-cols-3 gap-2 text-center mb-4">
-          <Stat label="Weight" value={num(weight) > 0 ? `${num(weight)} ${unit}` : "—"} />
-          <Stat label="Height" value={h > 0 ? `${h} cm` : "—"} />
-          <Stat label={b > 0 ? "BMI" : "Age"} value={b > 0 ? String(b) : age !== null ? `${age}` : "—"} />
-        </div>
-      )}
-
       <div className="card mb-2 overflow-hidden">
       <Collapsible grouped title="Body" icon={<Icon d={ICONS.body} />} subtitle={bodySummary || "Height and weight"}>
         <div className="rounded-xl border border-border divide-y divide-border">
-          <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
-            <span className="text-sm font-semibold">Height</span>
-            <span className="flex shrink-0 items-center gap-2">
-              <input
-                className="field-compact w-24 text-right"
-                inputMode="decimal"
-                placeholder="175"
-                aria-label="Height (cm)"
-                value={height}
-                onChange={(e) => setHeight(e.target.value)}
-                onBlur={commitHeight}
-              />
-              <span className="w-5 text-xs text-muted">cm</span>
-            </span>
-          </label>
-          <label className="flex min-h-[52px] items-center justify-between gap-3 px-3.5 py-2">
-            <span className="text-sm font-semibold">Weight</span>
-            <span className="flex shrink-0 items-center gap-2">
-              <input
-                className="field-compact w-24 text-right"
-                inputMode="decimal"
-                placeholder="70"
-                aria-label={`Weight (${unit})`}
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-                onBlur={commitWeight}
-              />
-              <span className="w-5 text-xs text-muted">{unit}</span>
-            </span>
-          </label>
-          {b > 0 && (
-            <PrefRow label="BMI">
-              <p className="text-sm">
-                <span className="font-semibold">{b}</span> <span className="text-muted">· {bmiLabel(b)}</span>
-              </p>
-            </PrefRow>
-          )}
+          <div className="grid grid-cols-2 gap-3 px-3.5 py-3">
+            <label className="block" data-testid="body-height">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">Height</span>
+              <span className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2.5 focus-within:border-accent">
+                <input
+                  className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                  inputMode="decimal"
+                  placeholder="175"
+                  aria-label="Height (cm)"
+                  value={height}
+                  onChange={(e) => setHeight(e.target.value)}
+                  onBlur={commitHeight}
+                />
+                <span className="w-6 text-right text-sm text-muted">cm</span>
+              </span>
+            </label>
+            <label className="block" data-testid="body-weight">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">Weight</span>
+              <span className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-2 px-3 py-2.5 focus-within:border-accent">
+                <input
+                  className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                  inputMode="decimal"
+                  placeholder="70"
+                  aria-label={`Weight (${unit})`}
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  onBlur={commitWeight}
+                />
+                <span className="w-6 text-right text-sm text-muted">{unit}</span>
+              </span>
+            </label>
+          </div>
+          <div className="px-3.5 py-3" data-testid="bmi-block">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-semibold">BMI</span>
+              {b > 0 ? (
+                <span>
+                  <span className="font-semibold">{b}</span> <span className="text-muted">· {bmiLabel(b)}</span>
+                </span>
+              ) : (
+                <span className="text-muted">—</span>
+              )}
+            </div>
+            {dot !== null && (
+              <>
+                <div className="relative mx-1.5 mb-2 mt-3 h-1.5 rounded-full bg-border" data-testid="bmi-bar">
+                  <span
+                    className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-bg bg-accent ring-1 ring-accent"
+                    style={{ left: `${dot}%` }}
+                    data-testid="bmi-dot"
+                  />
+                </div>
+                <div className="flex justify-between text-[11px] text-muted" aria-hidden>
+                  <span>Under</span>
+                  <span>Healthy</span>
+                  <span>Over</span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
-        <p className="text-[11px] text-muted">Changing weight adds an entry to Progress, Measurements.</p>
+        <p className="mt-2 text-[11px] text-muted">Changing weight adds an entry to Progress, Measurements.</p>
       </Collapsible>
 
       <Collapsible grouped title="Reminders" icon={<Icon d={ICONS.bell} />} subtitle={reminderSummary(reminders, weekStart, plannedDates.length)}>
@@ -287,15 +302,6 @@ export default function ProfilePage() {
       </>
       )}
     </>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="card p-2.5">
-      <p className="text-[11px] uppercase tracking-wide text-muted">{label}</p>
-      <p className="font-semibold">{value}</p>
-    </div>
   );
 }
 

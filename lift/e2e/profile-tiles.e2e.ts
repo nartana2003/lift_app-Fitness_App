@@ -15,17 +15,32 @@ test("height, weight and reminder time save in compact rows and persist", async 
   await height.blur();
   await weight.fill("80");
   await weight.blur();
-  await expect(page.locator("p.font-semibold", { hasText: /^BMI$/ })).toBeVisible();
-  await expect(page.getByText("· Healthy")).toBeVisible();
-  expect(await height.evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe("8px");
+  // 80 kg at 180 cm: BMI 24.7, Healthy, dot at 48.5% of the bar.
+  await expect(page.getByTestId("bmi-block")).toContainText("24.7");
+  await expect(page.getByTestId("bmi-block")).toContainText("· Healthy");
+  await expect(page.getByTestId("bmi-dot")).toHaveAttribute("style", /left: 48\.5%/);
   expect(await height.evaluate((el) => getComputedStyle(el).fontSize)).toBe("16px");
-  expect((await height.boundingBox())!.height).toBeLessThan(44);
-  const row = page.locator("label", { has: height });
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await row.locator("xpath=following-sibling::label").getByText("Weight").click();
+  // Height and weight sit side by side, same width, unit inside the field.
+  const hBox = (await page.getByTestId("body-height").boundingBox())!;
+  const wBox = (await page.getByTestId("body-weight").boundingBox())!;
+  expect(Math.abs(hBox.y - wBox.y)).toBeLessThan(2);
+  expect(Math.abs(hBox.width - wBox.width)).toBeLessThan(2);
+  expect(wBox.x).toBeGreaterThan(hBox.x + hBox.width - 1);
+  const field = page.locator("span.flex", { has: height });
+  expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(field).toContainText("cm");
+  await page.getByTestId("body-weight").getByText("Weight", { exact: true }).click();
   await expect(weight).toBeFocused();
-  await row.getByText("Height").click();
+  await page.getByTestId("body-height").getByText("Height", { exact: true }).click();
   await expect(height).toBeFocused();
+  // Clearing the weight hides the bar and shows a dash.
+  await weight.fill("");
+  await expect(page.getByTestId("bmi-bar")).toHaveCount(0);
+  await expect(page.getByTestId("bmi-block")).toContainText("—");
+  await weight.fill("80");
+  await weight.blur();
+  await expect(page.getByTestId("bmi-bar")).toBeVisible();
+  await expect(page.getByText("Changing weight adds an entry to Progress, Measurements.")).toBeVisible();
 
   await page.getByRole("button", { name: /^Reminders/ }).click();
   const time = page.getByLabel("Reminder time", { exact: true });

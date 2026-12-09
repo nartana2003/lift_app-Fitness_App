@@ -51,8 +51,7 @@ describe("Profile page loading", () => {
     expect(await screen.findByText("Sam Lifter")).toBeInTheDocument();
     // Same render as the name: nothing still on its default.
     expect(screen.getByAltText("Profile picture")).toBeInTheDocument();
-    expect(screen.getByText("176.4 lb")).toBeInTheDocument();
-    expect(screen.getByText("180 cm")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("180 cm · 176.4 lb · BMI 24.7");
     expect(screen.getByRole("button", { name: /^Preferences/ })).toHaveTextContent("lb · Week starts Monday · Rest 2:00");
     expect(screen.getByText("sam@example.com")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-skeleton")).toBeNull();
@@ -78,12 +77,22 @@ describe("Profile page loading", () => {
     expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
   });
 
-  it("the Age tile follows the saved date of birth when there is no BMI", async () => {
-    const d = new Date();
-    await db.meta.put({ key: "profile", value: { name: "Sam", email: "", phone: "", gender: "", birth_date: `${d.getFullYear() - 23}-01-01` } });
+  it("has no Weight, Height or BMI tiles at the top; Body holds them", async () => {
+    await seedSaved();
+    const { container } = render(<ProfilePage />);
+    await screen.findByText("Sam Lifter");
+    expect(container.querySelector(".grid-cols-3")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("180 cm");
+    expect(screen.queryByText("Age")).toBeNull();
+  });
+
+  it("with no height or weight Body shows a dash for BMI, no bar, and the plain subtitle", async () => {
     render(<ProfilePage />);
-    expect(await screen.findByText("Age")).toBeInTheDocument();
-    expect(screen.getByText("23")).toBeInTheDocument();
+    const body = await screen.findByRole("button", { name: /^Body/ });
+    expect(body).toHaveTextContent("Height and weight");
+    fireEvent.click(body);
+    expect(screen.getByTestId("bmi-block")).toHaveTextContent("BMI—");
+    expect(screen.queryByTestId("bmi-bar")).toBeNull();
   });
 
   it("a fresh device shows Add your name and the L initial once loaded", async () => {
@@ -118,7 +127,7 @@ describe("Profile page loading", () => {
     render(<ProfilePage />);
     fireEvent.click(await screen.findByRole("button", { name: /^Preferences/ }));
     fireEvent.click(screen.getByRole("radio", { name: "Kilograms (kg)" }));
-    await waitFor(() => expect(screen.getByText("80 kg")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("80 kg"));
   });
 
   it("starts the feedback list request when Profile opens", async () => {
@@ -134,9 +143,10 @@ describe("Profile page loading", () => {
     const weight = screen.getByLabelText("Weight (lb)") as HTMLInputElement;
     expect(height.value).toBe("180");
     expect(weight.value).toBe("176.4");
-    expect(height.className).toContain("w-24");
-    expect(screen.getAllByText("BMI").some((e) => e.className.includes("font-semibold"))).toBe(true);
-    expect(screen.getByText("· Healthy")).toBeInTheDocument();
+    expect(screen.getByTestId("bmi-block")).toHaveTextContent("BMI24.7 · Healthy");
+    expect(screen.getByTestId("bmi-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("bmi-dot").style.left).toBe("48.5%");
+    expect(screen.getByText("cm")).toBeInTheDocument();
     expect(screen.getByText("Changing weight adds an entry to Progress, Measurements.")).toBeInTheDocument();
     fireEvent.change(height, { target: { value: "185" } });
     fireEvent.blur(height);

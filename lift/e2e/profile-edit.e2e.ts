@@ -74,9 +74,8 @@ test("Edit opens Edit profile; changes show on Profile and survive a reload", as
   await page.locator("header").getByRole("link", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByText("Nat Tester", { exact: true })).toBeVisible();
-  // No height or weight yet, so the third tile is the age.
-  await expect(page.getByText("Age", { exact: true })).toBeVisible();
-  await expect(page.getByText(String(ageOn("1995-04-02")), { exact: true })).toBeVisible();
+  // The stat tiles are gone from Profile (Body holds height and weight).
+  await expect(page.getByText("Age", { exact: true })).toHaveCount(0);
 
   await page.reload();
   await page.waitForLoadState("networkidle");
