@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Issue 41: the Profile tab showed placeholders (initial "L", default "kg"
-// summary, no stats row) and then swapped them for the real values a moment
+// summary, no Body summary) and then swapped them for the real values a moment
 // later. And Profile > Feedback showed the past feedback list about 10 s after
 // the box. Local-only build (blank Supabase), so /api/feedback is stubbed.
 
@@ -27,7 +27,7 @@ async function seed(page: Page, rows: { store: string; value: unknown }[]) {
   );
 }
 
-type Frame = { skeleton: boolean; name: string | null; photo: boolean; initial: string | null; stats: number; prefs: string | null };
+type Frame = { skeleton: boolean; name: string | null; photo: boolean; initial: string | null; body: string | null; prefs: string | null };
 
 /** Records what the Profile header and summaries show on every animation frame from the first one. */
 async function recordFrames(page: Page) {
@@ -36,13 +36,14 @@ async function recordFrames(page: Page) {
     w.__frames = [];
     const tick = () => {
       const prefs = [...document.querySelectorAll("section > button")].find((b) => b.textContent?.startsWith("Preferences"));
+      const body = [...document.querySelectorAll("section > button")].find((b) => b.textContent?.startsWith("Body"));
       const f = {
         skeleton: !!document.querySelector('[data-testid="profile-skeleton"]'),
         name: document.querySelector("p.text-lg.font-bold")?.textContent ?? null,
         photo: !!document.querySelector('img[alt="Profile picture"]'),
         // The photo circle is a link to Edit profile.
         initial: document.querySelector("a.size-14")?.textContent?.trim() || null,
-        stats: document.querySelectorAll(".grid-cols-3 > .card").length,
+        body: body?.textContent ?? null,
         prefs: prefs?.textContent ?? null,
       };
       const s = JSON.stringify(f);
@@ -56,7 +57,7 @@ async function recordFrames(page: Page) {
 const frames = async (page: Page): Promise<Frame[]> =>
   (await page.evaluate(() => (window as unknown as { __frames: string[] }).__frames)).map((s) => JSON.parse(s) as Frame);
 
-test("Profile shows a skeleton, then the saved name, photo, stats and settings in one step", async ({ page }) => {
+test("Profile shows a skeleton, then the saved name, photo, body summary and settings in one step", async ({ page }) => {
   await page.goto("/profile");
   await page.waitForLoadState("networkidle");
   await seed(page, [
@@ -77,16 +78,17 @@ test("Profile shows a skeleton, then the saved name, photo, stats and settings i
   const seen = await frames(page);
   const shown = seen.filter((f) => f.name !== null);
   const last = seen.at(-1)!;
-  expect(last).toMatchObject({ skeleton: false, name: "Sam Lifter", photo: true, stats: 3 });
+  expect(last).toMatchObject({ skeleton: false, name: "Sam Lifter", photo: true });
+  expect(last.body).toContain("180 cm · 176.4 lb · BMI 24.7");
   expect(last.prefs).toContain("lb");
   expect(last.prefs).toContain("Rest 2:00");
   // Every painted frame with content is already the final one: no placeholder swapped out later.
   for (const f of shown) expect(f).toEqual(last);
-  // Before that only the skeleton (or nothing) was on screen: never the "L" initial, the default unit or a missing stats row.
+  // Before that only the skeleton (or nothing) was on screen: never the "L" initial, the default unit or a missing Body summary.
   for (const f of seen.filter((f) => f.name === null)) {
     expect(f.initial).toBeNull();
     expect(f.photo).toBe(false);
-    expect(f.stats).toBe(0);
+    expect(f.body).toBeNull();
     expect(f.prefs).toBeNull();
   }
 });

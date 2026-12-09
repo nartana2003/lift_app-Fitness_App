@@ -204,10 +204,10 @@ export default function ProfilePage() {
                     data-testid="bmi-dot"
                   />
                 </div>
-                <div className="flex justify-between text-[11px] text-muted" aria-hidden>
-                  <span>Under</span>
-                  <span>Healthy</span>
-                  <span>Over</span>
+                <div className="relative mx-1.5 h-4 text-[11px] text-muted" aria-hidden>
+                  <span className="absolute left-0">Under</span>
+                  <span className="absolute -translate-x-1/2" style={{ left: "33.75%" }}>Healthy</span>
+                  <span className="absolute right-0">Over</span>
                 </div>
               </>
             )}

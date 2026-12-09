@@ -1,6 +1,6 @@
-/** The BMI scale bar runs from MIN to MAX; values outside sit at the nearest end. */
-export const BMI_SCALE_MIN = 15;
-export const BMI_SCALE_MAX = 35;
+/** The BMI scale bar runs from MIN to MAX; values outside sit at the nearest end. Healthy is 18.5 to 25 (17.5% to 50%). */
+const BMI_SCALE_MIN = 15;
+const BMI_SCALE_MAX = 35;
 
 /** Dot position along the bar as a percentage (0 to 100), or null when there is no BMI. */
 export function bmiDotPercent(bmi: number): number | null {
