@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   closestCenter,
@@ -175,7 +175,7 @@ const INSTRUCTIONS = {
     "To move a planned day, press space, use the left and right arrow keys to choose a day, then press space to drop it, or escape to cancel.",
 };
 
-/** Full width text-only destructive action (Clear day, Remove gym day). */
+/** Full width text-only destructive action (Clear day, Remove from plan). */
 const PLAIN_BAD = "flex w-full min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-bad";
 
 const EMPTY: { routines: Routine[]; planRows: PlannedDayRow[] } = { routines: [], planRows: [] };
@@ -377,6 +377,93 @@ function DayCircle({
   );
 }
 
+/** One divided row of the day panel (52px tall, 44px+ tap target). */
+export const PANEL_ROW = "flex min-h-[52px] w-full items-center gap-2.5 border-t border-border px-4 text-left text-[15px]";
+
+function Chevron() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+const countLabel = (r: Routine) => `${r.exercises.length} ${r.exercises.length === 1 ? "exercise" : "exercises"}`;
+
+/** Flat dimmed card to pick a routine: tap outside or press Escape to close. */
+function RoutinePicker({
+  choices,
+  all,
+  currentId,
+  onPick,
+  onClose,
+}: {
+  choices: ReturnType<typeof planChoices<Routine>>;
+  all: Routine[];
+  currentId: string | undefined;
+  onPick: (id: string) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const label = (text: string) => (
+    <p className="border-t border-border px-4 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted">{text}</p>
+  );
+  const item = (r: Routine) => (
+    <button key={r.id} type="button" className={`${PANEL_ROW} justify-between ${r.id === currentId ? "font-semibold" : ""}`} aria-current={r.id === currentId ? "true" : undefined} onClick={() => onPick(r.id)}>
+      <span className="min-w-0">
+        <span className="block truncate">{r.name}</span>
+        <span className="block text-xs font-normal text-muted">{countLabel(r)}</span>
+      </span>
+      {r.id === currentId && (
+        <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M5 12l5 5 9-10" />
+        </svg>
+      )}
+    </button>
+  );
+
+  return (
+    <div
+      data-testid="routine-backdrop"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div role="dialog" aria-modal="true" aria-label="Select a routine" className="card max-h-[70vh] w-full max-w-md overflow-y-auto overflow-x-hidden">
+        {choices.groups.length === 0 ? (
+          <>
+            {label("Select a routine")}
+            {all.map(item)}
+          </>
+        ) : (
+          <>
+            {choices.groups.map((g) => (
+              <div key={g.dayId}>
+                {label(g.name)}
+                {g.routines.map(item)}
+              </div>
+            ))}
+            {choices.others.length > 0 && (
+              <div>
+                {label("Other routines")}
+                {choices.others.map(item)}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function DayPanel({
   date,
   row,
@@ -399,48 +486,55 @@ function DayPanel({
   const pickable = routines.filter((r) => !isCatchUpRoutine(r.name));
   const choices = planChoices(split, pickable, lastDone);
   const [moving, setMoving] = useState(false);
-  const [changing, setChanging] = useState(false);
+  const [picking, setPicking] = useState(false);
   const label = new Date(date + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
   const routine = row?.routine_id ? routines.find((r) => r.id === row.routine_id) : undefined;
   const options = moveOptions(days, plan, date);
-  // The quiet reminder line (hidden unless notifications are on and the day is planned).
-  // It is the second child in each branch below, so switching branch keeps its state.
+  // The reminder row (hidden unless notifications are on and the day is planned).
   const reminder = row && <DayReminderTime date={date} row={row} />;
+  const closePicker = useCallback(() => setPicking(false), []);
+  // Only a planned day (or a date with no routine yet) can change its routine.
+  const canPick = !routine || row?.status === "planned";
 
-  const picker = (
-    <select
-      aria-label="Routine"
-      className="w-full"
-      value=""
-      onChange={(e) => {
-        if (!e.target.value) return;
-        void planDay(date, e.target.value);
-        setChanging(false);
-      }}
-    >
-      <option value="">Select a routine</option>
-      {choices.groups.length === 0 ? (
-        pickable.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)
-      ) : (
-        <>
-          {choices.groups.map((g) => (
-            <optgroup key={g.dayId} label={g.name}>
-              {g.routines.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </optgroup>
-          ))}
-          {choices.others.length > 0 && (
-            <optgroup label="Other routines">
-              {choices.others.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </optgroup>
-          )}
-        </>
-      )}
-    </select>
+  const routineRow = routine ? (
+    canPick ? (
+      <button type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
+        <span>Routine</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
+          <span className="min-w-0 text-right">
+            <span className="block truncate font-semibold text-text">{routine.name}</span>
+            <span className="block text-xs">{countLabel(routine)}</span>
+          </span>
+          <Chevron />
+        </span>
+      </button>
+    ) : (
+      <div className={`${PANEL_ROW} justify-between`}>
+        <span>Routine</span>
+        <span className="min-w-0 text-right">
+          <span className="block truncate text-sm font-semibold">{routine.name}</span>
+          <span className="block text-xs text-muted">{countLabel(routine)}</span>
+        </span>
+      </div>
+    )
+  ) : routines.length === 0 ? (
+    <p className="border-t border-border px-4 py-3 text-sm text-muted">Create a routine first, then plan it on a day.</p>
+  ) : (
+    <button type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
+      <span>
+        <span className="block">Routine</span>
+        <span className="block text-xs text-muted">Choose what you will train</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted">
+        Select a routine
+        <Chevron />
+      </span>
+    </button>
   );
 
   return (
-    <div className="card p-3 mt-2">
-      <div className="flex items-center justify-between gap-2 mb-2">
+    <div className="card mt-2 overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
         <p className="font-semibold">{label}</p>
         <button
           className="size-8 shrink-0 rounded-full bg-surface-2 grid place-items-center text-muted"
@@ -453,22 +547,22 @@ function DayPanel({
         </button>
       </div>
 
-      {row?.status === "done" && <p className="text-sm text-muted mb-2">Trained ✓</p>}
+      {row?.status === "done" && <p className="px-4 pb-2 text-sm text-muted">Trained ✓</p>}
       {row?.status === "skipped" && (
-        <p className="text-sm text-muted mb-2">
+        <p className="px-4 pb-2 text-sm text-muted">
           Skipped · {SKIP_LABEL[row.skip_reason ?? "other"]}
           {row.skip_note ? ` — ${row.skip_note}` : ""}
         </p>
       )}
       {row?.status === "moved" && (
-        <p className="text-sm text-muted mb-2">
+        <p className="px-4 pb-2 text-sm text-muted">
           Moved to {new Date(row.moved_to + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" })}
           {row.skip_reason ? ` · ${SKIP_LABEL[row.skip_reason]}` : ""}
         </p>
       )}
 
       {moving ? (
-        <div className="space-y-2">
+        <div className="space-y-2 border-t border-border px-4 py-3">
           <p className="text-sm font-medium">Move to which day?</p>
           {options.length === 0 ? (
             <p className="text-sm text-muted">No free days left this week.</p>
@@ -492,50 +586,42 @@ function DayPanel({
         </div>
       ) : (
         <>
-          {routine && changing ? (
-            <>
-              {picker}
-              {reminder}
-              <button className="btn-ghost w-full mt-2 py-2 text-sm" onClick={() => setChanging(false)}>Cancel</button>
-            </>
-          ) : routine ? (
-            <>
-              <div>
-                <p className="text-lg font-bold">{routine.name}</p>
-                <p className="text-sm text-muted">
-                  {routine.exercises.length} {routine.exercises.length === 1 ? "exercise" : "exercises"}
-                </p>
-              </div>
-              {reminder}
-              {row?.status === "planned" && (
-                <div className="grid grid-cols-2 gap-2 mt-3">
-                  <button className="btn-ghost min-h-11 py-2 text-sm" onClick={() => setChanging(true)}>Change routine</button>
-                  <button className="btn-ghost min-h-11 py-2 text-sm" onClick={() => setMoving(true)}>Move day</button>
-                </div>
-              )}
-              {(row?.status === "skipped" || row?.status === "moved") && (
-                <button className="btn-ghost w-full mt-3 py-2 text-sm" onClick={() => undoSkip(date)}>Undo</button>
-              )}
-              {row?.status !== "done" && (
-                <button className={`${PLAIN_BAD} mt-1`} aria-label="Clear this day" onClick={() => clearDay(date)}>
-                  <TrashIcon />
-                  Clear day
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              {routines.length === 0 ? <p className="text-sm text-muted">Create a routine first, then plan it on a day.</p> : picker}
-              {reminder}
-            </>
+          {routineRow}
+          {reminder}
+          {routine && row?.status === "planned" && (
+            <div className="border-t border-border px-4 py-2">
+              <button className="btn-ghost min-h-11 w-full py-2 text-sm" onClick={() => setMoving(true)}>Move day</button>
+            </div>
+          )}
+          {routine && (row?.status === "skipped" || row?.status === "moved") && (
+            <div className="border-t border-border px-4 py-2">
+              <button className="btn-ghost min-h-11 w-full py-2 text-sm" onClick={() => undoSkip(date)}>Undo</button>
+            </div>
+          )}
+          {routine && row?.status !== "done" && (
+            <button className={`${PLAIN_BAD} border-t border-border rounded-none`} aria-label="Clear this day" onClick={() => clearDay(date)}>
+              <TrashIcon />
+              Clear day
+            </button>
           )}
           {!routine && row?.status === "planned" && (
-            <button className={`${PLAIN_BAD} mt-3`} onClick={() => void unmarkGymDay(date)}>
-              <TrashIcon />
-              Remove gym day
+            <button className={`${PLAIN_BAD} border-t border-border rounded-none`} onClick={() => void unmarkGymDay(date)}>
+              Remove from plan
             </button>
           )}
         </>
+      )}
+      {picking && (
+        <RoutinePicker
+          choices={choices}
+          all={pickable}
+          currentId={routine?.id}
+          onPick={(id) => {
+            void planDay(date, id);
+            setPicking(false);
+          }}
+          onClose={closePicker}
+        />
       )}
     </div>
   );

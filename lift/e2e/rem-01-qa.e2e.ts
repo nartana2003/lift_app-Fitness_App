@@ -45,7 +45,7 @@ test("mark, reload, unmark: next reminder appears, persists, then disappears", a
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await page.locator(`button[data-day="${day}"]`).click();
-  const remove = page.getByRole("button", { name: "Remove gym day" });
+  const remove = page.getByRole("button", { name: "Remove from plan" });
   if (await remove.isVisible().catch(() => false)) await remove.click();
   await expect(page.locator(`button[data-day="${day}"]`)).toHaveAttribute("aria-pressed", "false");
 

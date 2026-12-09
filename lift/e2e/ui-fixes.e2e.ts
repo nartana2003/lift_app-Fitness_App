@@ -46,16 +46,16 @@ test("Routines view: title, + in the header, all muscle chips, delete from the t
   await expect(page.getByText(NAME)).toHaveCount(0);
 });
 
-test("Home: gym day panel has a Close icon and a Remove gym day button; no Coach card; no week label", async ({ page }) => {
+test("Home: day panel has a Close icon and a quiet Remove from plan row; no Coach card; no week label", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("link", { name: /Build or optimise your split/ })).toHaveCount(0);
   await expect(page.getByText(/^Week of /)).toHaveCount(0);
 
   await page.locator("[data-day][aria-label*='tap to mark']").first().click();
-  const remove = page.getByRole("button", { name: "Remove gym day" });
+  const remove = page.getByRole("button", { name: "Remove from plan" });
   await expect(remove).toBeVisible();
-  await expect(remove.locator("svg")).toBeVisible();
+  await expect(remove.locator("svg")).toHaveCount(0);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(remove).toHaveCount(0);
 

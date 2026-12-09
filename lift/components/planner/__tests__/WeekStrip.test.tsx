@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
+import { pickRoutine } from "./pickRoutine";
 import { createRoutine } from "@/lib/routines";
 import { getDay, moveDay, planDay, skipDay } from "@/lib/planner";
 
@@ -72,16 +73,16 @@ describe("WeekStrip", () => {
   it("plans a routine on a day", async () => {
     await renderStrip();
     openDay(WED);
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
-    fireEvent.change(await screen.findByRole("combobox", { name: "Routine" }), { target: { value: pushId } });
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    await pickRoutine("Push");
+    expect(screen.queryByRole("dialog", { name: "Select a routine" })).not.toBeInTheDocument();
 
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ routine_id: pushId, status: "planned" }));
-    // Wait for the planned view itself: until it renders, "Push" also matches the picker's <option>.
     expect(await screen.findByText("1 exercise")).toBeInTheDocument();
     expect(screen.getByText("Push")).toBeInTheDocument();
     await waitFor(() => expect(dayButton(WED).textContent).toContain("•"));
-    // Planned: can change, move or clear. Start lives on the Home pill, and there is no Skip.
-    for (const name of ["Change routine", "Move day", "Clear this day"]) {
+    // Planned: can change (the Routine row), move or clear. Start lives on the Home pill, and there is no Skip.
+    for (const name of [/^Routine\s*Push/, "Move day", "Clear this day"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
@@ -101,19 +102,18 @@ describe("WeekStrip", () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Change routine" }));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Routine" }), { target: { value: legsId } });
+    await pickRoutine("Legs");
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ routine_id: legsId, status: "planned" }));
-    expect(await screen.findByRole("button", { name: "Change routine" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Routine" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Routine\s*Legs/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Select a routine" })).not.toBeInTheDocument();
   });
 
   it("Change can be cancelled without touching the plan", async () => {
     await planDay(WED, pushId);
     await renderStrip();
     openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Change routine" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByRole("button", { name: "Move day" })).toBeInTheDocument();
     expect(await getDay(WED)).toMatchObject({ routine_id: pushId });
   });
@@ -223,7 +223,7 @@ describe("WeekStrip", () => {
     openDay(WED);
     fireEvent.click(await screen.findByRole("button", { name: "Clear this day" }));
     await waitFor(async () => expect(await getDay(WED)).toBeUndefined());
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Routine\s*Choose what you will train/ })).toBeInTheDocument();
     await waitFor(() => expect(dayButton(WED).textContent).toBe("W14"));
   });
 
@@ -242,6 +242,6 @@ describe("WeekStrip", () => {
     await renderStrip();
     openDay(WED);
     fireEvent.click(await screen.findByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("combobox", { name: "Routine" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Routine/ })).not.toBeInTheDocument();
   });
 });

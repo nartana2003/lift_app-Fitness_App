@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Day box layout on Home: routine, quiet reminder row, Change routine / Move day, Clear day.
+// Day box layout on Home: routine, quiet reminder row, Routine row / Move day, Clear day.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
@@ -57,31 +57,30 @@ function inOrder(...els: Element[]) {
 }
 
 describe("Day box with a planned routine", () => {
-  it("shows name and count, then the reminder row, then Change routine and Move day, then Clear day", async () => {
+  it("shows the Routine row with name and count, then the reminder row, then Move day, then Clear day", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
-    const name = await screen.findByText("Push");
-    expect(name).toHaveClass("text-lg", "font-bold");
-    const count = screen.getByText("2 exercises");
-    expect(count).toHaveClass("text-sm", "text-muted");
-    const edit = await screen.findByRole("button", { name: "Edit time" });
-    const row = edit.parentElement!;
-    expect(row).toHaveClass("bg-surface-2", "rounded-xl", "min-h-11");
-    expect(row).not.toHaveClass("border");
-    expect(row).toHaveTextContent(/Reminder\s*(6:00|18:00)/);
-    expect(row.querySelector("svg")).toHaveAttribute("stroke-linecap", "round");
-    const change = screen.getByRole("button", { name: "Change routine" });
+    const routineBtn = await screen.findByRole("button", { name: /^Routine/ });
+    expect(routineBtn).toHaveClass("min-h-[52px]", "border-t", "justify-between");
+    const name = within(routineBtn).getByText("Push");
+    expect(name).toHaveClass("font-semibold");
+    const count = within(routineBtn).getByText("2 exercises");
+    expect(count).toHaveClass("text-xs");
+    expect(routineBtn.querySelector("svg path")).toHaveAttribute("d", "M9 6l6 6-6 6");
+    expect(within(routineBtn).queryByText("Choose what you will train")).toBeNull();
+    const edit = await screen.findByRole("button", { name: /^Reminder/ });
+    expect(edit).toHaveClass("min-h-[52px]", "border-t");
+    expect(edit).toHaveTextContent(/Reminder\s*(6:00 pm|18:00)/);
+    expect(edit.querySelector("svg")).toHaveAttribute("stroke-linecap", "round");
     const move = screen.getByRole("button", { name: "Move day" });
-    expect(change.parentElement).toBe(move.parentElement);
-    expect(change.parentElement).toHaveClass("grid", "grid-cols-2");
-    for (const b of [change, move]) expect(b).toHaveClass("btn-ghost", "min-h-11");
+    expect(move).toHaveClass("btn-ghost", "min-h-11", "w-full");
+    expect(screen.queryByRole("button", { name: "Change routine" })).toBeNull();
     const clear = screen.getByRole("button", { name: "Clear this day" });
     expect(clear).toHaveTextContent("Clear day");
     expect(clear).toHaveClass("text-bad", "w-full", "min-h-11");
     expect(clear).not.toHaveClass("btn-ghost");
-    expect(clear).not.toHaveClass("border");
     expect(clear.querySelector("svg")).not.toBeNull();
-    inOrder(name, count, row, change, move, clear);
+    inOrder(routineBtn, edit, move, clear);
     // The old labels are gone.
     for (const old of ["Change", "Move", "Clear"]) expect(screen.queryByRole("button", { name: old })).toBeNull();
   });
@@ -93,46 +92,95 @@ describe("Day box with a planned routine", () => {
     await waitFor(async () => expect(await getDay(WED)).toBeUndefined());
   });
 
-  it("Edit time in the day box sets this day's reminder", async () => {
+  it("The Reminder row in the day box sets this day's reminder", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit time" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reminder/ }));
     fireEvent.change(screen.getByLabelText("Reminder time for this day"), { target: { value: "07:15" } });
     await waitFor(async () => expect((await getDay(WED))?.reminder_time).toBe("07:15"));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(await screen.findByRole("button", { name: "Edit time" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Reminder/ })).toBeInTheDocument();
   });
 
-  it("Change routine shows the picker and Cancel, with the reminder row still there", async () => {
+  it("tapping the Routine row opens the card, with the reminder row still there", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Change routine" }));
-    const picker = screen.getByRole("combobox", { name: "Routine" });
-    // Same reminder row, not a remount: it does not blink out while switching.
-    const edit = screen.getByRole("button", { name: "Edit time" });
-    const cancel = screen.getByRole("button", { name: "Cancel" });
-    inOrder(picker, edit, cancel);
-    fireEvent.change(picker, { target: { value: legsId } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    const card = screen.getByRole("dialog", { name: "Select a routine" });
+    // Same reminder row, not a remount: it does not blink out while the card is open.
+    expect(screen.getByRole("button", { name: /^Reminder/ })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: /^Legs/ }));
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ routine_id: legsId }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("an open time picker stays open when switching to Change routine and back", async () => {
+  it("the card lists each routine with its exercise count and ticks the current pick", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit time" }));
-    fireEvent.click(screen.getByRole("button", { name: "Change routine" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    const card = screen.getByRole("dialog", { name: "Select a routine" });
+    const push = within(card).getByRole("button", { name: /^Push/ });
+    const legs = within(card).getByRole("button", { name: /^Legs/ });
+    expect(within(push).getByText("2 exercises")).toHaveClass("text-muted");
+    expect(within(legs).getByText("1 exercise")).toHaveClass("text-muted");
+    expect(push).toHaveAttribute("aria-current", "true");
+    expect(push.querySelector("svg")).not.toBeNull();
+    expect(legs).not.toHaveAttribute("aria-current");
+    expect(legs.querySelector("svg")).toBeNull();
+    expect(card.closest("[data-testid=routine-backdrop]")).toHaveClass("fixed", "bg-black/40");
+  });
+
+  it("tapping the backdrop closes the card without changing the plan", async () => {
+    await planDay(WED, pushId);
+    await openDay(WED);
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    // A tap inside the card does not close it.
+    fireEvent.click(screen.getByRole("dialog", { name: "Select a routine" }));
+    expect(screen.getByRole("dialog", { name: "Select a routine" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("routine-backdrop"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await getDay(WED)).toMatchObject({ routine_id: pushId });
+  });
+
+  it("Escape closes the card without changing the plan", async () => {
+    await planDay(WED, pushId);
+    await openDay(WED);
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await getDay(WED)).toMatchObject({ routine_id: pushId });
+  });
+
+  it("an empty day shows the muted hint, no tick in the card, and no native select", async () => {
+    await markGymDay(THU);
+    await openDay(THU);
+    const row = await screen.findByRole("button", { name: /^Routine/ });
+    expect(within(row).getByText("Choose what you will train")).toHaveClass("text-muted");
+    expect(within(row).getByText("Select a routine")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(row);
+    const card = screen.getByRole("dialog", { name: "Select a routine" });
+    expect(card.querySelector("[aria-current]")).toBeNull();
+    expect(card.querySelector("svg")).toBeNull();
+  });
+
+  it("an open time picker stays open while the routine card opens and closes", async () => {
+    await planDay(WED, pushId);
+    await openDay(WED);
+    fireEvent.click(await screen.findByRole("button", { name: /^Reminder/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Routine/ }));
     expect(screen.getByLabelText("Reminder time for this day")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByLabelText("Reminder time for this day")).toBeInTheDocument();
   });
 
   it("Move day hides the reminder row while picking a day", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
-    await screen.findByRole("button", { name: "Edit time" });
+    await screen.findByRole("button", { name: /^Reminder/ });
     fireEvent.click(screen.getByRole("button", { name: "Move day" }));
     expect(screen.getByText("Move to which day?")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Edit time" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reminder/ })).toBeNull();
   });
 
   it("has no reminder row while notifications are off", async () => {
@@ -142,7 +190,7 @@ describe("Day box with a planned routine", () => {
     await screen.findByRole("button", { name: "Move day" });
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByText(/^Reminder/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit time" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reminder/ })).toBeNull();
   });
 });
 
@@ -158,7 +206,7 @@ describe("Day box for other states", () => {
     inOrder(undo, clear);
     expect(screen.queryByRole("button", { name: "Change routine" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move day" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit time" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Reminder/ })).toBeNull();
     fireEvent.click(undo);
     await waitFor(async () => expect(await getDay(WED)).toMatchObject({ status: "planned" }));
   });
@@ -172,17 +220,18 @@ describe("Day box for other states", () => {
     expect(screen.getByRole("button", { name: "Clear this day" })).toHaveTextContent("Clear day");
   });
 
-  it("empty gym day: the routine select, then the reminder row, then a plain Remove gym day", async () => {
+  it("empty planned day: the Routine row, then the reminder row, then a plain Remove from plan", async () => {
     await markGymDay(THU);
     await openDay(THU);
-    const picker = await screen.findByRole("combobox", { name: "Routine" });
-    const edit = await screen.findByRole("button", { name: "Edit time" });
-    const remove = screen.getByRole("button", { name: "Remove gym day" });
+    const picker = await screen.findByRole("button", { name: /^Routine/ });
+    const edit = await screen.findByRole("button", { name: /^Reminder/ });
+    const remove = screen.getByRole("button", { name: "Remove from plan" });
     inOrder(picker, edit, remove);
-    expect(edit.parentElement).toHaveClass("bg-surface-2");
-    expect(remove).toHaveClass("text-bad", "w-full", "min-h-11");
+    expect(edit).toHaveClass("border-t");
+    expect(remove).toHaveClass("text-bad", "w-full", "min-h-11", "text-sm");
     expect(remove).not.toHaveClass("btn-ghost");
-    expect(remove.querySelector("svg")).not.toBeNull();
+    expect(remove.querySelector("svg")).toBeNull();
+    expect(screen.queryByText(/gym day/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear this day" })).toBeNull();
     fireEvent.click(remove);
     await waitFor(async () => expect(await getDay(THU)).toBeUndefined());

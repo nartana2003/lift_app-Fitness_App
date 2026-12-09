@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db, type PlannedDayRow } from "@/lib/offline/db";
+import { pickRoutine } from "./pickRoutine";
 import { createRoutine } from "@/lib/routines";
 import { getDay, markGymDay, planDay, skipDay, unmarkGymDay } from "@/lib/planner";
 import { autoFillPlan, canDrag, defaultPickedDays, dropAction, isGymDay, markedOpenDates } from "@/lib/autofill";
@@ -107,7 +108,7 @@ describe("marking gym days", () => {
     fireEvent.click(dayButton(THU));
     await waitFor(async () => expect(await getDay(THU)).toMatchObject({ routine_id: null, status: "planned" }));
     expect(await outboxFor(THU)).toHaveLength(1);
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Gym day:/ })).toBeNull();
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     // A marked date with no routine shows no planned-routine dot.
@@ -121,7 +122,7 @@ describe("marking gym days", () => {
     const before = await getDay(FRI);
     await renderStrip();
     fireEvent.click(dayButton(FRI));
-    expect(await screen.findByRole("button", { name: "Remove gym day" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove from plan" })).toBeInTheDocument();
     expect(await getDay(FRI)).toEqual(before);
     expect(await outboxFor(FRI)).toHaveLength(1);
   });
@@ -129,18 +130,18 @@ describe("marking gym days", () => {
   it("tapping a past date opens the panel without marking", async () => {
     await renderStrip();
     fireEvent.click(dayButton(TUE));
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await new Promise((r) => setTimeout(r, 20));
     expect(await getDay(TUE)).toBeUndefined();
   });
 
-  it("Remove gym day unmarks a routine-less date", async () => {
+  it("Remove from plan unmarks a routine-less date", async () => {
     await renderStrip();
     fireEvent.click(dayButton(SAT));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(SAT)).toBeUndefined());
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await waitFor(() => expect(dayButton(SAT)).not.toHaveClass("bg-accent"));
     const ops = (await db.outbox.toArray()).filter((o) => o.table === "planned_days").map((o) => o.op);
     expect(ops).toEqual(["upsert", "delete"]);
@@ -149,19 +150,19 @@ describe("marking gym days", () => {
   it("tapping the date again after removing it re-marks the date", async () => {
     await renderStrip();
     fireEvent.click(dayButton(SAT));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(SAT)).toBeUndefined());
     fireEvent.click(dayButton(SAT)); // closes the panel
     fireEvent.click(dayButton(SAT)); // reopens and marks
     await waitFor(async () => expect(await getDay(SAT)).toMatchObject({ routine_id: null, status: "planned" }));
   });
 
-  it("a day with a routine offers Clear this day, not Remove gym day", async () => {
+  it("a day with a routine offers Clear this day, not Remove from plan", async () => {
     await planDay(THU, pushId);
     await renderStrip();
     fireEvent.click(dayButton(THU));
     expect(await screen.findByRole("button", { name: "Clear this day" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
   });
 
   it("done, skipped and moved dates cannot be unmarked", async () => {
@@ -173,11 +174,11 @@ describe("marking gym days", () => {
 
     fireEvent.click(dayButton(WED));
     expect(await screen.findByText(/Trained/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
 
     fireEvent.click(dayButton(THU));
     expect(await screen.findByText(/Skipped/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     expect(dayButton(THU)).toHaveAccessibleName(`${long(THU)}, skipped, tap to change`);
     expect(await unmarkGymDay(THU)).toBe(false);
     expect(await getDay(THU)).toMatchObject({ status: "skipped" });
@@ -189,7 +190,7 @@ describe("marking gym days", () => {
     fireEvent.click(dayButton(FRI));
     await waitFor(async () => expect(await getDay(FRI)).toBeDefined());
     const id = (await getDay(FRI))!.id;
-    fireEvent.change(await screen.findByRole("combobox", { name: "Routine" }), { target: { value: pushId } });
+    await pickRoutine("Push");
     await waitFor(async () => expect(await getDay(FRI)).toMatchObject({ id, routine_id: pushId, status: "planned" }));
     await waitFor(() => expect(dayButton(FRI).textContent).toContain("•"));
   });

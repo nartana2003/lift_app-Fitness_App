@@ -156,7 +156,7 @@ test("tap marks a future date, opens the panel, others stay; survives reload; on
   await open(page);
   await day(page, THU).click();
   await expect(day(page, THU)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Remove gym day" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove from plan" })).toBeVisible();
   await expect(page.getByText("Plan a routine")).toHaveCount(0); // no routines exist yet
   for (const k of WEEK.filter((x) => x !== THU)) await expect(day(page, k)).toHaveAttribute("aria-pressed", "false");
   await page.reload();
@@ -171,11 +171,11 @@ test("tapping a marked date opens the panel without changing it, tapping again c
   void errors;
   await open(page, { days: [{ date: FRI }] });
   await day(page, FRI).click();
-  await expect(page.getByRole("button", { name: "Remove gym day" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove from plan" })).toBeVisible();
   expect(await rows(page)).toHaveLength(1);
   await expect(day(page, FRI)).toHaveAttribute("aria-pressed", "true");
   await day(page, FRI).click();
-  await expect(page.getByRole("button", { name: "Remove gym day" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
   await expect(day(page, FRI)).toHaveAttribute("aria-pressed", "true");
   expect(await rows(page)).toHaveLength(1);
 });
@@ -185,7 +185,7 @@ test("tapping a past date opens the panel but never marks, even across reload", 
   await open(page);
   for (const k of [MON, TUE]) {
     await day(page, k).click();
-    await expect(page.getByRole("button", { name: "Remove gym day" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
     await expect(day(page, k)).toHaveAttribute("aria-pressed", "false");
     await expect(day(page, k)).toHaveAccessibleName(/not a gym day$/);
   }
@@ -194,11 +194,11 @@ test("tapping a past date opens the panel but never marks, even across reload", 
   expect(await rows(page)).toEqual([]);
 });
 
-test("Remove gym day unmarks a routine-less date and the mark does not return after reload", async ({ page, errors }) => {
+test("Remove from plan unmarks a routine-less date and the mark does not return after reload", async ({ page, errors }) => {
   void errors;
   await open(page, { days: [{ date: THU }, { date: SAT }] });
   await day(page, THU).click();
-  await page.getByRole("button", { name: "Remove gym day" }).click();
+  await page.getByRole("button", { name: "Remove from plan" }).click();
   await expect(day(page, THU)).toHaveAttribute("aria-pressed", "false");
   await expect(day(page, SAT)).toHaveAttribute("aria-pressed", "true");
   await page.reload();
@@ -206,15 +206,15 @@ test("Remove gym day unmarks a routine-less date and the mark does not return af
   expect((await rows(page)).map((r) => r.date)).toEqual([SAT]);
 });
 
-test("a day with a routine offers Clear this day and no Remove gym day", async ({ page, errors }) => {
+test("a day with a routine offers Clear this day and no Remove from plan", async ({ page, errors }) => {
   void errors;
   await open(page, { routines: [PUSH], days: [{ date: THU, routine_id: PUSH.id }] });
   await day(page, THU).click();
   await expect(page.getByRole("button", { name: "Clear this day" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove gym day" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
 });
 
-test("done, skipped and moved dates offer no Remove gym day", async ({ page, errors }) => {
+test("done, skipped and moved dates offer no Remove from plan", async ({ page, errors }) => {
   void errors;
   await open(page, {
     routines: [PUSH],
@@ -226,7 +226,7 @@ test("done, skipped and moved dates offer no Remove gym day", async ({ page, err
   });
   for (const k of [WED, THU, FRI]) {
     await day(page, k).click();
-    await expect(page.getByRole("button", { name: "Remove gym day" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove from plan" })).toHaveCount(0);
     await day(page, k).click();
   }
   expect((await rows(page)).map((r) => r.status)).toEqual(["done", "skipped", "moved"]);
@@ -274,7 +274,7 @@ test("keyboard: Tab reaches the day buttons, Enter and Space mark and open", asy
   expect(outline).not.toBe("none");
   await page.keyboard.press("Enter");
   await expect(day(page, THU)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: "Remove gym day" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove from plan" })).toBeVisible();
   await day(page, FRI).focus();
   await page.keyboard.press("Space");
   await expect(day(page, FRI)).toHaveAttribute("aria-pressed", "true");
@@ -356,7 +356,7 @@ test.describe("real clock", () => {
     await page.waitForLoadState("networkidle");
     const first = page.getByRole("button", { name: /not a gym day, tap to mark$/ }).first();
     await first.click();
-    await expect(page.getByRole("button", { name: "Remove gym day" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove from plan" })).toBeVisible();
     await page.reload();
     await page.waitForLoadState("networkidle");
     await expect(page.getByRole("button", { name: /gym day, tap to change$/ })).toHaveCount(1);
@@ -371,8 +371,34 @@ test("tapping a date marks it and lists routines to plan; picking one plans it",
   await expect(day(page, THU)).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: /^Gym day:/ })).toHaveCount(0);
   await expect(page.getByText("Plan a routine")).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Routine" }).selectOption(PUSH.id);
-  for (const name of ["Change routine", "Move day", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
+  await expect(page.getByRole("combobox")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Routine/ }).click();
+  await page.getByRole("dialog", { name: "Select a routine" }).getByRole("button", { name: /^Push/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const name of [/^Routine\s*Push/, "Move day", "Clear this day"]) await expect(page.getByRole("button", { name })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
   expect(await rows(page)).toEqual([{ date: THU, routine_id: PUSH.id, status: "planned" }]);
 });
+test("the routine card: count line, tick on the current pick, closes on backdrop tap and Escape", async ({ page, errors }) => {
+  void errors;
+  await open(page, { routines: [PUSH], days: [{ date: THU, routine_id: PUSH.id }] });
+  await day(page, THU).click();
+  const row = page.getByRole("button", { name: /^Routine\s*Push/ });
+  await row.click();
+  const card = page.getByRole("dialog", { name: "Select a routine" });
+  const push = card.getByRole("button", { name: /^Push/ });
+  await expect(push).toContainText(/\d+ exercises?/);
+  await expect(push).toHaveAttribute("aria-current", "true");
+  await expect(push.locator("svg")).toHaveCount(1);
+  // Tap outside the card.
+  await page.getByTestId("routine-backdrop").click({ position: { x: 4, y: 4 } });
+  await expect(card).toHaveCount(0);
+  await row.click();
+  await expect(card).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  // Nothing changed, and the card never overflows the 390px screen.
+  expect(await rows(page)).toEqual([{ date: THU, routine_id: PUSH.id, status: "planned" }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+

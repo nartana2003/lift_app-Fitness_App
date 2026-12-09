@@ -64,10 +64,10 @@ describe("Weekly Plan day: reminder time", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("Edit time sets a time for this day only, and Use default clears it", async () => {
+  it("Tapping the Reminder row sets a time for this day only, and Use default clears it", async () => {
     await markGymDay(THU);
     const view = await show(THU);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit time" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reminder/ }));
     fireEvent.change(screen.getByLabelText("Reminder time for this day"), { target: { value: "17:00" } });
     await waitFor(async () => expect((await getDay(THU))?.reminder_time).toBe("17:00"));
     await view.again();
@@ -76,39 +76,39 @@ describe("Weekly Plan day: reminder time", () => {
     await waitFor(async () => expect(((await getDay(THU)) as PlannedDayRow).reminder_time).toBeNull());
   });
 
-  it("is a quiet row with a bell icon and an Edit time text button (no Change pill)", async () => {
+  it("is a divided row: bell icon, Reminder, the time on the right and a chevron", async () => {
     await markGymDay(THU);
     await show(THU);
-    const edit = await screen.findByRole("button", { name: "Edit time" });
+    const edit = await screen.findByRole("button", { name: /^Reminder/ });
     expect(edit).not.toHaveClass("chip");
-    expect(edit).toHaveClass("min-h-11");
+    expect(edit).toHaveClass("min-h-[52px]", "border-t", "w-full");
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
-    const row = edit.parentElement!;
-    expect(row).toHaveClass("bg-surface-2", "rounded-xl", "min-h-11");
-    expect(row).not.toHaveClass("border");
-    const bell = row.querySelector("svg")!;
+    const svgs = edit.querySelectorAll("svg");
+    expect(svgs).toHaveLength(2);
+    const bell = svgs[0];
     expect(bell).toHaveAttribute("aria-hidden");
     expect(bell).toHaveAttribute("stroke-linecap", "round");
     expect(Number(bell.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(1.8);
     expect(Number(bell.getAttribute("stroke-width"))).toBeLessThanOrEqual(2.2);
-    expect(row.querySelector(".font-semibold")).toHaveTextContent("6:00 pm");
+    expect(edit.querySelector(".font-semibold")).toHaveTextContent("6:00 pm");
+    expect(svgs[1].querySelector("path")).toHaveAttribute("d", "M9 6l6 6-6 6");
   });
 
-  it("Done closes the time picker and brings Edit time back", async () => {
+  it("Done closes the time picker and brings the Reminder row back", async () => {
     await markGymDay(THU);
     await show(THU);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit time" }));
-    expect(screen.queryByRole("button", { name: "Edit time" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /^Reminder/ }));
+    expect(screen.queryByRole("button", { name: /^Reminder/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Use default" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByLabelText("Reminder time for this day")).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit time" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Reminder/ })).toBeInTheDocument();
   });
 
   it("an invalid time is ignored", async () => {
     await markGymDay(THU);
     await show(THU);
-    fireEvent.click(await screen.findByRole("button", { name: "Edit time" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Reminder/ }));
     fireEvent.change(screen.getByLabelText("Reminder time for this day"), { target: { value: "" } });
     await new Promise((r) => setTimeout(r, 30));
     expect("reminder_time" in ((await getDay(THU)) as PlannedDayRow)).toBe(false);

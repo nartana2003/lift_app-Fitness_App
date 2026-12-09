@@ -125,7 +125,7 @@ describe("WeekStrip drag to reschedule", () => {
     fireEvent.pointerMove(btn, { pointerId: 1, clientX: 12, clientY: 11 });
     fireEvent.pointerUp(btn, { pointerId: 1, clientX: 12, clientY: 11 });
     fireEvent.click(btn);
-    expect(await screen.findByRole("button", { name: "Change routine" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
     expect(screen.getByText("Push")).toBeInTheDocument();
   });
 });

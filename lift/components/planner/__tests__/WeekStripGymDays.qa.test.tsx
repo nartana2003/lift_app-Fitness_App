@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
+import { pickRoutine } from "./pickRoutine";
 import { createRoutine } from "@/lib/routines";
 import {
   clearDay,
@@ -137,11 +138,11 @@ describe("QA marking rules", () => {
     expect((await db.outbox.toArray()).filter((o) => o.table === "planned_days")).toEqual([]);
   });
 
-  it("an unmarked past date opens the panel with no Remove gym day button and writes nothing", async () => {
+  it("an unmarked past date opens the panel with no Remove from plan button and writes nothing", async () => {
     await renderStrip();
     fireEvent.click(dayButton(MON));
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove gym day" })).toBeNull();
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await new Promise((r) => setTimeout(r, 30));
     expect(await db.planned_days.count()).toBe(0);
   });
@@ -151,7 +152,7 @@ describe("QA marking rules", () => {
     await renderStrip();
     await waitFor(() => expect(dayButton(MON)).toHaveAttribute("aria-pressed", "true"));
     fireEvent.click(dayButton(MON));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(MON)).toBeUndefined());
   });
 
@@ -165,7 +166,7 @@ describe("QA marking rules", () => {
     mid.forEach((l, i) => {
       if (i !== IDX[FRI]) expect(l).toBe(before[i]);
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(() => expect(dayButton(FRI)).toHaveAttribute("aria-pressed", "false"));
     expect(dayButtons().map((b) => b.getAttribute("aria-label"))).toEqual(before);
   });
@@ -189,7 +190,7 @@ describe("QA marking rules", () => {
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     fireEvent.click(dayButton(SAT));
     await waitFor(() => expect(dayButton(SAT)).toHaveClass("bg-accent"));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" })); // panel is for SAT
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" })); // panel is for SAT
     await waitFor(() => expect(dayButton(SAT)).not.toHaveClass("bg-accent"));
     expect(dayButton(THU)).toHaveClass("bg-accent");
     expect(await getDay(THU)).toBeDefined();
@@ -204,12 +205,12 @@ describe("QA marking rules", () => {
     await renderStrip();
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     fireEvent.click(dayButton(THU));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove gym day" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(THU)).toBeUndefined());
     expect(c).not.toHaveBeenCalled();
   });
 
-  it("done, skipped and moved dates offer no Remove gym day and keep their status", async () => {
+  it("done, skipped and moved dates offer no Remove from plan and keep their status", async () => {
     await planDay(THU, pushId);
     await db.planned_days.update((await getDay(THU))!.id, { status: "done", workout_id: "w1" });
     await planDay(FRI, pushId);
@@ -221,7 +222,7 @@ describe("QA marking rules", () => {
       const label = dayButton(k).getAttribute("aria-label");
       fireEvent.click(dayButton(k));
       await screen.findByText(/Trained|Skipped|Moved/);
-      expect(screen.queryByRole("button", { name: "Remove gym day" }), label ?? "").toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove from plan" }), label ?? "").toBeNull();
       fireEvent.click(dayButton(k)); // close
     }
     await new Promise((r) => setTimeout(r, 30));
@@ -331,12 +332,12 @@ describe("QA routine-less marked dates next to routine days", () => {
     await renderStrip();
     await waitFor(() => expect(dayButton(THU)).toHaveClass("bg-accent"));
     fireEvent.click(dayButton(THU));
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move day" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     // Planning from the panel keeps it the same marked date.
-    fireEvent.change(screen.getByRole("combobox", { name: "Routine" }), { target: { value: pullId } });
+    await pickRoutine("Pull");
     await waitFor(async () => expect(await getDay(THU)).toMatchObject({ routine_id: pullId, status: "planned" }));
     expect(await rowsFor(THU)).toHaveLength(1);
   });

@@ -100,10 +100,12 @@ describe("WeekStrip day panel", () => {
     await make("Beta");
     await renderStrip();
     fireEvent.click(dayButtons()[3]);
-    expect(await screen.findByRole("combobox", { name: "Routine" })).toBeInTheDocument();
-    expect(document.querySelector("optgroup")).toBeNull();
-    expect(screen.getByRole("option", { name: "Alpha" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Beta" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    const card = await screen.findByRole("dialog", { name: "Select a routine" });
+    // Flat list: one muted label, no per-split groups.
+    expect(card.querySelectorAll("p")).toHaveLength(1);
+    expect(within(card).getByRole("button", { name: /^Alpha/ })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: /^Beta/ })).toBeInTheDocument();
   });
 
   it("lists each split day's linked routines first, then the others, and plans the one tapped", async () => {
@@ -113,15 +115,15 @@ describe("WeekStrip day panel", () => {
     await make("Chest day", push);
     await renderStrip();
     fireEvent.click(dayButtons()[3]);
-    await screen.findByRole("combobox", { name: "Routine" });
-    const select = await screen.findByRole("combobox", { name: "Routine" });
-    await waitFor(() => expect(select.querySelectorAll("optgroup")).toHaveLength(3));
-    const groups = Array.from(select.querySelectorAll("optgroup"));
-    expect(groups.map((g) => g.label)).toEqual(["Push", "Pull", "Other routines"]);
-    expect(within(groups[0]).getByRole("option", { name: "Chest day" })).toBeInTheDocument();
-    expect(within(groups[1]).getByRole("option", { name: "Back day" })).toBeInTheDocument();
-    expect(within(groups[2]).getByRole("option", { name: "Loose" })).toBeInTheDocument();
-    fireEvent.change(select, { target: { value: pullId } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    const card = await screen.findByRole("dialog", { name: "Select a routine" });
+    await waitFor(() => expect(card.querySelectorAll("p")).toHaveLength(3));
+    const groups = Array.from(card.children) as HTMLElement[];
+    expect(groups.map((g) => g.querySelector("p")!.textContent)).toEqual(["Push", "Pull", "Other routines"]);
+    expect(within(groups[0]).getByRole("button", { name: /^Chest day/ })).toBeInTheDocument();
+    expect(within(groups[1]).getByRole("button", { name: /^Back day/ })).toBeInTheDocument();
+    expect(within(groups[2]).getByRole("button", { name: /^Loose/ })).toBeInTheDocument();
+    fireEvent.click(within(groups[1]).getByRole("button", { name: /^Back day/ }));
     await waitFor(async () => expect(await getDay(THU)).toMatchObject({ routine_id: pullId }));
   });
 });
