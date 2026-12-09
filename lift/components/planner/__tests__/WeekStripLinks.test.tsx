@@ -100,7 +100,7 @@ describe("WeekStrip day panel", () => {
     await make("Beta");
     await renderStrip();
     fireEvent.click(dayButtons()[3]);
-    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^(Change routine|Routine)/ }));
     const card = await screen.findByRole("dialog", { name: "Select a routine" });
     // Flat list: one muted label, no per-split groups.
     expect(card.querySelectorAll("p")).toHaveLength(1);
@@ -115,7 +115,7 @@ describe("WeekStrip day panel", () => {
     await make("Chest day", push);
     await renderStrip();
     fireEvent.click(dayButtons()[3]);
-    fireEvent.click(await screen.findByRole("button", { name: /^Routine/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^(Change routine|Routine)/ }));
     const card = await screen.findByRole("dialog", { name: "Select a routine" });
     await waitFor(() => expect(card.querySelectorAll("p")).toHaveLength(3));
     const groups = Array.from(card.children) as HTMLElement[];

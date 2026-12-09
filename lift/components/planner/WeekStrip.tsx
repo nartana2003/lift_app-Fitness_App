@@ -175,8 +175,8 @@ const INSTRUCTIONS = {
     "To move a planned day, press space, use the left and right arrow keys to choose a day, then press space to drop it, or escape to cancel.",
 };
 
-/** Full width text-only destructive action (Clear day, Remove from plan). */
-const PLAIN_BAD = "flex w-full min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-bad";
+/** One text-only column of the day panel footer (44px+ tall). */
+const FOOT_BTN = "min-h-11 px-3 py-3 text-center text-[15px] font-semibold";
 
 const EMPTY: { routines: Routine[]; planRows: PlannedDayRow[] } = { routines: [], planRows: [] };
 
@@ -509,24 +509,12 @@ function DayPanel({
   const routineRow = routine ? (
     canPick ? (
       <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
-        <span>Routine</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
-          <span className="min-w-0 text-right">
-            <span className="block truncate font-semibold text-text">{routine.name}</span>
-            <span className="block text-xs">{countLabel(routine)}</span>
-          </span>
+        <span>Change routine</span>
+        <span className="text-muted">
           <Chevron />
         </span>
       </button>
-    ) : (
-      <div className={`${PANEL_ROW} justify-between`}>
-        <span>Routine</span>
-        <span className="min-w-0 text-right">
-          <span className="block truncate text-sm font-semibold">{routine.name}</span>
-          <span className="block text-xs text-muted">{countLabel(routine)}</span>
-        </span>
-      </div>
-    )
+    ) : null
   ) : routines.length === 0 ? (
     <p className="border-t border-border px-4 py-3 text-sm text-muted">Create a routine first, then plan it on a day.</p>
   ) : (
@@ -542,10 +530,24 @@ function DayPanel({
     </button>
   );
 
+  // Text-only footer: Move day or Undo, then Clear day (or Remove from plan on an empty day).
+  const footer: { text: string; aria?: string; bad?: boolean; run: () => void }[] = [];
+  if (routine && row?.status === "planned") footer.push({ text: "Move day", run: () => setMoving(true) });
+  if (routine && (row?.status === "skipped" || row?.status === "moved")) footer.push({ text: "Undo", run: () => void undoSkip(date) });
+  if (routine && row?.status !== "done") footer.push({ text: "Clear day", aria: "Clear this day", bad: true, run: () => void clearDay(date) });
+  if (!routine && row?.status === "planned") footer.push({ text: "Remove from plan", bad: true, run: () => void unmarkGymDay(date) });
+
   return (
     <div className="card mt-2 overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3">
-        <p className="font-semibold">{label}</p>
+      <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-3.5">
+        <div className="min-w-0">
+          <p className={routine ? "truncate text-lg font-bold" : "font-semibold"}>{routine ? routine.name : label}</p>
+          {routine && (
+            <p className="truncate text-[13px] text-muted">
+              {label} · {countLabel(routine)}
+            </p>
+          )}
+        </div>
         <button
           className="size-8 shrink-0 rounded-full bg-surface-2 grid place-items-center text-muted"
           onClick={onClose}
@@ -598,26 +600,14 @@ function DayPanel({
         <>
           {routineRow}
           {reminder}
-          {routine && row?.status === "planned" && (
-            <div className="border-t border-border px-4 py-2">
-              <button className="btn-ghost min-h-11 w-full py-2 text-sm" onClick={() => setMoving(true)}>Move day</button>
+          {footer.length > 0 && (
+            <div className="grid grid-flow-col auto-cols-fr divide-x divide-border border-t border-border">
+              {footer.map((f) => (
+                <button key={f.text} type="button" aria-label={f.aria} className={`${FOOT_BTN} ${f.bad ? "text-bad" : ""}`} onClick={f.run}>
+                  {f.text}
+                </button>
+              ))}
             </div>
-          )}
-          {routine && (row?.status === "skipped" || row?.status === "moved") && (
-            <div className="border-t border-border px-4 py-2">
-              <button className="btn-ghost min-h-11 w-full py-2 text-sm" onClick={() => undoSkip(date)}>Undo</button>
-            </div>
-          )}
-          {routine && row?.status !== "done" && (
-            <button className={`${PLAIN_BAD} border-t border-border rounded-none`} aria-label="Clear this day" onClick={() => clearDay(date)}>
-              <TrashIcon />
-              Clear day
-            </button>
-          )}
-          {!routine && row?.status === "planned" && (
-            <button className={`${PLAIN_BAD} border-t border-border rounded-none`} onClick={() => void unmarkGymDay(date)}>
-              Remove from plan
-            </button>
           )}
         </>
       )}
@@ -634,13 +624,5 @@ function DayPanel({
         />
       )}
     </div>
-  );
-}
-
-function TrashIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5L18 7M9 7V4.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 .5.5V7" />
-    </svg>
   );
 }
