@@ -40,14 +40,11 @@ describe("Home Start Workout", () => {
     fireEvent.click(start);
     const list = await screen.findByRole("group", { name: "Start from" });
     expect(list).toHaveTextContent("Empty workout");
-    expect(list).toHaveTextContent("Start Routine");
-    expect(screen.queryByRole("button", { name: "Push day" })).not.toBeInTheDocument();
+    expect(list).toHaveTextContent("Start a routine");
+    expect(screen.getByRole("button", { name: /^Pull day/ })).toBeInTheDocument();
     expect(await db.active.get("active")).toBeUndefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start Routine" }));
-    expect(screen.getByRole("button", { name: "Pull day" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Push day" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Push day/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     const active = await db.active.get("active");
     expect(active?.routine_id).toBe(id);
@@ -62,7 +59,7 @@ describe("Home Start Workout", () => {
     // let the live query deliver the routine to the component before clicking
     await act(() => new Promise((r) => setTimeout(r, 100)));
     fireEvent.click(await screen.findByRole("button", { name: "Start Workout" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Empty workout" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Empty workout/ }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     expect((await db.active.get("active"))?.routine_id).toBeNull();
   });
@@ -113,10 +110,47 @@ describe("Home Start Workout", () => {
     await waitFor(() => expect(db.routines.count()).resolves.toBe(2));
     await act(() => new Promise((r) => setTimeout(r, 100)));
     fireEvent.click(await screen.findByRole("button", { name: "Start Workout" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Start Routine" }));
-    const list = await screen.findByRole("group", { name: "Routines" });
-    expect(within(list).getByRole("button", { name: "Push day" })).toBeInTheDocument();
-    expect(within(list).queryByRole("button", { name: "Push day + catch up" })).not.toBeInTheDocument();
+    const list = await screen.findByRole("group", { name: "Start from" });
+    expect(within(list).getByRole("button", { name: /^Push day/ })).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: /catch up/ })).not.toBeInTheDocument();
+  });
+
+  async function openMenu() {
+    await createRoutine({ name: "Push day", exercises: [{ exercise_id: "bench" }, { exercise_id: "row" }] });
+    await createRoutine({ name: "Solo day", exercises: [{ exercise_id: "bench" }] });
+    render(<Home />);
+    await waitFor(() => expect(db.routines.count()).resolves.toBe(2));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    const start = await screen.findByRole("button", { name: "Start Workout" });
+    fireEvent.click(start);
+    await screen.findByRole("group", { name: "Start from" });
+    return start;
+  }
+
+  it("shows the exercise count under each routine, singular for one", async () => {
+    await openMenu();
+    expect(screen.getByRole("button", { name: /^Push day/ })).toHaveTextContent("2 exercises");
+    expect(screen.getByRole("button", { name: /^Solo day/ })).toHaveTextContent("1 exercise");
+    expect(screen.getByRole("button", { name: /^Solo day/ })).not.toHaveTextContent("1 exercises");
+    expect(screen.getByText("Add exercises as you go")).toBeInTheDocument();
+  });
+
+  it("closes the menu when the backdrop is tapped", async () => {
+    const start = await openMenu();
+    expect(start).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Close start menu" }));
+    expect(screen.queryByRole("group", { name: "Start from" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close start menu" })).not.toBeInTheDocument();
+    expect(start).toHaveAttribute("aria-expanded", "false");
+    expect(await db.active.get("active")).toBeUndefined();
+  });
+
+  it("closes the menu on Escape", async () => {
+    await openMenu();
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(screen.getByRole("group", { name: "Start from" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Start from" })).not.toBeInTheDocument();
   });
 
   it("places Start Workout below Weekly Snapshot (issue #24)", async () => {
