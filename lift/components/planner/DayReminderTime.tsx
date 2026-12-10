@@ -9,6 +9,17 @@ import type { PlannedDayRow } from "@/lib/offline/db";
 /** One divided row of the day panel (52px tall, 44px+ tap target). */
 export const PANEL_ROW = "flex min-h-[52px] w-full items-center gap-2.5 border-t border-border px-4 text-left text-[15px]";
 
+/** The 36px icon tile that starts a day panel row (same pattern as Collapsible). */
+export function RowTile({ path }: { path: string }) {
+  return (
+    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+      <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={path} />
+      </svg>
+    </span>
+  );
+}
+
 /**
  * Weekly Plan day panel: the reminder time for one planned day, with a way to
  * change it for that day only. Shown only while notifications are on for this
@@ -32,17 +43,13 @@ export function DayReminderTime({ date, row }: { date: string; row: PlannedDayRo
   const own = isValidTime(row.reminder_time) ? row.reminder_time : null;
   const time = reminderTimeFor(r, date, own ? { [date]: own } : undefined);
 
-  const bell = (
-    <svg viewBox="0 0 24 24" className="size-[17px] shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-    </svg>
-  );
+  const bell = <RowTile path="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" />;
 
   if (!editing) {
     return (
       <button type="button" className={PANEL_ROW} onClick={() => setEditing(true)}>
         {bell}
-        <span>Reminder</span>
+        <span className="font-semibold">Reminder</span>
         <span className="ml-auto flex items-center gap-1.5 text-sm text-muted">
           {own && <span className="text-xs">(this day only)</span>}
           <span className="font-semibold text-text">{formatClock(time)}</span>
@@ -56,9 +63,9 @@ export function DayReminderTime({ date, row }: { date: string; row: PlannedDayRo
   return (
     <div className="flex min-h-[52px] flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border px-4 py-2 text-[15px]">
       {bell}
-      <span>
+      <span className="font-semibold">
         Reminder
-        {own && <span className="text-xs text-muted"> (this day only)</span>}
+        {own && <span className="text-xs font-normal text-muted"> (this day only)</span>}
       </span>
       <span className="ml-auto flex flex-wrap items-center gap-2">
         <input
