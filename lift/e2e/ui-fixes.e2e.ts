@@ -48,7 +48,7 @@ test("Routines view: title, + in the header, all muscle chips, delete from the t
   await expect(page.getByText(NAME)).toHaveCount(0);
 });
 
-test("Home: day panel has a Close icon and a quiet Remove from plan row; no Coach card; no week label", async ({ page }) => {
+test("Home: day panel has a Close icon and a Remove from plan button; no Coach card; no week label", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("link", { name: /Build or optimise your split/ })).toHaveCount(0);

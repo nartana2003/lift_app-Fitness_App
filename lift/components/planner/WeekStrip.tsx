@@ -37,7 +37,7 @@ import { useSettings } from "@/lib/settings";
 import { useSplit, type Split } from "@/lib/splits";
 import { lastDoneByRoutine, nextRoutineForDay, routinesForDay, splitDayIds, type LastDone } from "@/lib/splitRoutines";
 import { canDrag, dropAction, isGymDay } from "@/lib/autofill";
-import { DayReminderTime, PANEL_ROW } from "./DayReminderTime";
+import { DayReminderTime, PANEL_ROW, RowTile } from "./DayReminderTime";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -176,7 +176,7 @@ const INSTRUCTIONS = {
 };
 
 /** One text-only column of the day panel footer (44px+ tall). */
-const FOOT_BTN = "min-h-11 px-3 py-3 text-center text-[15px] font-semibold";
+const FOOT_BTN = "min-h-11 text-[15px]";
 
 const EMPTY: { routines: Routine[]; planRows: PlannedDayRow[] } = { routines: [], planRows: [] };
 
@@ -556,7 +556,10 @@ function DayPanel({
   const routineRow = routine ? (
     canPick ? (
       <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
-        <span>Change routine</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <RowTile path="M4 8h13l-3-3M20 16H7l3 3" />
+          <span className="font-semibold">Change routine</span>
+        </span>
         <span className="text-muted">
           <Chevron />
         </span>
@@ -566,18 +569,20 @@ function DayPanel({
     <p className="border-t border-border px-4 py-3 text-sm text-muted">Create a routine first, then plan it on a day.</p>
   ) : (
     <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
-      <span>
-        <span className="block">Routine</span>
-        <span className="block text-xs text-muted">Choose what you will train</span>
+      <span className="flex min-w-0 items-center gap-2.5">
+        <RowTile path="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
+        <span>
+          <span className="block font-semibold">Routine</span>
+          <span className="block text-xs text-muted">Choose what you will train</span>
+        </span>
       </span>
-      <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted">
-        Select a routine
+      <span className="shrink-0 text-muted">
         <Chevron />
       </span>
     </button>
   );
 
-  // Text-only footer: Move day or Undo, then Clear day (or Remove from plan on an empty day).
+  // Footer buttons: Move day or Undo, then Clear day (or Remove from plan on an empty day).
   const footer: { text: string; aria?: string; bad?: boolean; run: () => void }[] = [];
   if (routine && row?.status === "planned") footer.push({ text: "Move day", run: () => setMoving(true) });
   if (routine && (row?.status === "skipped" || row?.status === "moved")) footer.push({ text: "Undo", run: () => void undoSkip(date) });
@@ -588,12 +593,8 @@ function DayPanel({
     <div className="card mt-2 overflow-hidden">
       <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-3.5">
         <div className="min-w-0">
-          <p className={routine ? "truncate text-lg font-bold" : "font-semibold"}>{routine ? routine.name : label}</p>
-          {routine && (
-            <p className="truncate text-[13px] text-muted">
-              {label} · {countLabel(routine)}
-            </p>
-          )}
+          <p className="truncate text-lg font-bold">{routine ? routine.name : label}</p>
+          <p className="truncate text-[13px] text-muted">{routine ? `${label} · ${countLabel(routine)}` : "No routine yet"}</p>
         </div>
         <button
           className="size-8 shrink-0 rounded-full bg-surface-2 grid place-items-center text-muted"
@@ -648,9 +649,9 @@ function DayPanel({
           {routineRow}
           {reminder}
           {footer.length > 0 && (
-            <div className="grid grid-flow-col auto-cols-fr divide-x divide-border border-t border-border">
+            <div className="grid auto-cols-fr grid-flow-col gap-2 border-t border-border px-4 pb-4 pt-3">
               {footer.map((f) => (
-                <button key={f.text} type="button" aria-label={f.aria} className={`${FOOT_BTN} ${f.bad ? "text-bad" : ""}`} onClick={f.run}>
+                <button key={f.text} type="button" aria-label={f.aria} className={`btn-ghost ${FOOT_BTN} ${f.bad ? "text-bad" : ""}`} onClick={f.run}>
                   {f.text}
                 </button>
               ))}

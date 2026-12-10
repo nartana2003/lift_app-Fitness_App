@@ -90,7 +90,9 @@ describe("Weekly Plan day: reminder time", () => {
     expect(bell).toHaveAttribute("stroke-linecap", "round");
     expect(Number(bell.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(1.8);
     expect(Number(bell.getAttribute("stroke-width"))).toBeLessThanOrEqual(2.2);
-    expect(edit.querySelector(".font-semibold")).toHaveTextContent("6:00 pm");
+    expect(edit.querySelector(".font-semibold.text-text")).toHaveTextContent("6:00 pm");
+    expect(edit.querySelector("span.font-semibold:not(.text-text)")).toHaveTextContent("Reminder");
+    expect(bell.parentElement).toHaveClass("size-9", "rounded-xl", "bg-surface-2", "text-muted");
     expect(svgs[1].querySelector("path")).toHaveAttribute("d", "M9 6l6 6-6 6");
   });
 

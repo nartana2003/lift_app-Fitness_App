@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Day box layout on Home: routine, quiet reminder row, Routine row / Move day, Clear day.
+// Day box layout on Home: header, icon-tile rows (Routine, Reminder), then a button footer.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
@@ -62,7 +62,12 @@ describe("Day box with a planned routine", () => {
     await openDay(WED);
     const routineBtn = await screen.findByRole("button", { name: "Change routine" });
     expect(routineBtn).toHaveClass("min-h-[52px]", "border-t", "justify-between");
-    expect(routineBtn.querySelector("svg path")).toHaveAttribute("d", "M9 6l6 6-6 6");
+    const paths = [...routineBtn.querySelectorAll("svg path")].map((p) => p.getAttribute("d"));
+    expect(paths).toEqual(["M4 8h13l-3-3M20 16H7l3 3", "M9 6l6 6-6 6"]);
+    const tile = routineBtn.querySelector("svg")!.parentElement!;
+    expect(tile).toHaveClass("size-9", "rounded-xl", "bg-surface-2", "text-muted");
+    expect(routineBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(within(routineBtn).getByText("Change routine")).toHaveClass("font-semibold");
     const title = screen.getByText("Push");
     expect(title).toHaveClass("text-lg", "font-bold");
     const sub = screen.getByText(/ · 2 exercises$/);
@@ -73,18 +78,18 @@ describe("Day box with a planned routine", () => {
     expect(edit).toHaveClass("min-h-[52px]", "border-t");
     expect(edit).toHaveTextContent(/Reminder\s*(6:00 pm|18:00)/);
     expect(edit.querySelector("svg")).toHaveAttribute("stroke-linecap", "round");
+    expect(edit.querySelector("svg")!.parentElement).toHaveClass("size-9", "rounded-xl", "bg-surface-2", "text-muted");
     const move = screen.getByRole("button", { name: "Move day" });
     const clear = screen.getByRole("button", { name: "Clear this day" });
     expect(clear).toHaveTextContent("Clear day");
     expect(clear).toHaveClass("text-bad");
-    // Text-only footer: no icons, no big buttons, side by side in one grid, 44px+ tall.
+    // Footer: ghost buttons, side by side in one padded grid, 44px+ tall.
     for (const b of [move, clear]) {
       expect(b.querySelector("svg")).toBeNull();
-      expect(b).toHaveClass("min-h-11");
-      expect(b).not.toHaveClass("btn-ghost");
+      expect(b).toHaveClass("min-h-11", "btn-ghost");
       expect(b.parentElement).toBe(move.parentElement);
     }
-    expect(move.parentElement).toHaveClass("grid", "auto-cols-fr", "divide-x");
+    expect(move.parentElement).toHaveClass("grid", "auto-cols-fr", "gap-2", "border-t", "px-4", "pb-4", "pt-3");
     inOrder(title, routineBtn, edit, move, clear);
     // The old labels are gone.
     for (const old of ["Change", "Move", "Clear"]) expect(screen.queryByRole("button", { name: old })).toBeNull();
@@ -183,7 +188,8 @@ describe("Day box with a planned routine", () => {
     await openDay(THU);
     const row = await screen.findByRole("button", { name: /^(Change routine|Routine)/ });
     expect(within(row).getByText("Choose what you will train")).toHaveClass("text-muted");
-    expect(within(row).getByText("Select a routine")).toBeInTheDocument();
+    expect(within(row).queryByText("Select a routine")).toBeNull();
+    expect(row.querySelector("svg path")).toHaveAttribute("d", "M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11");
     expect(screen.queryByRole("combobox")).toBeNull();
     fireEvent.click(row);
     const card = screen.getByRole("dialog", { name: "Select a routine" });
@@ -256,9 +262,13 @@ describe("Day box for other states", () => {
     const remove = screen.getByRole("button", { name: "Remove from plan" });
     inOrder(picker, edit, remove);
     expect(edit).toHaveClass("border-t");
-    expect(remove).toHaveClass("text-bad", "min-h-11");
-    expect(remove).not.toHaveClass("btn-ghost");
+    expect(remove).toHaveClass("text-bad", "min-h-11", "btn-ghost");
     expect(remove.querySelector("svg")).toBeNull();
+    expect(remove.parentElement).toHaveClass("border-t", "px-4", "pb-4", "pt-3");
+    expect(remove.parentElement!.children).toHaveLength(1);
+    // Header: date label as the title, "No routine yet" under it.
+    expect(screen.getByText("No routine yet")).toHaveClass("text-[13px]", "text-muted");
+    expect(screen.getByText(/^Thursday/)).toHaveClass("text-lg", "font-bold");
     expect(screen.queryByText(/gym day/i)).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear this day" })).toBeNull();
     fireEvent.click(remove);
