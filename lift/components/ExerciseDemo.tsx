@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { NoPhoto } from "./NoPhoto";
 
 /** Flips between the start/end photos so it reads like a short animation. */
-export function ExerciseDemo({ urls, alt, small }: { urls: string[]; alt: string; small?: boolean }) {
+export function ExerciseDemo({ urls, alt, muscle, small }: { urls: string[]; alt: string; muscle?: string; small?: boolean }) {
   const [i, setI] = useState(0);
   useEffect(() => {
     // Reduced motion: keep the first photo still.
@@ -13,7 +14,7 @@ export function ExerciseDemo({ urls, alt, small }: { urls: string[]; alt: string
   }, [urls.length, small]);
 
   if (!urls.length) {
-    return <div role="img" aria-label={alt ? `No photo of ${alt}` : "No photo"} className={`${small ? "size-14" : "aspect-[4/3] w-full"} rounded-xl bg-surface-2`} />;
+    return <NoPhoto name={alt} muscle={muscle} className={`rounded-xl ${small ? "size-14 shrink-0" : "aspect-[4/3] w-full"}`} />;
   }
   return (
     <div className={`relative overflow-hidden rounded-xl bg-white ${small ? "size-14 shrink-0" : "aspect-[4/3] w-full"}`}>

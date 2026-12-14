@@ -125,8 +125,7 @@ export default function ExerciseDetail({
         }
       />
       {ex.original_name && <p className="text-xs text-muted -mt-2 mb-2">Originally &ldquo;{ex.original_name}&rdquo;</p>}
-      {/* No photos (custom exercises): skip the empty grey box. */}
-      {ex.image_urls.length > 0 && <ExerciseDemo urls={ex.image_urls} alt={ex.name} />}
+      <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]} />
 
       <div className="flex flex-wrap gap-2 mt-3">
         {ex.muscle_groups.map((m) => (

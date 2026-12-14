@@ -150,7 +150,7 @@ export function RoutineEditor({
           return (
             <li key={`${r.exercise_id}-${i}`} className="card p-3">
               <div className="flex items-start gap-3">
-                <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} small />
+                <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} muscle={ex?.muscle_groups[0]} small />
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold leading-tight">{ex?.name ?? r.exercise_id}</p>
                   <p className="text-xs text-muted">{ex?.muscle_groups.join(", ")}</p>

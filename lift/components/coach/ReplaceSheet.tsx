@@ -59,7 +59,7 @@ export function ReplaceSheet({
   const row = (e: Exercise, extra?: string, tone = "bg-surface-2") => (
     <li key={e.id}>
       <button className={`w-full flex items-start gap-3 rounded-xl ${tone} p-2.5 text-left`} onClick={() => onPick(e)}>
-        <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} small />
+        <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} muscle={e.muscle_groups[0]} small />
         <span className="flex-1 min-w-0">
           <span className="block font-medium text-sm truncate">{e.name}</span>
           <span className="block text-xs text-muted truncate">

@@ -63,6 +63,17 @@ describe("exercise detail page: loading and not found", () => {
   });
 });
 
+describe("exercise detail page: no photos", () => {
+  it("shows the muscle figure in the picture box for an exercise without photos", async () => {
+    const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"], equipment: "Barbell" });
+    await open(custom.id);
+    const tile = await screen.findByRole("img", { name: "No photo of My thrust" });
+    expect(tile).toHaveClass("aspect-[4/3]", "rounded-xl", "bg-surface-2");
+    expect(tile.querySelector("svg")).not.toBeNull();
+    expect(within(tile).queryByRole("button")).toBeNull();
+  });
+});
+
 describe("exercise detail page: rename", () => {
   it("Rename is a real pill button without an underline", async () => {
     await open("squat");

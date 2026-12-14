@@ -13,8 +13,9 @@ export function MuscleIcon({ muscle, className = "h-12" }: { muscle: MuscleGroup
     <span className={`block ${className}`} style={{ aspectRatio: "1 / 2" }} aria-hidden>
       <Model
         type={view}
-        bodyColor={BODY}
-        highlightedColors={[INTENSITY_COLORS[3]]}
+        // Theme tokens, so the figure also reads on the dark theme.
+        bodyColor="var(--body)"
+        highlightedColors={["var(--accent)"]}
         data={bodyMapData({ [muscle]: 1 }, view)}
         style={{ width: "100%", height: "100%" }}
       />
