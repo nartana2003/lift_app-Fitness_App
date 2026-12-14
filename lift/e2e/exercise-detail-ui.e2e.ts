@@ -87,12 +87,13 @@ for (const size of SIZES) {
       await input.fill("My Bench");
       await sheet.getByRole("button", { name: "Save name" }).click();
       await expect(page.getByRole("heading", { level: 1, name: "My Bench" })).toBeVisible();
-      await expect(page.getByText(`Originally “${original}”`)).toBeVisible();
+      await expect(page.getByText(`Originally “${original}”`)).toHaveCount(0);
       await page.reload();
       await page.waitForLoadState("networkidle");
       await expect(page.getByRole("heading", { level: 1, name: "My Bench" })).toBeVisible();
       await rename.click();
-      await sheet.getByRole("button", { name: `Reset to “${original}”` }).click();
+      await expect(sheet.getByText(`Original: ${original}`)).toBeVisible();
+      await sheet.getByRole("button", { name: "Reset to original" }).click();
       await expect(page.getByRole("heading", { level: 1, name: original })).toBeVisible();
     });
 

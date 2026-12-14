@@ -110,7 +110,8 @@ describe("exercise detail page: rename", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
     // The sheet closes once the save (local write and sync queue) has finished, which can be just after the heading updates.
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText(/Originally/)).toHaveTextContent("Originally “Barbell Squat”");
+    // The old name is not repeated on the page; it shows only in the Rename sheet.
+    expect(screen.queryByText(/Originally/)).not.toBeInTheDocument();
     // Focus goes back in the sheet's unmount cleanup, which can land after the heading update under load.
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
   });
@@ -205,7 +206,8 @@ describe("exercise detail page: rename", () => {
     await open("squat");
     expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset to “Barbell Squat”" })));
+    expect(within(dialog()).getByText("Original: Barbell Squat")).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset to original" })));
     expect(await screen.findByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
     expect(screen.queryByText(/Originally/)).not.toBeInTheDocument();
     // The reset is kept as a row with no name, so it syncs to other devices.
