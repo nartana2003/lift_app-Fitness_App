@@ -116,7 +116,7 @@ export function ExerciseCard({
     <section className="card p-3">
       <div className="flex items-start gap-3">
         <Link href={`/exercises/${ex.exercise_id}?from=workout`}>
-          <ExerciseDemo urls={info?.image_urls.slice(0, 1) ?? []} alt={name} small />
+          <ExerciseDemo urls={info?.image_urls.slice(0, 1) ?? []} alt={name} muscle={info?.muscle_groups[0]} small />
         </Link>
         <button
           type="button"

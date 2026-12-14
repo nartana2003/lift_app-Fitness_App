@@ -60,7 +60,7 @@ export function SwapSheet({
               {picks.map(({ e, reason: why }) => (
                 <li key={e.id}>
                   <button className="w-full flex items-start gap-3 rounded-xl border border-border p-2.5 text-left" onClick={() => onPick(e)}>
-                    <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} small />
+                    <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} muscle={e.muscle_groups[0]} small />
                     <span className="flex-1 min-w-0">
                       <span className="block font-medium text-sm truncate">{e.name}</span>
                       <span className="block text-xs text-muted truncate">
@@ -79,7 +79,7 @@ export function SwapSheet({
           {options.map((e) => (
             <li key={e.id}>
               <button className="w-full flex items-center gap-3 rounded-xl bg-surface-2 p-2.5 text-left" onClick={() => onPick(e)}>
-                <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} small />
+                <ExerciseDemo urls={e.image_urls.slice(0, 1)} alt={e.name} muscle={e.muscle_groups[0]} small />
                 <span className="flex-1 min-w-0">
                   <span className="block font-medium text-sm truncate">{e.name}</span>
                   <span className="block text-xs text-muted truncate">

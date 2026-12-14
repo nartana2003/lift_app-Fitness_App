@@ -6,6 +6,7 @@ import { EQUIPMENT, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { searchExercises, type Exercise } from "@/lib/exercises";
 import { toggleFavorite, useFavorites } from "@/lib/favorites";
 import { MuscleIcon } from "./MuscleIcon";
+import { NoPhoto } from "./NoPhoto";
 
 export const FAVORITES = "Favorites";
 export const CARDIO = "Cardio";
@@ -178,9 +179,11 @@ function ExerciseCard({
   const body = (
     <>
       <div className="relative aspect-square bg-white">
-        {e.image_urls[0] && (
+        {e.image_urls[0] ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={e.image_urls[0]} alt={`${e.name} demonstration`} loading="lazy" className="size-full object-cover" />
+        ) : (
+          <NoPhoto name={e.name} muscle={e.muscle_groups[0]} className="size-full" />
         )}
         {selected && (
           <span className="absolute inset-0 bg-accent/30 grid place-items-center">
