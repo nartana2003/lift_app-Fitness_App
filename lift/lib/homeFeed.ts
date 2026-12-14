@@ -1,5 +1,6 @@
 // Data helpers for the history cards on Home (Lyfta-style feed).
-import { applySet, bestsFromHistory, e1rm, emptyBests, prsForNewSets, type Bests, type PrType, type SetLike } from "./prs";
+import { applySet, bestsFromHistory, e1rm, emptyBests, prsForNewSets, type AnyPrType, type Bests, type SetLike } from "./prs";
+import { isCardioSet, pace } from "./cardio";
 
 export type FeedWorkout = {
   id: string;
@@ -37,14 +38,17 @@ export function recordsByWorkout(workouts: FeedWorkout[]): Map<string, number> {
  * The records each set earned, by workout_exercises id: one PrType[] per set, in set order.
  * Same replay as recordsByWorkout, so the counts agree.
  */
-export function recordsBySet(workouts: (FeedWorkout & { exercises: { id: string }[] })[]): Map<string, PrType[][]> {
-  const out = new Map<string, PrType[][]>();
+export function recordsBySet(workouts: (FeedWorkout & { exercises: { id: string }[] })[]): Map<string, AnyPrType[][]> {
+  const out = new Map<string, AnyPrType[][]>();
   for (const [id, sets] of recordGainsBySet(workouts)) out.set(id, sets.map((g) => g.map((x) => x.type)));
   return out;
 }
 
-/** A record and how far it beat the old best: kg for weight, e1rm and volume, reps for reps. */
-export type RecordGain = { type: PrType; by: number };
+/**
+ * A record and how far it beat the old best: kg for weight, e1rm and volume, reps for reps,
+ * seconds for duration, km for distance, seconds per km faster for pace.
+ */
+export type RecordGain = { type: AnyPrType; by: number };
 
 /**
  * Like recordsBySet, plus the amount over the old best for each record. The old
@@ -64,15 +68,19 @@ export function recordGainsBySet(workouts: (FeedWorkout & { exercises: { id: str
       out.set(
         e.id,
         e.sets.map((s, i) => {
-          const working = !s.is_warmup && s.reps > 0;
+          const cardio = !s.is_warmup && isCardioSet(s);
+          const working = !s.is_warmup && !cardio && s.reps > 0;
           if (working) vol += s.reps * s.weight;
-          const by: Record<PrType, number> = {
+          const by: Record<AnyPrType, number> = {
             weight: s.weight - b.weight,
             reps: s.reps - (b.repsAtWeight[String(s.weight)] ?? 0),
             e1rm: e1rm(s.weight, s.reps) - b.e1rm,
             volume: vol - b.volume,
+            duration: (s.duration_sec ?? 0) - (b.duration ?? 0),
+            distance: (s.distance_km ?? 0) - (b.distance ?? 0),
+            pace: (b.pace ?? 0) - pace(s.duration_sec ?? 0, s.distance_km ?? 0),
           };
-          if (working) b = applySet(b, s);
+          if (working || cardio) b = applySet(b, s);
           // Two decimals drops float noise such as 20.2 - 20.1.
           return types[i].map((type) => ({ type, by: Math.round(by[type] * 100) / 100 }));
         }),

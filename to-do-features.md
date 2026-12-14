@@ -12,3 +12,30 @@ When a user replies to their feedback in the app, an AI writes a suggested answe
 - Server route under `app/api/ai/` with its prompt in `lift/prompts/` (follow the prompt rules in CLAUDE.md), with a per-user rate limit and a byte cap like the existing feedback routes.
 - Feedback issues are public on GitHub, so the drafting prompt must only see the thread text, never the user's email or name.
 - Decide where the developer sees the draft and the approve button (for example a small admin view or a notification action), since replies are posted with the owner token and the `User:` prefix marks the user's own replies.
+
+
+## AI detects muscles and equipment
+
+- When you add a new exercise to the Exercises list right now one needs to manually select muscles worked and Equipment but AI should auto detect this and highlight
+-A human should be able to still manually change this
+
+## Yearly check of the research behind the tooltips
+
+A scheduled AI agent runs every 12 months and checks whether there is newer guidance for the sources quoted in the app's tooltips.
+
+- Sources to watch: the ACSM position stand on resistance training (Weekly Goals, currently 2026, https://doi.org/10.1249/MSS.0000000000003897) and the WHO physical activity guidelines (cardio goal, currently 2020, https://doi.org/10.1136/bjsports-2020-102955).
+- It reports what changed, with a link to the source. It must open and read the source, and say so if it could not.
+- Nothing in the app is updated until the developer approves it.
+
+How approval works:
+
+1. Once a year the agent checks ACSM and WHO.
+2. If something is newer, it opens a GitHub issue with the current tooltip, the proposed one, what changed and the source link. If nothing is newer, it does nothing.
+3. The developer reads it, opens the link and comments "approve" or "no".
+4. Only after "approve" is the change built, tested and merged. Approval must come before building, because passing changes are merged automatically.
+
+When setting it up:
+
+- Post the issue as a bot, so GitHub sends an email (it usually does not for issues posted under your own account).
+- Count only a comment from the developer's account as approval.
+

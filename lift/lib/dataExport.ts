@@ -185,6 +185,7 @@ type Kind =
   | "optstring"
   | "optboolean"
   | "optstring?"
+  | "optnumber?"
   | { oneOf: readonly string[]; nullable?: boolean };
 
 type Schema = Record<string, Kind>;
@@ -203,6 +204,9 @@ const SCHEMAS: Record<RowTable, Schema> = {
     is_warmup: "boolean",
     rir: "number?",
     completed_at: "string",
+    // Cardio time and distance (left out on strength sets and in older backups).
+    duration_sec: "optnumber?",
+    distance_km: "optnumber?",
   },
   measurements: { id: "string", type: "string", value: "number", date: "string" },
   custom_exercises: {
@@ -297,6 +301,10 @@ function checkField(v: unknown, kind: Kind): Check {
       if (v === undefined) return ok(undefined);
       if (v === null) return ok(null);
       return typeof v === "string" ? ok(v) : bad("must be text or null");
+    case "optnumber?":
+      if (v === undefined) return ok(undefined);
+      if (v === null) return ok(null);
+      return typeof v === "number" && Number.isFinite(v) && v >= 0 ? ok(v) : bad("must be a number or null");
     case "number":
       return typeof v === "number" && Number.isFinite(v) ? ok(v) : bad("must be a number");
     case "number?":

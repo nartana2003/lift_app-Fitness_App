@@ -15,7 +15,9 @@ import { dispNum, fmtVolume, fmtWeight, type Unit } from "@/lib/units";
 import { SaveRoutineSheet } from "@/components/routines/SaveRoutineSheet";
 import { repRangeFrom } from "@/lib/routines";
 import { exerciseThumb, recordGainsBySet, type RecordGain } from "@/lib/homeFeed";
-import type { PrType } from "@/lib/prs";
+import type { AnyPrType } from "@/lib/prs";
+import { fmtDuration, fmtKm, isCardio, isCardioSet } from "@/lib/cardio";
+import { DistanceInput, DurationInput } from "@/components/workout/CardioInputs";
 import { BodyMap } from "@/components/MuscleIcon";
 import { DELETE_WORKOUT, TrophyIcon } from "@/components/HistoryList";
 import { confirmDialog } from "@/components/ConfirmDialog";
@@ -68,7 +70,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   if (!w) return <PageHeader title="Workout not found" back="/" />;
 
   // Est. 1RM is not shown on this page, so it is not counted or badged either.
-  const shown = (t: PrType) => t !== "e1rm";
+  const shown = (t: AnyPrType) => t !== "e1rm";
   const recordCount = w.exercises.reduce((n, e) => n + (records?.perSet.get(e.id) ?? []).reduce((a, p) => a + p.filter((g) => shown(g.type)).length, 0), 0);
   // Same count as each exercise card: working sets, or all sets if every one is a warm-up.
   const setCount = w.exercises.reduce((n, e) => n + (e.sets.filter((x) => !x.is_warmup).length || e.sets.length), 0);
@@ -202,6 +204,9 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
           const thumb = exerciseThumb(info?.image_urls, name);
           const working = e.sets.filter((x) => !x.is_warmup).length || e.sets.length;
           const earned = records?.perSet.get(e.id);
+          // Cardio logged as time and distance (older cardio logged as kg and reps shows as it was).
+          const asCardio = (s: SetRow) => isCardioSet(s) || (isCardio(e.exercise_id) && !(s.reps > 0));
+          const cardio = e.sets.length > 0 && e.sets.every(asCardio);
           return (
             <section key={e.id} className="card px-3.5 pb-2 pt-3" aria-label={name}>
               <div className="flex items-center gap-3">
@@ -222,7 +227,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
               </div>
               <div className="grid grid-cols-[1.5rem_1fr_auto] gap-x-3 px-2 mt-1.5 h-[22px] items-center text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">
                 <span>Set</span>
-                <span>Weight &amp; reps</span>
+                <span>{cardio ? "Time & distance" : "Weight & reps"}</span>
                 <span />
               </div>
               <ul>
@@ -233,7 +238,27 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                     <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[34px] rounded-[10px] px-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
                       <span className="w-6 shrink-0 text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
                       <div>
-                        {editing ? (
+                        {asCardio(s) ? (
+                          editing ? (
+                            <div className="flex items-center gap-2">
+                              <DurationInput
+                                className="field w-24 py-1 text-center"
+                                label={`Time, set ${i + 1}`}
+                                sec={s.duration_sec ?? ""}
+                                onChangeSec={(sec) => void saveSet(s, { duration_sec: sec || null, distance_km: s.distance_km ?? null })}
+                              />
+                              <DistanceInput
+                                className="field w-20 py-1 text-center"
+                                label={`Km, set ${i + 1}`}
+                                km={s.distance_km ?? ""}
+                                onChangeKm={(km) => void saveSet(s, { distance_km: km || null, duration_sec: s.duration_sec ?? null })}
+                              />
+                              <span className="text-sm text-muted">km</span>
+                            </div>
+                          ) : (
+                            <p className="text-sm font-medium whitespace-nowrap">{cardioLine(s)}</p>
+                          )
+                        ) : editing ? (
                           <div className="flex items-center gap-2">
                             <WeightInput
                               className="field w-20 py-1 text-center"
@@ -291,13 +316,24 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   );
 }
 
-/** "+5kg · +150kg vol": each record's gain over the old best, in display units. */
+/** "+5kg · +150kg vol": each record's gain over the old best, in display units. Cardio: "+2:00 · +0.5 km · -0:12 /km". */
 function badgeText(gains: RecordGain[], unit: Unit): string {
   return gains
     .map(({ type, by }) =>
-      type === "reps" ? `+${by} rep${by === 1 ? "" : "s"}` : type === "volume" ? `+${fmtVolume(by, unit)} vol` : `+${fmtWeight(by, unit)}`,
+      type === "reps" ? `+${by} rep${by === 1 ? "" : "s"}`
+      : type === "volume" ? `+${fmtVolume(by, unit)} vol`
+      : type === "duration" ? `+${fmtDuration(by)}`
+      : type === "distance" ? `+${fmtKm(by)}`
+      : type === "pace" ? `-${fmtDuration(by)} /km`
+      : `+${fmtWeight(by, unit)}`,
     )
     .join(" · ");
+}
+
+/** "20:00 · 6.2 km", or "0:00" for a cardio set with nothing logged. */
+function cardioLine(s: SetRow): string {
+  const parts = [s.duration_sec ? fmtDuration(s.duration_sec) : "", s.distance_km ? fmtKm(s.distance_km) : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "0:00";
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

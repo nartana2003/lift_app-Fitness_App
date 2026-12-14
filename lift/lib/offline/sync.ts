@@ -517,6 +517,19 @@ export async function pendingCount() {
   return db.outbox.count();
 }
 
+const SET_COLUMNS = "id, workout_exercise_id, set_no, reps, weight, is_warmup, rir, completed_at";
+
+/**
+ * A pulled set as stored locally: numeric columns as numbers, and the cardio
+ * fields kept only when the set has one (strength sets stay as before).
+ */
+export function setFromRemote(s: SetRow): SetRow {
+  const { duration_sec, distance_km, ...rest } = s;
+  const d = duration_sec == null ? 0 : Number(duration_sec) || 0;
+  const km = distance_km == null ? 0 : Number(distance_km) || 0;
+  return { ...rest, weight: Number(rest.weight), ...(d > 0 || km > 0 ? { duration_sec: d || null, distance_km: km || null } : {}) };
+}
+
 /** Pull the user's recent history from Supabase into the local store. */
 export async function pull(days = 365) {
   if (!supabaseConfigured || !navigator.onLine) return;
@@ -530,11 +543,15 @@ export async function pull(days = 365) {
   const since = new Date(Date.now() - days * 864e5).toISOString();
   // Workouts started after this moment cannot be in the response: never delete them.
   const fetchStart = now();
-  const { data, error } = await supabase
-    .from("workouts")
-    .select("id, started_at, ended_at, notes, routine_id, workout_exercises(id, workout_id, exercise_id, position, sets(id, workout_exercise_id, set_no, reps, weight, is_warmup, rir, completed_at))")
-    .gte("started_at", since)
-    .order("started_at", { ascending: false });
+  const fetchWorkouts = (setColumns: string) =>
+    supabase
+      .from("workouts")
+      .select(`id, started_at, ended_at, notes, routine_id, workout_exercises(id, workout_id, exercise_id, position, sets(${setColumns}))`)
+      .gte("started_at", since)
+      .order("started_at", { ascending: false });
+  // Cardio time and distance (migration 0008); a server without those columns still returns the rest.
+  let { data, error } = await fetchWorkouts(`${SET_COLUMNS}, duration_sec, distance_km`);
+  if (error) ({ data, error } = await fetchWorkouts(SET_COLUMNS));
   if (error || !data) return;
 
   type Pulled = WorkoutRow & { workout_exercises: (WorkoutExerciseRow & { sets: SetRow[] })[] };
@@ -547,7 +564,7 @@ export async function pull(days = 365) {
     for (const we of workout_exercises) {
       const { sets, ...wer } = we;
       wes.push(wer);
-      ss.push(...sets.map((s) => ({ ...s, weight: Number(s.weight) })));
+      ss.push(...sets.map(setFromRemote));
     }
   }
   const applied = await db.transaction("rw", [db.workouts, db.workout_exercises, db.sets, db.outbox, db.meta], async () => {

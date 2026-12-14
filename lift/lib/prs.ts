@@ -1,14 +1,22 @@
 // Personal-record detection.
+import { isCardioSet, pace } from "./cardio";
 
 export type PrType = "weight" | "reps" | "e1rm" | "volume";
+/** Cardio records: longest time, longest distance, best pace (efforts of 1 km or more). */
+export type CardioPrType = "duration" | "distance" | "pace";
+export type AnyPrType = PrType | CardioPrType;
 
-export type SetLike = { reps: number; weight: number; is_warmup?: boolean };
+export type SetLike = { reps: number; weight: number; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
 
 export type Bests = {
   weight: number; // heaviest weight lifted for >=1 rep
   e1rm: number; // best estimated 1RM
   volume: number; // best single-session volume for the exercise
   repsAtWeight: Record<string, number>; // weight -> most reps
+  // Cardio sets (logged as time and distance). 0 = none logged yet.
+  duration?: number; // longest time, seconds
+  distance?: number; // longest distance, km
+  pace?: number; // fastest pace, seconds per km
 };
 
 export const emptyBests = (): Bests => ({ weight: 0, e1rm: 0, volume: 0, repsAtWeight: {} });
@@ -20,12 +28,29 @@ export function e1rm(weight: number, reps: number): number {
   return Math.round(weight * (1 + reps / 30) * 10) / 10;
 }
 
+/** Bests with one cardio set added (the set must be a cardio set). */
+function applyCardio(b: Bests, s: SetLike): Bests {
+  const d = s.duration_sec ?? 0;
+  const km = s.distance_km ?? 0;
+  const p = pace(d, km);
+  const out: Bests = { ...b };
+  if (d > (b.duration ?? 0)) out.duration = d;
+  if (km > (b.distance ?? 0)) out.distance = km;
+  if (p > 0 && (!b.pace || p < b.pace)) out.pace = p;
+  return out;
+}
+
 export function bestsFromHistory(sessions: SetLike[][]): Bests {
-  const b = emptyBests();
+  let b = emptyBests();
   for (const sets of sessions) {
     let vol = 0;
     for (const s of sets) {
-      if (s.is_warmup || s.reps <= 0) continue;
+      if (s.is_warmup) continue;
+      if (isCardioSet(s)) {
+        b = applyCardio(b, s);
+        continue;
+      }
+      if (s.reps <= 0) continue;
       vol += s.reps * s.weight;
       b.weight = Math.max(b.weight, s.weight);
       b.e1rm = Math.max(b.e1rm, e1rm(s.weight, s.reps));
@@ -48,6 +73,24 @@ export function setPrs(set: SetLike, bests: Bests): PrType[] {
   return out;
 }
 
+/**
+ * Cardio PRs set by one new set. `bests` holds earlier workouts plus the sets
+ * already done in this session; `baseline` only earlier workouts. A record
+ * needs a baseline of its own kind from an earlier workout: the first session
+ * with a time (or a distance, or a pace) only sets it. Does not mutate.
+ */
+export function cardioSetPrs(set: SetLike, bests: Bests, baseline: Bests = bests): CardioPrType[] {
+  if (set.is_warmup || !isCardioSet(set)) return [];
+  const d = set.duration_sec ?? 0;
+  const km = set.distance_km ?? 0;
+  const p = pace(d, km);
+  const out: CardioPrType[] = [];
+  if ((baseline.duration ?? 0) > 0 && d > (bests.duration ?? 0)) out.push("duration");
+  if ((baseline.distance ?? 0) > 0 && km > (bests.distance ?? 0)) out.push("distance");
+  if ((baseline.pace ?? 0) > 0 && p > 0 && p < bests.pace!) out.push("pace");
+  return out;
+}
+
 /** True when this session's volume beats the best previous session. */
 export function isVolumePr(sessionSets: SetLike[], bests: Bests): boolean {
   const vol = sessionSets.filter((s) => !s.is_warmup).reduce((a, s) => a + s.reps * s.weight, 0);
@@ -55,7 +98,9 @@ export function isVolumePr(sessionSets: SetLike[], bests: Bests): boolean {
 }
 
 export function applySet(bests: Bests, set: SetLike): Bests {
-  if (set.is_warmup || set.reps <= 0) return bests;
+  if (set.is_warmup) return bests;
+  if (isCardioSet(set)) return applyCardio(bests, set);
+  if (set.reps <= 0) return bests;
   const k = String(set.weight);
   return {
     ...bests,
@@ -72,21 +117,35 @@ export const PR_LABEL: Record<PrType, string> = {
   volume: "Best session volume",
 };
 
+export const CARDIO_PR_LABEL: Record<CardioPrType, string> = {
+  duration: "Longest time",
+  distance: "Longest distance",
+  pace: "Best pace",
+};
+
+/** Label of any record type, strength or cardio. */
+export const prLabel = (t: AnyPrType): string => (t in PR_LABEL ? PR_LABEL[t as PrType] : CARDIO_PR_LABEL[t as CardioPrType]);
+
 /**
  * PRs for sets added all at once (quick log), as if each were ticked in
  * order on a fresh exercise card: each set is checked against `bests` plus the
  * sets before it, and the session volume PR goes to the first set that beats
  * the best previous session. Mirrors toggleSetDone in lib/workout.ts, so no
  * celebration when `hadHistory` is false (first time logging the exercise).
+ * Cardio sets (time and distance) get cardio records (cardioSetPrs), which
+ * need a baseline of their own kind in `bests`, whatever `hadHistory` says.
  * One entry per input set; does not mutate.
  */
-export function prsForNewSets(sets: SetLike[], bests: Bests, hadHistory: boolean): PrType[][] {
+export function prsForNewSets(sets: SetLike[], bests: Bests, hadHistory: boolean): AnyPrType[][] {
   let b = bests;
   let volumeGiven = false;
   const done: SetLike[] = [];
   return sets.map((s) => {
-    let prs: PrType[] = [];
-    if (!s.is_warmup && s.reps > 0) {
+    let prs: AnyPrType[] = [];
+    if (!s.is_warmup && isCardioSet(s)) {
+      prs = cardioSetPrs(s, b, bests);
+      b = applySet(b, s);
+    } else if (!s.is_warmup && s.reps > 0) {
       prs = hadHistory ? setPrs(s, b) : [];
       done.push(s);
       if (hadHistory && !volumeGiven && isVolumePr(done, b)) {

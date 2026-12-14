@@ -4,10 +4,16 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { exerciseSessions } from "@/lib/history";
 import { useSettings } from "@/lib/settings";
 import { fmtWeight } from "@/lib/units";
+import { fmtDuration, fmtKm, fmtPace, isCardioSet, pace } from "@/lib/cardio";
+import { CARDIO_PR_LABEL } from "@/lib/prs";
 
 type PrRecord = { label: string; value: string; when: string; detail?: string };
 
-/** Your record for one exercise: heaviest set, or most reps when no weight was ever logged. */
+/**
+ * Your record for one exercise: heaviest set, or most reps when no weight was ever logged.
+ * Cardio logged as time and distance shows its own records: longest time, longest
+ * distance and best pace (efforts of 1 km or more).
+ */
 export function PrHistory({ exerciseId }: { exerciseId: string }) {
   const { unit } = useSettings();
   const sessions = useLiveQuery(() => exerciseSessions(exerciseId, 500), [exerciseId]);
@@ -22,8 +28,21 @@ export function PrHistory({ exerciseId }: { exerciseId: string }) {
   let heaviest = { weight: 0, reps: 0, when: "" };
   let mostReps = { weight: 0, reps: 0, when: "" };
 
+  let longest = { sec: 0, when: "" };
+  let farthest = { km: 0, when: "" };
+  let fastest = { pace: 0, km: 0, when: "" };
+
   for (const s of sessions) {
     for (const set of s.sets) {
+      if (!set.is_warmup && isCardioSet(set)) {
+        const sec = set.duration_sec ?? 0;
+        const km = set.distance_km ?? 0;
+        const p = pace(sec, km);
+        if (sec > longest.sec) longest = { sec, when: s.workout.started_at };
+        if (km > farthest.km) farthest = { km, when: s.workout.started_at };
+        if (p > 0 && (!fastest.pace || p < fastest.pace)) fastest = { pace: p, km, when: s.workout.started_at };
+        continue;
+      }
       if (set.is_warmup || set.reps <= 0) continue;
       if (set.weight > heaviest.weight) heaviest = { weight: set.weight, reps: set.reps, when: s.workout.started_at };
       if (set.reps > mostReps.reps) mostReps = { weight: set.weight, reps: set.reps, when: s.workout.started_at };
@@ -35,12 +54,19 @@ export function PrHistory({ exerciseId }: { exerciseId: string }) {
     record = { label: "Heaviest", value: fmtWeight(heaviest.weight, unit), detail: `${heaviest.reps} reps`, when: heaviest.when };
   else if (mostReps.reps > 0) record = { label: "Most reps", value: `${mostReps.reps} reps`, when: mostReps.when };
 
-  if (!record) return null;
+  const records: PrRecord[] = [
+    ...(longest.sec > 0 ? [{ label: CARDIO_PR_LABEL.duration, value: fmtDuration(longest.sec), when: longest.when }] : []),
+    ...(farthest.km > 0 ? [{ label: CARDIO_PR_LABEL.distance, value: fmtKm(farthest.km), when: farthest.when }] : []),
+    ...(fastest.pace > 0 ? [{ label: CARDIO_PR_LABEL.pace, value: fmtPace(fastest.pace), detail: fmtKm(fastest.km), when: fastest.when }] : []),
+    ...(record ? [record] : []),
+  ];
+  if (!records.length) return null;
 
   return (
     <section className="card p-4 mt-4">
       <h2 className="font-semibold">Records</h2>
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 p-2.5 mt-2.5">
+      {records.map((record) => (
+      <div key={record.label} className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 p-2.5 mt-2.5">
         <div>
           <p className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
             <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -55,6 +81,7 @@ export function PrHistory({ exerciseId }: { exerciseId: string }) {
           <p>{date(record.when)}</p>
         </div>
       </div>
+      ))}
     </section>
   );
 }

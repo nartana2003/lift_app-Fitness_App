@@ -119,8 +119,8 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
   );
 }
 
-/** Schoenfeld, Ogborn and Krieger (2017), the weekly sets meta-analysis the note cites. */
-const SOURCE_URL = "https://doi.org/10.1080/02640414.2016.1210197";
+/** ACSM 2026 Position Stand on resistance training (Currier et al.), the source the note cites. */
+const SOURCE_URL = "https://doi.org/10.1249/MSS.0000000000003897";
 
 /** The card heading with an info icon that opens a short note on how goals are tracked. */
 function GoalsInfo() {
@@ -165,10 +165,13 @@ function GoalsInfo() {
       </button>
       {open && (
         <div id={id} role="note" className="absolute left-0 top-full z-20 mt-1 w-72 max-w-xs rounded-xl border border-border bg-surface p-3 text-sm font-normal shadow-md">
-          Research shows that doing 10 or more sets per muscle each week builds more muscle than doing fewer. A great place to start your weekly goal!
-          <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" className="mt-1.5 block text-xs text-muted underline">
-            Source: Schoenfeld, Ogborn and Krieger, Journal of Sports Sciences, 2017
-          </a>
+          10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size.
+          <p className="mt-1.5 text-xs text-muted">
+            Source:{" "}
+            <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" aria-label="Link, source: American College of Sports Medicine, 2026" className="underline">
+              Link
+            </a>
+          </p>
         </div>
       )}
     </div>

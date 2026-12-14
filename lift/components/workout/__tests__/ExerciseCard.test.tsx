@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, type ActiveSet, type SetRow } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
-import type { PrType } from "@/lib/prs";
+import type { AnyPrType } from "@/lib/prs";
 import { restTimer } from "@/lib/restTimer";
 import { saveSettings } from "@/lib/settings";
 import {
@@ -83,7 +83,7 @@ async function seedHistory() {
 const liveSets = async () => (await db.active.get("active"))!.exercises[0].sets;
 
 /** Re-renders the card from Dexie the way the workout page does. */
-function Harness({ onPr, closed = false }: { onPr: (name: string, prs: PrType[]) => void; closed?: boolean }) {
+function Harness({ onPr, closed = false }: { onPr: (name: string, prs: AnyPrType[]) => void; closed?: boolean }) {
   const w = useLiveQuery(() => db.active.get("active"), []);
   const ex = w?.exercises[0];
   const box = useRef<HTMLDivElement>(null);
@@ -317,7 +317,7 @@ describe("ExerciseCard: logging a set", () => {
     await screen.findByText("Last time: 3×12 @ 60kg");
     fireEvent.click(screen.getByRole("button", { name: "Complete set" }));
     await waitFor(() => expect(onPr).toHaveBeenCalled());
-    const [name, prs] = onPr.mock.calls[0] as [string, PrType[]];
+    const [name, prs] = onPr.mock.calls[0] as [string, AnyPrType[]];
     expect(name).toBe("Bench Press");
     expect(prs).toContain("weight");
   });

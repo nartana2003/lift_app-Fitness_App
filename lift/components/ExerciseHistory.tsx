@@ -7,6 +7,7 @@ import { ExerciseProgressModal } from "@/components/progress/ExerciseProgressMod
 import { exerciseSessions } from "@/lib/history";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
+import { cardioText, isCardioSet } from "@/lib/cardio";
 
 const dayMonth = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
@@ -49,7 +50,7 @@ export function SessionLog({ exerciseId }: { exerciseId: string }) {
             <li key={s.workout.id} className="flex justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2">
               <span className="text-muted">{dayMonth(s.workout.started_at)}</span>
               <span className="truncate">
-                {s.sets.filter((x) => !x.is_warmup).map((x) => `${x.reps}×${dispNum(x.weight, unit)}`).join(", ")}
+                {s.sets.filter((x) => !x.is_warmup).map((x) => (isCardioSet(x) ? cardioText(x) : `${x.reps}×${dispNum(x.weight, unit)}`)).join(s.sets.some(isCardioSet) ? " · " : ", ")}
               </span>
             </li>
           ))}

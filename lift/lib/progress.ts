@@ -1,9 +1,10 @@
 // Pure calculations behind the Progress tab (no I/O, easy to test).
 import { e1rm } from "./prs";
 import { creditSets, type CreditMuscles } from "./muscleCredit";
+import { isCardioSet } from "./cardio";
 import { addDays, startOfWeek, type PeriodStats } from "./stats";
 
-type SetLite = { reps: number; weight: number; is_warmup?: boolean };
+type SetLite = { reps: number; weight: number; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
 
 /** Structural subset of WorkoutDetail that these helpers need. */
 export type WorkoutLite = {
@@ -99,6 +100,7 @@ export function weeksForRange(range: RangeKey, workouts: WorkoutLite[], weekStar
 /**
  * Totals for workouts in [from, to). Sets are credited per creditSets(): 1 to each
  * primary muscle and half a set to each secondary one (a plain list is primary only).
+ * Cardio logged as time and distance is not credited to muscles (weekly goals).
  */
 export function periodStats(
   workouts: WorkoutLite[],
@@ -114,7 +116,7 @@ export function periodStats(
   for (const w of inRange)
     for (const e of w.exercises)
       for (const s of e.sets) {
-        if (s.is_warmup) continue;
+        if (s.is_warmup || isCardioSet(s)) continue;
         creditSets(sets, muscleOf(e.exercise_id));
       }
   return {

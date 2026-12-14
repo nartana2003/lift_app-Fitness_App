@@ -5,7 +5,8 @@ import { db, uuid, type ActiveExercise, type ActiveSet, type ActiveWorkout, type
 import { enqueue } from "./offline/sync";
 import { dayKey, markDone } from "./planner";
 import { exerciseBests, lastSession } from "./history";
-import { applySet, isVolumePr, setPrs, type PrType } from "./prs";
+import { applySet, cardioSetPrs, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
+import { elapsedSec, isCardio, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
 
 const KEY = "active";
 
@@ -31,6 +32,9 @@ const blankSet = (prev?: ActiveSet): ActiveSet => ({
 
 /** Exercise row pre-filled from last time (same number of sets, same weights/reps). */
 async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string): Promise<ActiveExercise> {
+  // Cardio starts with one empty set: last time shows in Previous, and a pre-filled
+  // time would make the stopwatch carry on from it.
+  if (isCardio(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: targetReps } : {}) };
   const last = await lastSession(exerciseId);
   const work = last?.sets.filter((s) => !s.is_warmup) ?? [];
   const n = targetSets ?? (work.length || 3);
@@ -97,8 +101,37 @@ export const updateSet = (exId: string, setId: string, patch: Partial<ActiveSet>
     if (s) Object.assign(s, patch);
   });
 
-/** Tick a set done (or undo). Returns any PRs it set. */
-export async function toggleSetDone(exId: string, setId: string): Promise<PrType[]> {
+/** The time a stopped stopwatch leaves on its set. */
+const stopped = (s: ActiveSet, now: number) => {
+  const sec = elapsedSec(s.timer_from!, now);
+  s.duration_sec = sec || "";
+  delete s.timer_from;
+};
+
+/**
+ * Start the cardio stopwatch on a set, carrying on from any time already on it.
+ * Only one runs at a time: a stopwatch running on another set is stopped first
+ * (its time is kept, the set stays unticked). A ticked set cannot be started.
+ */
+export const startStopwatch = (exId: string, setId: string, now = Date.now()) =>
+  mutate((w) => {
+    const set = w.exercises.find((e) => e.id === exId)?.sets.find((s) => s.id === setId);
+    if (!set || set.done || set.timer_from != null) return;
+    for (const s of w.exercises.flatMap((e) => e.sets)) if (s.timer_from != null) stopped(s, now);
+    set.timer_from = now - (Number(set.duration_sec) || 0) * 1000;
+  });
+
+/** Stop the stopwatch on a set and keep the time on it. */
+export const stopStopwatch = (exId: string, setId: string, now = Date.now()) =>
+  mutate((w) => {
+    const set = w.exercises.find((e) => e.id === exId)?.sets.find((s) => s.id === setId);
+    if (set?.timer_from != null) stopped(set, now);
+  });
+
+const num = (v: number | "" | undefined) => Number(v) || 0;
+
+/** Tick a set done (or undo). Returns any PRs it set. Ticking stops a stopwatch running on it. */
+export async function toggleSetDone(exId: string, setId: string, now = Date.now()): Promise<AnyPrType[]> {
   const w = await getActive();
   const ex = w?.exercises.find((e) => e.id === exId);
   const set = ex?.sets.find((s) => s.id === setId);
@@ -107,6 +140,27 @@ export async function toggleSetDone(exId: string, setId: string): Promise<PrType
   if (set.done) {
     await updateSet(exId, setId, { done: false, pr: undefined });
     return [];
+  }
+
+  if (isCardio(ex.exercise_id)) {
+    const duration = Math.min(MAX_DURATION_SEC, set.timer_from != null ? elapsedSec(set.timer_from, now) : num(set.duration_sec));
+    const km = Math.min(MAX_DISTANCE_KM, num(set.distance_km));
+    let prs: AnyPrType[] = [];
+    if (!set.is_warmup && (duration > 0 || km > 0)) {
+      const history = await exerciseBests(ex.exercise_id, w.id);
+      let bests = history;
+      for (const s of ex.sets) {
+        if (s.done && s.id !== setId) bests = applySet(bests, { reps: 0, weight: 0, is_warmup: s.is_warmup, duration_sec: num(s.duration_sec), distance_km: num(s.distance_km) });
+      }
+      prs = cardioSetPrs({ reps: 0, weight: 0, duration_sec: duration, distance_km: km }, bests, history);
+    }
+    await mutate((cur) => {
+      const s = cur.exercises.find((e) => e.id === exId)?.sets.find((x) => x.id === setId);
+      if (!s) return;
+      delete s.timer_from;
+      Object.assign(s, { done: true, duration_sec: duration || "", distance_km: km || "", pr: prs.length ? prs : undefined });
+    });
+    return prs;
   }
 
   const reps = Number(set.reps) || 0;
@@ -131,8 +185,20 @@ export async function discardWorkout() {
   await db.active.delete(KEY);
 }
 
-/** Persist the finished workout locally + queue for sync. Only ticked sets are saved. */
+/** The set a cardio stopwatch is running on, if any. */
+export const runningStopwatch = (w: Pick<ActiveWorkout, "exercises">): { exId: string; setId: string } | null => {
+  for (const e of w.exercises) for (const s of e.sets) if (s.timer_from != null) return { exId: e.id, setId: s.id };
+  return null;
+};
+
+/**
+ * Persist the finished workout locally + queue for sync. Only ticked sets are
+ * saved, plus the set a stopwatch is still running on: it is stopped and ticked
+ * first (records included), since running it shows the set was done.
+ */
 export async function finishWorkout(notes?: string): Promise<string | null> {
+  const running = runningStopwatch((await getActive()) ?? { exercises: [] });
+  if (running) await toggleSetDone(running.exId, running.setId);
   const w = await getActive();
   if (!w) return null;
   const endedAt = new Date().toISOString();
@@ -143,29 +209,42 @@ export async function finishWorkout(notes?: string): Promise<string | null> {
   const prs: Record<string, unknown>[] = [];
 
   w.exercises.forEach((ex) => {
-    const done = ex.sets.filter((s) => s.done && Number(s.reps) > 0);
+    // A set counts when it has reps, or (cardio) a time or a distance.
+    const done = ex.sets.filter((s) => s.done && (Number(s.reps) > 0 || num(s.duration_sec) > 0 || num(s.distance_km) > 0));
     if (!done.length) return;
     wes.push({ id: ex.id, workout_id: w.id, exercise_id: ex.exercise_id, position: wes.length });
     done.forEach((s, i) => {
+      const duration = num(s.duration_sec);
+      const km = num(s.distance_km);
       const row: SetRow = {
         id: s.id,
         workout_exercise_id: ex.id,
         set_no: i + 1,
-        reps: Number(s.reps),
+        reps: num(s.reps),
         weight: Number(s.weight) || 0,
         is_warmup: s.is_warmup,
         rir: s.rir,
         completed_at: endedAt,
+        // Only cardio sets name the new columns (see SetRow).
+        ...(duration > 0 || km > 0 ? { duration_sec: duration || null, distance_km: km || null } : {}),
       };
       sets.push(row);
       for (const type of s.pr ?? []) {
+        const cardio = type === "duration" || type === "distance" || type === "pace";
         prs.push({
           id: uuid(),
           exercise_id: ex.exercise_id,
           type,
-          value: type === "weight" ? row.weight : type === "reps" ? row.reps : type === "e1rm" ? Math.round(row.weight * (1 + row.reps / 30) * 10) / 10 : 0,
-          reps: row.reps,
-          weight: row.weight,
+          value:
+            type === "weight" ? row.weight
+            : type === "reps" ? row.reps
+            : type === "e1rm" ? Math.round(row.weight * (1 + row.reps / 30) * 10) / 10
+            : type === "duration" ? duration
+            : type === "distance" ? km
+            : type === "pace" ? Math.round(pace(duration, km) * 10) / 10
+            : 0,
+          reps: cardio ? null : row.reps,
+          weight: cardio ? null : row.weight,
           set_id: row.id,
           achieved_at: endedAt,
         });

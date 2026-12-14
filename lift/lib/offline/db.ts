@@ -27,6 +27,14 @@ export type SetRow = {
   is_warmup: boolean;
   rir: number | null;
   completed_at: string;
+  /**
+   * Cardio (lib/cardio.ts): time in seconds and distance in km, migration 0008.
+   * Unindexed, so no schema version bump. Only cardio sets carry them (reps and
+   * weight are 0 there); strength sets leave both keys out, so their upload
+   * never names the columns. null = not logged.
+   */
+  duration_sec?: number | null;
+  distance_km?: number | null;
 };
 
 export type SyncTable =
@@ -166,6 +174,16 @@ export type ActiveSet = {
   rir: number | null;
   done: boolean;
   pr?: string[];
+  /** Cardio card: time in seconds and distance in km ("" = empty). */
+  duration_sec?: number | "";
+  distance_km?: number | "";
+  /**
+   * Cardio stopwatch running on this set: the epoch ms at which it would have
+   * read 0:00 (start time minus any time already on the set). Timestamp-based,
+   * so it stays right after a reload, a locked phone or leaving the screen.
+   * At most one set in the workout has it.
+   */
+  timer_from?: number;
 };
 export type ActiveExercise = { id: string; exercise_id: string; sets: ActiveSet[]; rest_sec?: number; target_reps?: string };
 export type ActiveWorkout = {

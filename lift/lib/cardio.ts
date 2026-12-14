@@ -1,0 +1,106 @@
+// Cardio logging: time and distance instead of weight and reps (pure helpers, no I/O).
+
+/**
+ * The catalogue exercises with category "cardio" (public/exercises.json). Their
+ * workout card logs Time and Km. Kept here so the workout logic can tell without
+ * loading the catalogue; a test checks it against the catalogue file.
+ */
+export const CARDIO_IDS: readonly string[] = [
+  "Bicycling",
+  "Bicycling_Stationary",
+  "Elliptical_Trainer",
+  "Jogging_Treadmill",
+  "Prowler_Sprint",
+  "Recumbent_Bike",
+  "Rope_Jumping",
+  "Rowing_Stationary",
+  "Running_Treadmill",
+  "Skating",
+  "Stairmaster",
+  "Step_Mill",
+  "Trail_Running_Walking",
+  "Walking_Treadmill",
+];
+
+const CARDIO = new Set(CARDIO_IDS);
+
+export const isCardio = (exerciseId: string): boolean => CARDIO.has(exerciseId);
+
+/** Longest time one set can hold (23:59:59): a stopwatch left running overnight stops here. */
+export const MAX_DURATION_SEC = 86_399;
+/** Longest distance one set can hold, in km. */
+export const MAX_DISTANCE_KM = 1000;
+/** Pace only counts for efforts of at least this many km. */
+export const PACE_MIN_KM = 1;
+
+export type CardioLike = { duration_sec?: number | null; distance_km?: number | null };
+
+/** A set logged as time and/or distance (older cardio logged as kg and reps is not). */
+export const isCardioSet = (s: CardioLike): boolean => (s.duration_sec ?? 0) > 0 || (s.distance_km ?? 0) > 0;
+
+/** Seconds per km, or 0 when there is no time or the distance is under PACE_MIN_KM. */
+export function pace(durationSec: number, km: number): number {
+  return durationSec > 0 && km >= PACE_MIN_KM ? durationSec / km : 0;
+}
+
+/** Seconds shown by a stopwatch that reads 0 at `from` (epoch ms), capped at MAX_DURATION_SEC. */
+export function elapsedSec(from: number, now: number): number {
+  return Math.min(MAX_DURATION_SEC, Math.max(0, Math.floor((now - from) / 1000)));
+}
+
+/** "4:05", "20:00", "1:02:03". */
+export function fmtDuration(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/**
+ * Time typed by hand, in seconds, or null when it cannot be read. "20:00",
+ * "1:02:03" and "45:30" use colons. Digits alone fill from the right like a
+ * stopwatch keypad (which has no colon key): "2000" is 20:00, "130" is 1:30,
+ * "45" is 0:45. "" is 0.
+ */
+export function parseDuration(text: string): number | null {
+  const t = text.trim();
+  if (t === "") return 0;
+  let h: number, m: number, s: number;
+  if (t.includes(":")) {
+    if (!/^\d{1,3}(:\d{1,2}){1,2}$/.test(t)) return null;
+    const parts = t.split(":").map(Number);
+    [h, m, s] = parts.length === 3 ? parts : [0, parts[0], parts[1]];
+    if (s > 59 || (parts.length === 3 && m > 59)) return null;
+  } else {
+    if (!/^\d{1,6}$/.test(t)) return null;
+    // Keypad entry is forgiving: "90" is 90 seconds.
+    const d = t.padStart(6, "0");
+    [h, m, s] = [Number(d.slice(0, 2)), Number(d.slice(2, 4)), Number(d.slice(4, 6))];
+  }
+  const total = h * 3600 + m * 60 + s;
+  return total <= MAX_DURATION_SEC ? total : null;
+}
+
+/** "6.2 km", "10 km", "0.75 km". */
+export const fmtKm = (km: number): string => `${Math.round(km * 100) / 100} km`;
+
+/** "5:30 /km". */
+export const fmtPace = (secPerKm: number): string => `${fmtDuration(secPerKm)} /km`;
+
+/** "20:00, 6.2 km", or just the part that was logged. */
+export function cardioText(s: CardioLike): string {
+  const parts: string[] = [];
+  if ((s.duration_sec ?? 0) > 0) parts.push(fmtDuration(s.duration_sec!));
+  if ((s.distance_km ?? 0) > 0) parts.push(fmtKm(s.distance_km!));
+  return parts.join(", ");
+}
+
+/** Total time and distance of the cardio-logged sets ("20:00, 6.2 km"), or "" when there are none. */
+export function cardioSummary(sets: CardioLike[]): string {
+  const work = sets.filter(isCardioSet);
+  return cardioText({
+    duration_sec: work.reduce((a, s) => a + (s.duration_sec ?? 0), 0),
+    distance_km: work.reduce((a, s) => a + (s.distance_km ?? 0), 0),
+  });
+}

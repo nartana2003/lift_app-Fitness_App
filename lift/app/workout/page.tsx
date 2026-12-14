@@ -5,11 +5,11 @@ import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/offline/db";
 import { useCatalogue } from "@/lib/catalogue";
-import { addExercises, discardWorkout, finishWorkout } from "@/lib/workout";
+import { addExercises, discardWorkout, finishWorkout, runningStopwatch } from "@/lib/workout";
 import { restTimer, fmtClock } from "@/lib/restTimer";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
-import type { PrType } from "@/lib/prs";
+import type { AnyPrType } from "@/lib/prs";
 import { ExerciseCard, prText } from "@/components/workout/ExerciseCard";
 import { ExercisePicker } from "@/components/workout/ExercisePicker";
 import { PrToast } from "@/components/workout/PrToast";
@@ -66,6 +66,8 @@ export default function WorkoutPage() {
   }
 
   const doneSets = active.exercises.flatMap((e) => e.sets).filter((s) => s.done).length;
+  // A stopwatch still running when the workout is finished is stopped and its set saved (finishWorkout).
+  const running = runningStopwatch(active) !== null;
   const volume = active.exercises
     .flatMap((e) => e.sets)
     .filter((s) => s.done && !s.is_warmup)
@@ -113,7 +115,7 @@ export default function WorkoutPage() {
             key={ex.id}
             ex={ex}
             info={get(ex.exercise_id)}
-            onPr={(name, prs: PrType[]) => setPr({ title: name, detail: prText(prs) })}
+            onPr={(name, prs: AnyPrType[]) => setPr({ title: name, detail: prText(prs) })}
             startOpen={added.includes(ex.id)}
           />
         ))}
@@ -126,7 +128,7 @@ export default function WorkoutPage() {
       <QuickLog
         unit={unit}
         nameOf={(id) => get(id)?.name}
-        onPr={(id, prs: PrType[]) => setPr({ title: get(id)?.name ?? id, detail: prText(prs) })}
+        onPr={(id, prs: AnyPrType[]) => setPr({ title: get(id)?.name ?? id, detail: prText(prs) })}
       />
 
       <button
@@ -171,8 +173,9 @@ export default function WorkoutPage() {
           <div className="w-full max-w-lg mx-auto card rounded-b-none p-5 pb-safe space-y-3" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-semibold">Finish workout?</h2>
             <p className="text-sm text-muted">
-              {doneSets} completed sets will be saved.
-              {active.exercises.some((e) => e.sets.some((s) => !s.done)) && " Unticked sets are dropped."}
+              {doneSets + (running ? 1 : 0)} completed sets will be saved.
+              {running && " The running timer is stopped and its set saved."}
+              {active.exercises.some((e) => e.sets.some((s) => !s.done && s.timer_from == null)) && " Unticked sets are dropped."}
             </p>
             <button className="btn-primary w-full" onClick={finish}>Save workout</button>
             <button className="btn-ghost w-full" onClick={() => setConfirmFinish(false)}>Keep going</button>

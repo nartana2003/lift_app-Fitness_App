@@ -14,7 +14,7 @@ vi.mock("next/link", () => ({
 
 import { WeeklyGoalsCard } from "@/components/goals/WeeklyGoalsCard";
 
-const TEXT = /Research shows that doing 10 or more sets per muscle each week builds more muscle than doing fewer\. A great place to start your weekly goal!/;
+const TEXT = /10\+ sets per muscle each week is a good target\. Yours adjusts to your goal, experience, days and muscle size\./;
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
@@ -39,9 +39,14 @@ describe("Weekly goals info popover", () => {
     fireEvent.click(btn);
     const note = screen.getByText(TEXT);
     expect(note).toHaveAttribute("role", "note");
-    const source = screen.getByRole("link", { name: "Source: Schoenfeld, Ogborn and Krieger, Journal of Sports Sciences, 2017" });
+    const source = screen.getByRole("link", { name: "Link, source: American College of Sports Medicine, 2026" });
     expect(note).toContainElement(source);
-    expect(source).toHaveAttribute("href", "https://doi.org/10.1080/02640414.2016.1210197");
+    expect(source).toHaveTextContent(/^Link$/);
+    expect(source).toHaveClass("underline");
+    expect(source.parentElement).toHaveTextContent(/^Source: Link$/);
+    expect(source.parentElement).toHaveClass("text-xs", "text-muted");
+    expect(source.parentElement).not.toHaveClass("underline");
+    expect(source).toHaveAttribute("href", "https://doi.org/10.1249/MSS.0000000000003897");
     expect(source).toHaveAttribute("target", "_blank");
     expect(source).toHaveAttribute("rel", "noopener noreferrer");
     expect(btn).toHaveAttribute("aria-expanded", "true");

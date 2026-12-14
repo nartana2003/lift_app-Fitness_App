@@ -10,7 +10,8 @@ import { formatSets, parseRepRange, repeatsLast, suggest, type RepRange, type Su
 import type { Goals } from "@/lib/goals";
 import { EQUIPMENT, MUSCLE_GROUPS } from "@/lib/muscles";
 import { dayKey } from "@/lib/planner";
-import { PR_LABEL, type PrType } from "@/lib/prs";
+import { prLabel, type AnyPrType } from "@/lib/prs";
+import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet } from "@/lib/cardio";
 import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion } from "@/lib/lighterWeek";
 import { restTimer } from "@/lib/restTimer";
 import {
@@ -19,12 +20,15 @@ import {
   removeExercise,
   removeSet,
   setRestSec,
+  startStopwatch,
+  stopStopwatch,
   swapExercise,
   toggleSetDone,
   updateSet,
 } from "@/lib/workout";
 import { ExerciseDemo } from "../ExerciseDemo";
 import { SwapSheet } from "./SwapSheet";
+import { DistanceInput, TimeBox } from "./CardioInputs";
 import { WeightInput } from "../WeightInput";
 import { useSettings } from "@/lib/settings";
 import { dispNum, fmtWeight } from "@/lib/units";
@@ -41,7 +45,7 @@ export function ExerciseCard({
 }: {
   ex: ActiveExercise;
   info?: Exercise;
-  onPr: (name: string, prs: PrType[]) => void;
+  onPr: (name: string, prs: AnyPrType[]) => void;
   repTarget?: string;
   /** Just added on this screen: open it so sets can be logged straight away. */
   startOpen?: boolean;
@@ -53,7 +57,8 @@ export function ExerciseCard({
   const [swapping, setSwapping] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   // Collapsed by default, open when just added; tap the title to toggle the sets.
-  const [collapsed, setCollapsed] = useState(!startOpen);
+  // A card with a running stopwatch opens too, so the time is in view when coming back to the workout.
+  const [collapsed, setCollapsed] = useState(!startOpen && !ex.sets.some((s) => s.timer_from != null));
   // startOpen can arrive after the first render (the page learns the new ids once the add is saved):
   // open the card once then, and never again after that, so a card the user folds stays folded.
   const [openedOnce, setOpenedOnce] = useState(startOpen);
@@ -62,6 +67,8 @@ export function ExerciseCard({
     setCollapsed(false);
   }
   const name = info?.name ?? ex.exercise_id;
+  // Cardio logs time and distance: no suggestion, AI refinement, effort prompt or rest timer.
+  const cardio = isCardio(ex.exercise_id);
 
   // The options popover closes on a tap outside it or Escape.
   useEffect(() => {
@@ -87,7 +94,7 @@ export function ExerciseCard({
   const lw = activeLighterWeek(applied?.value, ex.exercise_id, new Date());
   const lighter = last && lw ? lighterWeekSuggestion(last.sets, range, info?.equipment ?? "Other", lw) : null;
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
-  const sug = lighter ?? (last && suggestions ? suggest(last.sets, range, info?.equipment ?? "Other") : null);
+  const sug = cardio ? null : lighter ?? (last && suggestions ? suggest(last.sets, range, info?.equipment ?? "Other") : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
   const ai = useAiRefinement(ex.exercise_id, range, info?.equipment ?? null, !!sug && !allDone && !lighter);
@@ -97,10 +104,13 @@ export function ExerciseCard({
   const shown = pick && last && repeatsLast(pick, last.sets) ? null : pick;
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
-  const rateSet = rirPrompt && lastDone?.rir === null ? lastDone : undefined;
+  const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
+  // "Last time": time and distance for cardio logged that way, else sets x reps @ weight.
+  const lastText = cardioSummary(lastWork) || (lastWork.length ? formatSets(lastWork, unit) : "");
+  const cols = cardio ? "grid-cols-[2rem_1fr_7rem_4rem_2.75rem]" : "grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem]";
 
   async function tick(setId: string, wasDone: boolean) {
-    if (!wasDone) restTimer.start(rest ?? 90, `Rest · ${name}`);
+    if (!wasDone && !cardio) restTimer.start(rest ?? 90, `Rest · ${name}`);
     const prs = await toggleSetDone(ex.id, setId);
     if (prs.length) onPr(name, prs);
   }
@@ -129,7 +139,7 @@ export function ExerciseCard({
             <h3 className="font-semibold leading-tight">{name}</h3>
             {!collapsed && (
               <p className="text-xs text-muted mt-0.5">
-                {lastWork.length ? `Last time: ${formatSets(lastWork, unit)}` : "First time — set a baseline"}
+                {lastText ? `Last time: ${lastText}` : "First time — set a baseline"}
               </p>
             )}
           </span>
@@ -227,11 +237,11 @@ export function ExerciseCard({
       )}
 
       <div className="mt-3">
-        <div className="grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] gap-2 text-[11px] uppercase tracking-wide text-muted px-1 mb-1">
+        <div className={`grid ${cols} gap-2 text-[11px] uppercase tracking-wide text-muted px-1 mb-1`}>
           <span>Set</span>
           <span>Previous</span>
-          <span className="text-center">{unit}</span>
-          <span className="text-center">Reps</span>
+          <span className="text-center">{cardio ? "Time" : unit}</span>
+          <span className="text-center">{cardio ? "Km" : "Reps"}</span>
           <span />
         </div>
         {ex.sets.map((s, i) => {
@@ -240,7 +250,7 @@ export function ExerciseCard({
           return (
             <SwipeToDelete key={s.id} onDelete={() => removeSet(ex.id, s.id)}>
             <div
-              className={`grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] gap-2 items-center rounded-lg px-1 py-1 ${
+              className={`grid ${cols} gap-2 items-center rounded-lg px-1 py-1 ${
                 s.done ? "bg-good/10" : "bg-bg"
               }`}
             >
@@ -252,23 +262,47 @@ export function ExerciseCard({
                 {s.is_warmup ? "W" : workIndex}
               </button>
               <span className="text-xs text-muted truncate">
-                {prev ? `${dispNum(prev.weight, unit)}×${prev.reps}` : "—"}
+                {prev ? (isCardioSet(prev) ? prevCardio(prev) : `${dispNum(prev.weight, unit)}×${prev.reps}`) : "—"}
                 {s.pr && <span className="ml-1">🏆</span>}
               </span>
-              <WeightInput
-                className="field py-1.5 px-1 text-center"
-                kg={s.weight}
-                unit={unit}
-                placeholderKg={prev?.weight}
-                onChangeKg={(kg) => updateSet(ex.id, s.id, { weight: kg })}
-              />
-              <input
-                className="field py-1.5 px-1 text-center"
-                inputMode="numeric"
-                value={s.reps}
-                placeholder={prev ? String(prev.reps) : "0"}
-                onChange={(e) => updateSet(ex.id, s.id, { reps: e.target.value === "" ? "" : Number(e.target.value) })}
-              />
+              {cardio ? (
+                <>
+                  <TimeBox
+                    sec={s.duration_sec ?? ""}
+                    timerFrom={s.timer_from}
+                    done={s.done}
+                    placeholderSec={prev?.duration_sec ?? undefined}
+                    setLabel={`set ${i + 1}`}
+                    onStart={() => startStopwatch(ex.id, s.id)}
+                    onStop={() => stopStopwatch(ex.id, s.id)}
+                    onChangeSec={(sec) => updateSet(ex.id, s.id, { duration_sec: sec })}
+                  />
+                  <DistanceInput
+                    className="field h-11 py-1.5 px-1 text-center"
+                    label={`Km, set ${i + 1}`}
+                    km={s.distance_km ?? ""}
+                    placeholderKm={prev?.distance_km ?? undefined}
+                    onChangeKm={(km) => updateSet(ex.id, s.id, { distance_km: km })}
+                  />
+                </>
+              ) : (
+                <>
+                  <WeightInput
+                    className="field py-1.5 px-1 text-center"
+                    kg={s.weight}
+                    unit={unit}
+                    placeholderKg={prev?.weight}
+                    onChangeKg={(kg) => updateSet(ex.id, s.id, { weight: kg })}
+                  />
+                  <input
+                    className="field py-1.5 px-1 text-center"
+                    inputMode="numeric"
+                    value={s.reps}
+                    placeholder={prev ? String(prev.reps) : "0"}
+                    onChange={(e) => updateSet(ex.id, s.id, { reps: e.target.value === "" ? "" : Number(e.target.value) })}
+                  />
+                </>
+              )}
               <button
                 onClick={() => tick(s.id, s.done)}
                 onContextMenu={(e) => {
@@ -401,9 +435,13 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
   );
 }
 
-export function prText(prs: PrType[]) {
-  return prs.map((p) => PR_LABEL[p]).join(" · ");
+export function prText(prs: AnyPrType[]) {
+  return prs.map(prLabel).join(" · ");
 }
+
+/** Previous column for a cardio set: the time, else the distance. */
+const prevCardio = (s: { duration_sec?: number | null; distance_km?: number | null }) =>
+  s.duration_sec ? fmtDuration(s.duration_sec) : fmtKm(s.distance_km ?? 0);
 
 // ---------------------------------------------------------------------------
 // AI refinement (POST /api/ai/overload-suggestion). The rule-based "Today"
