@@ -94,30 +94,58 @@ describe("SessionLog", () => {
     fireEvent.click(toggle);
     expect(screen.queryByText("8×23, 9×23")).not.toBeInTheDocument();
   });
+
+  it("lists only the 3 newest sessions, newest first, but counts them all", async () => {
+    // Added out of date order so the list cannot pass by following insertion order.
+    for (const [day, reps] of [[3, 7], [24, 10], [10, 8], [17, 9], [1, 6]]) {
+      await session(`2026-11-${String(day).padStart(2, "0")}T09:00:00.000Z`, [[reps, 20]]);
+    }
+    render(<SessionLog exerciseId={EX} />);
+    expect(await screen.findByText("5 sessions")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /History/ }));
+    const rows = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows.map((li) => li.textContent!.match(/\d+×20/)![0])).toEqual(["10×20", "9×20", "8×20"]);
+  });
 });
 
 describe("PrHistory", () => {
-  it("shows only heaviest and most reps, not est. 1RM or volume", async () => {
+  it("shows only the heaviest set when a weight was logged, not most reps, est. 1RM or volume", async () => {
     await session("2026-11-04T09:00:00.000Z", [[15, 15], [10, 15]]);
     await session("2026-11-10T09:00:00.000Z", [[9, 17.5], [10, 17.5]]);
-    render(<PrHistory exerciseId={EX} />);
+    const { container } = render(<PrHistory exerciseId={EX} />);
     await screen.findByText("Records");
-    const items = screen.getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    const text = (label: string) => items.find((li) => within(li).queryByText(label))!.textContent;
-    expect(text("Heaviest")).toContain("17.5kg");
-    expect(text("Heaviest")).toContain("9 reps");
-    expect(text("Most reps")).toContain("15 reps");
-    expect(text("Most reps")).toContain("at 15kg");
-    expect(screen.queryByText(/1RM/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Best volume")).not.toBeInTheDocument();
+    expect(screen.getByText("Heaviest")).toBeInTheDocument();
+    expect(screen.getByText("17.5kg")).toBeInTheDocument();
+    expect(screen.getByText("9 reps")).toBeInTheDocument();
+    expect(screen.queryByText("Most reps")).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/15 reps|1RM|Best volume/);
+  });
+
+  it("shows most reps, with no weight, for a bodyweight exercise", async () => {
+    await session("2026-11-04T09:00:00.000Z", [[12, 0], [15, 0]]);
+    await session("2026-11-10T09:00:00.000Z", [[9, 0]]);
+    const { container } = render(<PrHistory exerciseId={EX} />);
+    await screen.findByText("Records");
+    expect(screen.getByText("Most reps")).toBeInTheDocument();
+    expect(screen.getByText("15 reps")).toBeInTheDocument();
+    expect(screen.queryByText("Heaviest")).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("kg");
+  });
+
+  it("renders nothing when only warm-ups were logged", async () => {
+    await session("2026-11-10T09:00:00.000Z", [[12, 40, true]]);
+    const { container } = render(<><PrHistory exerciseId={EX} /><SessionLog exerciseId={EX} /></>);
+    await screen.findByText("1 session");
+    expect(container.textContent).not.toContain("Records");
   });
 
   it("ignores warm-ups", async () => {
     await session("2026-11-10T09:00:00.000Z", [[12, 40, true], [8, 23]]);
-    render(<PrHistory exerciseId={EX} />);
+    const { container } = render(<PrHistory exerciseId={EX} />);
     await screen.findByText("Records");
-    expect(screen.getAllByRole("listitem").map((li) => li.textContent).join(" ")).not.toContain("40kg");
+    expect(screen.getByText("23kg")).toBeInTheDocument();
+    expect(container.textContent).not.toContain("40kg");
   });
 });
 

@@ -41,9 +41,10 @@ test("exercise detail shows progress, records and history, and adds to a workout
   const viewBox = (await page.getByRole("button", { name: "View progress" }).boundingBox())!;
   expect(viewBox.y).toBeGreaterThan(historyBox.y);
 
-  // Records are two cards, heaviest and most reps. Est. 1RM and volume are gone.
+  // A weighted exercise has one record, the heaviest set. Est. 1RM and volume are gone.
   await expect(page.getByRole("heading", { name: "Records" })).toBeVisible();
-  for (const label of ["Heaviest", "Most reps"]) await expect(page.getByText(label, { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Heaviest", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Most reps", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/1RM|Best volume/)).toHaveCount(0);
 
   // History is collapsed and says 1 session.

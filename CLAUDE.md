@@ -20,6 +20,7 @@ Lift is a personal workout tracker in the style of Lyfta. It is an offline-first
 - Never use emojis anywhere: not in UI text, not as graphics, not in code comments, commit messages or docs. Use icons (inline SVG or the existing icon components) for graphics.
 - Keep new screens consistent with the existing ones: same spacing, rounded corners, type sizes and the existing `Collapsible` pattern for optional sections.
 - The This Week strip uses round circle tiles, never rectangles.
+- The History card on the exercise detail page shows only the last 3 sessions when opened.
 - Layout is mobile first (about 390px wide) and must also work on desktop.
 
 ## Coding standards

@@ -35,7 +35,7 @@ export function ViewProgress({ exerciseId }: { exerciseId: string }) {
   );
 }
 
-/** Every logged session for the exercise, collapsed until opened. */
+/** The last 3 sessions for the exercise, collapsed until opened. The subtitle counts them all. */
 export function SessionLog({ exerciseId }: { exerciseId: string }) {
   const { unit } = useSettings();
   const sessions = useLiveQuery(() => exerciseSessions(exerciseId, 200), [exerciseId]);
@@ -45,7 +45,7 @@ export function SessionLog({ exerciseId }: { exerciseId: string }) {
     <div className="mt-4">
       <Collapsible title="History" subtitle={`${sessions.length} session${sessions.length === 1 ? "" : "s"}`}>
         <ul className="space-y-1.5 text-sm">
-          {sessions.slice(0, 20).map((s) => (
+          {sessions.slice(0, 3).map((s) => (
             <li key={s.workout.id} className="flex justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2">
               <span className="text-muted">{dayMonth(s.workout.started_at)}</span>
               <span className="truncate">
