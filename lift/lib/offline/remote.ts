@@ -3,8 +3,10 @@
  * Supabase tables (supabase/migrations/0001_init.sql + 0002_app_drift.sql).
  * No Dexie, no network: shared by sync.ts and photoSync.ts and unit tested.
  */
+import { cleanThumbnail, MAX_URL } from "../social/oembed";
 import type {
   CustomExerciseRow,
+  ExerciseMediaRow,
   ExerciseRenameRow,
   MeasurementRow,
   PlannedDayRow,
@@ -22,11 +24,22 @@ type Row = Record<string, unknown>;
  * - exercises: owned by the user, local-only `custom` marker dropped;
  * - planned_days: `was_marked` always explicit (the app deletes the field to clear it); `reminder_time` only when set or cleared (null);
  * - routines: `split_day_id` always explicit (absent = unassigned);
- * - exercise_renames: only its own columns, owned by the user, `name` null for a reset.
+ * - exercise_renames: only its own columns, owned by the user, `name` null for a reset;
+ * - exercise_media: only its own columns, owned by the user, unsafe fields sent as null.
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
   if (table === "exercise_renames") {
     return { user_id: uid, exercise_id: row.exercise_id, name: typeof row.name === "string" && row.name ? row.name : null, updated_at: row.updated_at };
+  }
+  if (table === "exercise_media") {
+    return {
+      user_id: uid,
+      exercise_id: row.exercise_id,
+      photo: cleanMediaPhoto(row.photo),
+      thumbnail_url: cleanMediaThumbnail(row.thumbnail_url),
+      video_url: cleanMediaVideo(row.video_url),
+      updated_at: row.updated_at,
+    };
   }
   if (table === "exercises") {
     const rest: Row = { ...row };
@@ -256,6 +269,75 @@ export function renameMap(rows: readonly ExerciseRenameRow[]): Record<string, st
   return out;
 }
 
+// ---------- Exercise pictures and video links ----------
+
+/**
+ * Tables with one row per exercise id (no `id` column), merged by change time
+ * and never deleted: exercise_renames (0006) and exercise_media (0007).
+ */
+export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media"];
+export const isPerExercise = (table: unknown): boolean => (PER_EXERCISE_TABLES as readonly unknown[]).includes(table);
+
+/** Largest stored picture as a data URL, in characters: the same cap as downloaded covers. */
+export const MAX_MEDIA_IMAGE = 300_000;
+const IMAGE_DATA_URL = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** A jpeg, png or webp data URL within MAX_MEDIA_IMAGE, or null. */
+export function cleanMediaPhoto(v: unknown): string | null {
+  return typeof v === "string" && v.length <= MAX_MEDIA_IMAGE && IMAGE_DATA_URL.test(v) ? v : null;
+}
+
+/** A video cover: a small image data URL or an https link without credentials, or null. */
+export function cleanMediaThumbnail(v: unknown): string | null {
+  return cleanMediaPhoto(v) ?? cleanThumbnail(v);
+}
+
+/** An absolute http(s) link without credentials, within the link cap, or null (no javascript:, data: and the like). */
+export function cleanMediaVideo(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || s.length > MAX_URL || /[\s\u0000-\u001f\u007f-\u009f]/u.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+    return u.href.length <= MAX_URL ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when the row holds a picture or a link (false for a removal). */
+export const hasMedia = (r: Pick<ExerciseMediaRow, "photo" | "thumbnail_url" | "video_url"> | undefined): boolean =>
+  !!(r && (r.photo || r.thumbnail_url || r.video_url));
+
+/** Server exercise_media row to the local shape, or null when unusable. Unsafe fields become null. */
+export function mediaFromRemote(r: Row): ExerciseMediaRow | null {
+  const exercise_id = str(r.exercise_id);
+  const updated_at = isoTime(r.updated_at);
+  if (!exercise_id || !updated_at) return null;
+  return {
+    exercise_id,
+    photo: cleanMediaPhoto(r.photo),
+    thumbnail_url: cleanMediaThumbnail(r.thumbnail_url),
+    video_url: cleanMediaVideo(r.video_url),
+    updated_at,
+  };
+}
+
+/** What the catalogue shows for an exercise: the picture (photo before cover) and the video link. */
+export type MediaOverride = { image: string | null; video_url: string | null };
+
+/** The pictures and links in effect (exercise id -> override), leaving out removals. */
+export function mediaMap(rows: readonly ExerciseMediaRow[]): Record<string, MediaOverride> {
+  const out: Record<string, MediaOverride> = {};
+  for (const r of rows) {
+    const image = cleanMediaPhoto(r.photo) ?? cleanMediaThumbnail(r.thumbnail_url);
+    const video_url = cleanMediaVideo(r.video_url);
+    if (image || video_url) out[r.exercise_id] = { image, video_url };
+  }
+  return out;
+}
+
 /**
  * True when the server has no such table (PostgREST PGRST205, Postgres 42P01,
  * or HTTP 404): the app was deployed before the migration that adds it.
@@ -378,8 +460,8 @@ export function obsoleteDeadLetters<T extends QueueItem>(
     return typeof v === "string" || typeof v === "number" ? String(v) : null;
   };
   const tableOf = (x: unknown) => (x && typeof x === "object" ? (x as { table?: unknown }).table : undefined);
-  // A rename row is identified by its exercise id (one row per exercise), not an id field.
-  const rowId = (x: unknown) => (tableOf(x) === "exercise_renames" ? field(x, "exercise_id") : field(x, "id"));
+  // A rename or picture row is identified by its exercise id (one row per exercise), not an id field.
+  const rowId = (x: unknown) => (isPerExercise(tableOf(x)) ? field(x, "exercise_id") : field(x, "id"));
   const items = newer.filter((i) => i && typeof i === "object");
   const valid = letters.filter((d) => d && typeof d === "object");
   const key = (table: unknown, id: string) => `${String(table)}\u0000${id}`;

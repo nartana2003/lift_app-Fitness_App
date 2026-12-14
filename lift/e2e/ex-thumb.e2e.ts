@@ -51,7 +51,20 @@ test("instagram without a thumbnail still saves, shows the button and the muscle
   await expect(page.getByRole("link", { name: "Watch original Instagram video" })).toBeVisible();
   await expect(page.locator(`img[alt="E2E Insta plain"]`)).toHaveCount(0);
 
-  // The figure fills about 90% of the 4:3 box on the exercise page.
+  // On the exercise page the 4:3 box holds the figure with the small "Add photo or video" button under it.
+  const tile = page.getByRole("img", { name: "No photo of E2E Insta plain" });
+  await expect(tile.locator("svg")).toBeVisible();
+  const box = tile.locator("..");
+  const hero = (await box.boundingBox())!;
+  expect(hero.width / hero.height).toBeCloseTo(4 / 3, 1);
+  const body = (await tile.locator("svg").boundingBox())!;
+  expect(body.height / hero.height).toBeGreaterThan(0.55);
+  expect(body.height / hero.height).toBeLessThanOrEqual(0.7);
+  const add = (await box.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
+  expect(add.y).toBeGreaterThanOrEqual(body.y + body.height - 1);
+  expect(add.y + add.height).toBeLessThanOrEqual(hero.y + hero.height + 1);
+
+  // The figure fills about 90% of the square picture area of its card in the grid.
   const fills = async (name: string) => {
     const tile = page.getByRole("img", { name: `No photo of ${name}` });
     await expect(tile.locator("svg")).toBeVisible();
@@ -61,10 +74,6 @@ test("instagram without a thumbnail still saves, shows the button and the muscle
     expect(figure.height / outer.height).toBeLessThanOrEqual(0.92);
     return outer;
   };
-  const hero = await fills("E2E Insta plain");
-  expect(hero.width / hero.height).toBeCloseTo(4 / 3, 1);
-
-  // And the square picture area of its card in the grid.
   await page.goto("/exercises");
   await page.waitForLoadState("networkidle");
   await page.getByPlaceholder("Search for exercises").fill("E2E Insta plain");

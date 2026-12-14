@@ -39,7 +39,8 @@ export type SyncTable =
   | "routines"
   | "routine_exercises"
   | "planned_days"
-  | "exercise_renames";
+  | "exercise_renames"
+  | "exercise_media";
 
 /**
  * The user's own name for an exercise (catalogue or custom), one row per
@@ -48,6 +49,22 @@ export type SyncTable =
  * `updated_at` is when the change was made; the later change wins (sync.ts).
  */
 export type ExerciseRenameRow = { exercise_id: string; name: string | null; updated_at: string };
+
+/**
+ * The user's own picture and video link for an exercise (catalogue or custom),
+ * one row per exercise id (lib/exerciseMedia.ts). `photo` is a small image data
+ * URL shrunk on the device; `thumbnail_url` is the cover fetched for the video
+ * link (https or a small data URL). The photo wins over the cover. All three
+ * null means removed: the row is kept so the removal syncs, as with renames.
+ * `updated_at` is when the change was made; the later change wins (sync.ts).
+ */
+export type ExerciseMediaRow = {
+  exercise_id: string;
+  photo: string | null;
+  thumbnail_url: string | null;
+  video_url: string | null;
+  updated_at: string;
+};
 
 export type SkipReason = "busy" | "tired" | "sore" | "sick" | "injury" | "travel" | "rest" | "other";
 
@@ -177,6 +194,7 @@ class LiftDB extends Dexie {
   routine_exercises!: Table<RoutineExerciseRow, string>;
   planned_days!: Table<PlannedDayRow, string>;
   exercise_renames!: Table<ExerciseRenameRow, string>;
+  exercise_media!: Table<ExerciseMediaRow, string>;
 
   constructor() {
     super("lift");
@@ -221,6 +239,10 @@ class LiftDB extends Dexie {
         }
         await tx.table("meta").delete(LEGACY_RENAMES_KEY);
       });
+    // The user's own exercise pictures and video links (synced, like renames).
+    this.version(7).stores({
+      exercise_media: "exercise_id",
+    });
   }
 }
 
