@@ -39,6 +39,11 @@ afterAll(async () => {
 });
 
 async function goOnlineAndFlush() {
+  // A write queued offline starts its own sync pass, which ends at once because
+  // the device is offline. flush() called while that pass is still settling
+  // returns that pass (offline, nothing sent) instead of starting a new one, so
+  // let it finish first (as queueOffline does in lib/offline/__tests__/sync.test.ts).
+  await new Promise((r) => setTimeout(r, 0));
   net.onLine = true;
   await flush();
   expect(await deadLetters()).toEqual([]);

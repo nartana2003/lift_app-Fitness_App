@@ -24,6 +24,12 @@ const catalogueId = `it-${randomUUID()}`;
 const customId = `custom-${randomUUID()}`;
 
 const rename = (exercise_id: string, name: string | null, updated_at: string) => ({ exercise_id, name, updated_at });
+/** Let the sync pass a write queued offline started finish first, or flush() returns that (offline) pass. */
+async function goOnlineAndFlush() {
+  await new Promise((r) => setTimeout(r, 0));
+  net.onLine = true;
+  await flush();
+}
 const stored = async (user: TestUser, exercise_id: string) =>
   (await admin.from("exercise_renames").select("name, updated_at").eq("user_id", user.id).eq("exercise_id", exercise_id)).data;
 
@@ -112,13 +118,11 @@ describe("sync with a real database", () => {
   it("uploads a rename and its reset with the real outbox", async () => {
     const id = `it-${randomUUID()}`;
     await renameExercise(id, "Synced press");
-    net.onLine = true;
-    await flush();
+    await goOnlineAndFlush();
     expect((await stored(alice, id))?.[0].name).toBe("Synced press");
     net.onLine = false;
     await renameExercise(id, null);
-    net.onLine = true;
-    await flush();
+    await goOnlineAndFlush();
     expect(await deadLetters()).toEqual([]);
     expect(await pendingCount()).toBe(0);
     expect((await stored(alice, id))?.[0].name).toBeNull();
