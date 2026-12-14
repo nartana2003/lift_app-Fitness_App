@@ -12,6 +12,14 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/exercises/squat",
 }));
 
+// Photo shrinking needs a real browser (canvas) and the cover lookup the network: both are faked here.
+const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+const COVER = "https://p16.tiktokcdn.com/cover.jpg";
+const shrinkPhoto = vi.fn(async (_file: Blob) => PHOTO);
+const fetchLinkThumbnail = vi.fn(async (url: string) => (url.includes("tiktok.com") || url.includes("youtube.com") ? COVER : null));
+vi.mock("@/lib/exerciseMedia", async (importOriginal) => ({ ...(await importOriginal<object>()), shrinkPhoto: (f: Blob) => shrinkPhoto(f) }));
+vi.mock("@/components/routines/SaveFromLink", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchLinkThumbnail: (u: string) => fetchLinkThumbnail(u) }));
+
 const { default: ExerciseDetail } = await import("@/app/(tabs)/exercises/[id]/page");
 
 const SQUAT = {
@@ -30,6 +38,8 @@ afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(async () => {
   replace.mockReset();
+  shrinkPhoto.mockClear();
+  fetchLinkThumbnail.mockClear();
   await Promise.all(db.tables.map((t) => t.clear()));
 });
 
@@ -68,9 +78,11 @@ describe("exercise detail page: no photos", () => {
     const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"], equipment: "Barbell" });
     await open(custom.id);
     const tile = await screen.findByRole("img", { name: "No photo of My thrust" });
-    expect(tile).toHaveClass("aspect-[4/3]", "rounded-xl", "bg-surface-2");
+    // The 4:3 box holds the figure and, under it, the small add button (never inside the image).
+    expect(tile.parentElement).toHaveClass("aspect-[4/3]", "rounded-xl", "bg-surface-2");
     expect(tile.querySelector("svg")).not.toBeNull();
     expect(within(tile).queryByRole("button")).toBeNull();
+    expect(within(tile.parentElement!).getByRole("button", { name: "Add photo or video" })).toBeInTheDocument();
   });
 });
 
@@ -305,5 +317,134 @@ describe("exercise detail page: secondary muscles", () => {
     await screen.findByRole("heading", { level: 1, name: "Cable Kickback" });
     expect(screen.queryByRole("group", { name: "Secondary muscles" })).not.toBeInTheDocument();
     expect(screen.queryByText("Secondary")).not.toBeInTheDocument();
+  });
+});
+
+describe("exercise detail page: your own photo or video", () => {
+  const hero = (name = "Barbell Squat") => screen.getByRole("img", { name });
+  const choosePhoto = async () => {
+    const input = within(dialog()).getByLabelText("Photo file") as HTMLInputElement;
+    await act(async () => fireEvent.change(input, { target: { files: [new File(["x"], "me.jpg", { type: "image/jpeg" })] } }));
+    await within(dialog()).findByRole("img", { name: "Your photo" });
+  };
+  const save = async () => {
+    await act(async () => fireEvent.click(within(dialog()).getByRole("button", { name: "Save" })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  };
+
+  it("an exercise with pictures has a small round camera button at the box's bottom right", async () => {
+    await open("squat");
+    const cam = await screen.findByRole("button", { name: "Change photo or video" });
+    expect(cam).toHaveClass("absolute", "right-2", "bottom-2", "size-11", "rounded-full");
+    expect(cam.parentElement).toContainElement(hero());
+    expect(screen.queryByRole("button", { name: "Add photo or video" })).not.toBeInTheDocument();
+  });
+
+  it("an exercise without pictures has a small add pill with a 44px tap target", async () => {
+    const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"] });
+    await open(custom.id);
+    const add = await screen.findByRole("button", { name: "Add photo or video" });
+    expect(add).toHaveClass("min-h-11");
+    expect(add.querySelector("span")).toHaveClass("rounded-full", "bg-surface", "text-xs");
+  });
+
+  it("opens the sheet: photo button, video link, the Instagram note, Save, Cancel and no remove yet", async () => {
+    await open("squat");
+    const cam = await screen.findByRole("button", { name: "Change photo or video" });
+    cam.focus();
+    fireEvent.click(cam);
+    expect(screen.getByRole("dialog", { name: "Add photo or video" })).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog()).getByRole("button", { name: "Take or choose a photo" })).toHaveFocus();
+    expect(within(dialog()).getByRole("textbox", { name: "Video link" })).toHaveAttribute("placeholder", "TikTok, Instagram or YouTube link");
+    expect(within(dialog()).getByText("Instagram links give no picture, so add a photo as well.")).toBeInTheDocument();
+    expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(within(dialog()).queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(cam).toHaveFocus();
+    expect(await db.exercise_media.count()).toBe(0);
+  });
+
+  it("a chosen photo is shrunk, saved, queued for sync and shown; removing brings the original pictures back", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    await choosePhoto();
+    expect(shrinkPhoto).toHaveBeenCalledTimes(1);
+    await save();
+    await waitFor(() => expect(hero()).toHaveAttribute("src", PHOTO));
+    expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
+    expect((await db.outbox.toArray()).map((o) => o.table)).toEqual(["exercise_media"]);
+    expect(fetchLinkThumbnail).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change photo or video" }));
+    const remove = within(dialog()).getByRole("button", { name: "Remove photo and video" });
+    expect(remove).toHaveClass("text-bad");
+    await act(async () => fireEvent.click(remove));
+    // Both original frames are back (they flip, so either may be the one announced).
+    await waitFor(() => expect(document.querySelector(`img[src="${PHOTO}"]`)).toBeNull());
+    expect(SQUAT.image_urls.every((u) => document.querySelector(`img[src="${u}"]`))).toBe(true);
+    expect(await db.exercise_media.get("squat")).toMatchObject({ photo: null, thumbnail_url: null, video_url: null });
+  });
+
+  it("a photo that cannot be read shows a message and keeps Save off", async () => {
+    shrinkPhoto.mockRejectedValueOnce(new Error("bad"));
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    const input = within(dialog()).getByLabelText("Photo file");
+    await act(async () => fireEvent.change(input, { target: { files: [new File(["x"], "x.heic")] } }));
+    expect(await within(dialog()).findByRole("alert")).toHaveTextContent("That photo could not be used");
+    expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  for (const [platform, link] of [
+    ["TikTok", "https://www.tiktok.com/@coach/video/123"],
+    ["YouTube", "https://www.youtube.com/shorts/abc"],
+  ] as const) {
+    it(`a ${platform} link fills the picture from its cover and drives the watch button`, async () => {
+      const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"] });
+      await open(custom.id);
+      fireEvent.click(await screen.findByRole("button", { name: "Add photo or video" }));
+      fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: ` ${link} ` } });
+      await save();
+      expect(fetchLinkThumbnail).toHaveBeenCalledWith(link);
+      await waitFor(() => expect(hero("My thrust")).toHaveAttribute("src", COVER));
+      expect(screen.getByRole("link", { name: `Watch original ${platform} video` })).toHaveAttribute("href", link);
+      expect(screen.getByRole("button", { name: "Change photo or video" })).toBeInTheDocument();
+    });
+  }
+
+  it("an Instagram link gives no picture but drives the watch button; a photo added with it wins", async () => {
+    const insta = "https://www.instagram.com/reel/xyz/";
+    const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"] });
+    await open(custom.id);
+    fireEvent.click(await screen.findByRole("button", { name: "Add photo or video" }));
+    fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: insta } });
+    await save();
+    expect(await screen.findByRole("link", { name: "Watch original Instagram video" })).toHaveAttribute("href", insta);
+    expect(screen.getByRole("img", { name: "No photo of My thrust" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add photo or video" }));
+    expect(within(dialog()).getByRole("textbox", { name: "Video link" })).toHaveValue(insta);
+    await choosePhoto();
+    await save();
+    await waitFor(() => expect(hero("My thrust")).toHaveAttribute("src", PHOTO));
+    expect(screen.getByRole("link", { name: "Watch original Instagram video" })).toBeInTheDocument();
+  });
+
+  it("only allows safe web links", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: "javascript:alert(1)" } });
+    expect(within(dialog()).getByText("Paste the full link, starting with https://")).toBeInTheDocument();
+    expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("shows a picture that arrived from another device (sync writes the table)", async () => {
+    await open("squat");
+    await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    await act(async () => {
+      await db.exercise_media.put({ exercise_id: "squat", photo: PHOTO, thumbnail_url: null, video_url: null, updated_at: "2026-12-01T10:00:00.000Z" });
+    });
+    await waitFor(() => expect(hero()).toHaveAttribute("src", PHOTO));
   });
 });

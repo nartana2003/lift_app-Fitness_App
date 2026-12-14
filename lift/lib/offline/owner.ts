@@ -104,6 +104,7 @@ async function clearPreviousAccount() {
     db.routine_exercises.clear(),
     db.planned_days.clear(),
     db.exercise_renames.clear(),
+    db.exercise_media.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -154,6 +155,7 @@ async function takeOver(uid: string): Promise<boolean> {
     db.routine_exercises,
     db.planned_days,
     db.exercise_renames,
+    db.exercise_media,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;

@@ -13,6 +13,10 @@ import { safeHttpUrl } from "@/components/routines/MiniWorkoutCard";
 import { deleteCustomExercise, isCustomId } from "@/lib/customExercises";
 import { parseLink } from "@/lib/social/oembed";
 import { tiktokAppSearchUrl } from "@/lib/muscles";
+import { removeExerciseMedia, saveExerciseMedia, shrinkPhoto, useExerciseMedia } from "@/lib/exerciseMedia";
+import { hasMedia } from "@/lib/offline/remote";
+import type { ExerciseMediaRow } from "@/lib/offline/db";
+import { fetchLinkThumbnail } from "@/components/routines/SaveFromLink";
 
 const PLATFORM_NAMES = { tiktok: "TikTok", youtube: "YouTube", instagram: "Instagram" } as const;
 
@@ -68,6 +72,113 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
+function CameraIcon({ className }: { className: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </svg>
+  );
+}
+
+/**
+ * Add, change or remove the user's own photo and video link for an exercise.
+ * The photo is shrunk on the device; a TikTok or YouTube link without a photo
+ * fills the picture from the post's cover when it can be fetched.
+ */
+function MediaSheet({ exerciseId, current, onClose }: { exerciseId: string; current: ExerciseMediaRow | undefined; onClose: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<string | null>(current?.photo ?? null);
+  const [link, setLink] = useState(current?.video_url ?? "");
+  const [busy, setBusy] = useState<"photo" | "save" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const linkBad = link.trim() !== "" && !safeHttpUrl(link);
+  const canSave = !busy && !linkBad && (!!photo || !!link.trim());
+
+  return (
+    <Sheet title="Add photo or video" onClose={onClose}>
+      <button type="button" className="btn-ghost w-full" data-autofocus disabled={!!busy} onClick={() => fileRef.current?.click()}>
+        <CameraIcon className="size-5" />
+        {busy === "photo" ? "Preparing photo…" : "Take or choose a photo"}
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        aria-label="Photo file"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          setBusy("photo");
+          setError(null);
+          try {
+            setPhoto(await shrinkPhoto(file));
+          } catch {
+            setError("That photo could not be used. Try another one.");
+          } finally {
+            setBusy(null);
+          }
+        }}
+      />
+      {photo && (
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={photo} alt="Your photo" className="size-14 shrink-0 rounded-xl object-cover" />
+          <span className="text-sm text-muted">Your photo</span>
+        </div>
+      )}
+      {error && <p className="text-xs text-bad" role="alert">{error}</p>}
+      <label className="block">
+        <span className="block text-xs text-muted mb-1">Video link</span>
+        <input
+          className="field"
+          inputMode="url"
+          autoComplete="off"
+          placeholder="TikTok, Instagram or YouTube link"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+      </label>
+      {linkBad && <p className="text-xs text-bad">Paste the full link, starting with https://</p>}
+      <p className="text-xs text-muted">Instagram links give no picture, so add a photo as well.</p>
+      <button
+        type="button"
+        className="btn-primary w-full"
+        disabled={!canSave}
+        onClick={async () => {
+          setBusy("save");
+          try {
+            await saveExerciseMedia(exerciseId, { photo, video_url: safeHttpUrl(link) }, fetchLinkThumbnail);
+            onClose();
+          } finally {
+            setBusy(null);
+          }
+        }}
+      >
+        {busy === "save" ? "Saving…" : "Save"}
+      </button>
+      {hasMedia(current) && (
+        <button
+          type="button"
+          className="btn-ghost w-full text-bad"
+          disabled={!!busy}
+          onClick={async () => {
+            await removeExerciseMedia(exerciseId);
+            onClose();
+          }}
+        >
+          Remove photo and video
+        </button>
+      )}
+      <button type="button" className="btn-ghost w-full" onClick={onClose}>
+        Cancel
+      </button>
+    </Sheet>
+  );
+}
+
 export default function ExerciseDetail({
   params,
   searchParams,
@@ -80,12 +191,15 @@ export default function ExerciseDetail({
   const backHref = from === "workout" ? "/workout" : "/exercises";
   const { get, loading } = useCatalogue();
   const ex = get(decodeURIComponent(id));
+  const media = useExerciseMedia(decodeURIComponent(id));
   const [renaming, setRenaming] = useState(false);
+  const [editingMedia, setEditingMedia] = useState(false);
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState(false);
   const router = useRouter();
   const closeRename = useCallback(() => setRenaming(false), []);
   const closeDelete = useCallback(() => setDeleting(false), []);
+  const closeMedia = useCallback(() => setEditingMedia(false), []);
 
   if (loading) {
     return (
@@ -125,7 +239,26 @@ export default function ExerciseDetail({
         }
       />
       {ex.original_name && <p className="text-xs text-muted -mt-2 mb-2">Originally &ldquo;{ex.original_name}&rdquo;</p>}
-      <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]} />
+      <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]}>
+        {ex.image_urls.length ? (
+          <button
+            type="button"
+            aria-label="Change photo or video"
+            className="absolute right-2 bottom-2 grid size-11 place-items-center rounded-full border border-border bg-surface text-text"
+            onClick={() => setEditingMedia(true)}
+          >
+            <CameraIcon className="size-5" />
+          </button>
+        ) : (
+          // Small pill, 44px tap target.
+          <button type="button" className="flex min-h-11 items-center px-1" onClick={() => setEditingMedia(true)}>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">
+              <CameraIcon className="size-3.5" />
+              Add photo or video
+            </span>
+          </button>
+        )}
+      </ExerciseDemo>
 
       <div className="flex flex-wrap gap-2 mt-3">
         {ex.muscle_groups.map((m) => (
@@ -145,7 +278,7 @@ export default function ExerciseDetail({
 
       <AddToWorkoutButton exerciseId={ex.id} />
 
-      {/* Custom exercises saved from a video link: only http(s) links are shown. */}
+      {/* The user's own video link, or a custom exercise saved from one: only http(s) links are shown. */}
       {originalVideo && (
         <a href={originalVideo} target="_blank" rel="noopener noreferrer" className="btn-ghost w-full mt-2">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -209,6 +342,8 @@ export default function ExerciseDetail({
           </button>
         </Sheet>
       )}
+
+      {editingMedia && <MediaSheet exerciseId={ex.id} current={media} onClose={closeMedia} />}
 
       {renaming && (
         <Sheet title="Rename exercise" onClose={closeRename}>

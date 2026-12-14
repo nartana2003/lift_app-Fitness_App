@@ -17,6 +17,7 @@ export const TABLE_LABELS: Record<SyncTable, string> = {
   routine_exercises: "Routine exercise",
   planned_days: "Planned day",
   exercise_renames: "Exercise name",
+  exercise_media: "Exercise picture",
 };
 
 export const SYNC_EMPTY_TEXT = "Nothing is waiting. Every change on this device has been sent.";
@@ -94,7 +95,7 @@ export function SyncCard({ configured }: { configured: boolean }) {
             <ul className="divide-y divide-border border border-border rounded-xl" aria-label="Changes that could not sync">
               {letters.map((d, i) => {
                 const key = deadLetterKey(d);
-                // A rename row has no id: it is named by its exercise id.
+                // A rename or picture row has no id: it is named by its exercise id.
                 const id = String(d.row?.id ?? d.row?.exercise_id ?? "");
                 const label = `${TABLE_LABELS[d.table] ?? d.table}${d.op === "delete" ? " (delete)" : ""}`;
                 const tries = d.tries ?? 1;
