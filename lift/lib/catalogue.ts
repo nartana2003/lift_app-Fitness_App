@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./offline/db";
-import { renameMap } from "./offline/remote";
-import { applyRenames, type Exercise } from "./exercises";
+import { mediaMap, renameMap } from "./offline/remote";
+import { applyMedia, applyRenames, type Exercise } from "./exercises";
 
 type Catalogue = { list: Exercise[]; byId: Map<string, Exercise> };
 
@@ -25,17 +25,18 @@ export function useCatalogue() {
   const [base, setBase] = useState<Catalogue | null>(cache);
   const custom = useLiveQuery(() => db.custom_exercises.toArray(), []);
   const renames = useLiveQuery(async () => renameMap(await db.exercise_renames.toArray()), []);
+  const media = useLiveQuery(async () => mediaMap(await db.exercise_media.toArray()), []);
   useEffect(() => {
     if (!base) loadCatalogue().then(setBase);
   }, [base]);
 
   return useMemo(() => {
-    const all = applyRenames([...((custom ?? []) as unknown as Exercise[]), ...(base?.list ?? [])], renames ?? {});
+    const all = applyMedia(applyRenames([...((custom ?? []) as unknown as Exercise[]), ...(base?.list ?? [])], renames ?? {}), media ?? {});
     const byId = new Map<string, Exercise>(all.map((e) => [e.id, e]));
     return {
       loading: !base,
       exercises: all,
       get: (id: string) => byId.get(id),
     };
-  }, [base, custom, renames]);
+  }, [base, custom, renames, media]);
 }

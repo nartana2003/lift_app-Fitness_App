@@ -29,6 +29,20 @@ export function applyRenames(list: Exercise[], renames: Record<string, string>):
   });
 }
 
+/**
+ * Applies the user's own pictures and video links (id -> override, see
+ * mediaMap): a picture replaces the exercise's pictures, a link its video.
+ * Exercises without one are returned as they are, so a removal shows the
+ * original pictures again.
+ */
+export function applyMedia(list: Exercise[], media: Record<string, { image: string | null; video_url: string | null }>): Exercise[] {
+  return list.map((e) => {
+    const m = media[e.id];
+    if (!m || (!m.image && !m.video_url)) return e;
+    return { ...e, ...(m.image ? { image_urls: [m.image] } : {}), ...(m.video_url ? { video_url: m.video_url } : {}) };
+  });
+}
+
 export function searchExercises(
   all: Exercise[],
   opts: { muscle?: string; category?: string; equipment?: string[]; q?: string },

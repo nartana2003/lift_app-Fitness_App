@@ -7,6 +7,7 @@ import {
   db,
   LEGACY_RENAMES_KEY,
   type CustomExerciseRow,
+  type ExerciseMediaRow,
   type ExerciseRenameRow,
   type MeasurementRow,
   type PlannedDayRow,
@@ -17,7 +18,7 @@ import {
   type WorkoutExerciseRow,
   type WorkoutRow,
 } from "./offline/db";
-import { legacyRenames } from "./offline/remote";
+import { cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, hasMedia, legacyRenames } from "./offline/remote";
 import { enqueue } from "./offline/sync";
 
 export const BACKUP_FORMAT = "lift-backup";
@@ -60,6 +61,8 @@ export type BackupTables = {
   routine_exercises: RoutineExerciseRow[];
   planned_days: PlannedDayRow[];
   meta: MetaEntry[];
+  /** The user's own exercise pictures and video links (no removals). Left out of older files. */
+  exercise_media: ExerciseMediaRow[];
   /**
    * The user's exercise names (named rows only, no resets). Left out of older
    * files, which keep them as the meta entry "renames" (id -> name) instead.
@@ -85,6 +88,7 @@ export const BACKUP_TABLES: BackupTable[] = [
   "routines",
   "routine_exercises",
   "planned_days",
+  "exercise_media",
   "meta",
 ];
 
@@ -98,6 +102,7 @@ export const TABLE_LABELS: Record<BackupTable, string> = {
   routines: "Routines",
   routine_exercises: "Routine exercises",
   planned_days: "Planned days",
+  exercise_media: "Exercise pictures",
   meta: "Settings and goals",
 };
 
@@ -148,6 +153,7 @@ export async function exportBackup(now: Date = new Date()): Promise<Backup> {
       routine_exercises: await db.routine_exercises.toArray(),
       planned_days: await db.planned_days.toArray(),
       meta,
+      exercise_media: (await db.exercise_media.toArray()).filter((r) => hasMedia(r)),
       exercise_renames: (await db.exercise_renames.toArray()).filter((r) => !!r.name),
     },
   };
@@ -183,7 +189,7 @@ type Kind =
 
 type Schema = Record<string, Kind>;
 
-type RowTable = Exclude<BackupTable, "meta" | "photos">;
+type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media">;
 
 const SCHEMAS: Record<RowTable, Schema> = {
   workouts: { id: "string", started_at: "string", ended_at: "string?", notes: "string?", routine_id: "string?" },
@@ -306,6 +312,14 @@ function checkField(v: unknown, kind: Kind): Check {
 }
 
 const RENAME_SCHEMA: Schema = { exercise_id: "string", name: "string", updated_at: "string" };
+const MEDIA_SCHEMA: Schema = { exercise_id: "string", photo: "string?", thumbnail_url: "string?", video_url: "string?", updated_at: "string" };
+
+/** Each picture field must be safe (the same checks as sync), so a file can never bring in a script link or a huge image. */
+const MEDIA_CHECKS: [field: "photo" | "thumbnail_url" | "video_url", ok: (v: unknown) => string | null, why: string][] = [
+  ["photo", cleanMediaPhoto, "is not a small embedded image"],
+  ["thumbnail_url", cleanMediaThumbnail, "is not a safe picture link"],
+  ["video_url", cleanMediaVideo, "is not a web link"],
+];
 
 /** Validate rows against a schema, keeping only known fields. Throws on the first bad row. */
 function checkRows(table: string, raw: unknown, schema: Schema, key = "id"): Record<string, unknown>[] {
@@ -377,7 +391,15 @@ export function parseBackup(text: string): ParseResult {
       if (Number.isNaN(Date.parse(r.updated_at as string))) throw new Error(`exercise_renames row ${i + 1}: "updated_at" is not a date`);
     });
 
-    const tables = { ...rowTables, photos, meta, exercise_renames } as unknown as BackupTables;
+    const exercise_media = checkRows("exercise_media", t.exercise_media, MEDIA_SCHEMA, "exercise_id");
+    exercise_media.forEach((r, i) => {
+      if (Number.isNaN(Date.parse(r.updated_at as string))) throw new Error(`exercise_media row ${i + 1}: "updated_at" is not a date`);
+      for (const [field, ok, why] of MEDIA_CHECKS) {
+        if (r[field] !== null && ok(r[field]) === null) throw new Error(`exercise_media row ${i + 1}: "${field}" ${why}`);
+      }
+    });
+
+    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media } as unknown as BackupTables;
     // Mirrors the local store's own rules: one measurement per type per day, one plan per day.
     uniqueBy("measurements", tables.measurements, (m) => `${m.type} ${m.date}`, "type and date");
     uniqueBy("planned_days", tables.planned_days, (d) => d.date, "date");
@@ -392,7 +414,7 @@ export function parseBackup(text: string): ParseResult {
 const hasRenames = (b: Backup) => (b.tables.exercise_renames ?? []).length > 0 || b.tables.meta.some((m) => m.key === LEGACY_RENAMES_KEY);
 
 export const backupCounts = (b: Backup) => {
-  const counts = Object.fromEntries(BACKUP_TABLES.map((t) => [t, b.tables[t].length])) as Record<BackupTable, number>;
+  const counts = Object.fromEntries(BACKUP_TABLES.map((t) => [t, (b.tables[t] ?? []).length])) as Record<BackupTable, number>;
   // Renames count as one settings entry, whichever way the file holds them.
   counts.meta = b.tables.meta.filter((m) => m.key !== LEGACY_RENAMES_KEY).length + (hasRenames(b) ? 1 : 0);
   return counts;
@@ -422,7 +444,9 @@ async function missing<T extends { id: string }>(table: { bulkGet(keys: string[]
  *   already has for an exercise wins. Older files hold them as the meta entry
  *   "renames", which is read the same way and never stored as meta. Each keeps
  *   its change time (export time for older files), so a newer name on the
- *   server still wins after sync.
+ *   server still wins after sync;
+ * - exercise pictures are added only for exercises with no picture row here
+ *   (a picture or removal made on this device wins), keeping their change time.
  * Everything is written in one transaction. Importing the same file twice adds
  * nothing the second time.
  */
@@ -448,6 +472,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       db.planned_days,
       db.meta,
       db.exercise_renames,
+      db.exercise_media,
       db.outbox,
     ],
     async () => {
@@ -505,8 +530,16 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
           return workoutId ? { ...row, workout_id: workoutId } : row;
         }),
       );
+      // Rows with nothing in them (removals) are never restored.
+      const mediaRows = (t.exercise_media ?? []).filter((r) => hasMedia(r));
+      const localMedia = await db.exercise_media.bulkGet(mediaRows.map((r) => r.exercise_id));
+      const media = mediaRows
+        .filter((_, i) => localMedia[i] === undefined)
+        .map((r) => ({ ...r, updated_at: new Date(Date.parse(r.updated_at)).toISOString() }));
+
       await db.meta.bulkAdd(meta);
       await db.exercise_renames.bulkAdd(renames);
+      await db.exercise_media.bulkAdd(media);
 
       const written: Record<BackupTable, unknown[]> = {
         workouts,
@@ -518,11 +551,12 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         routines,
         routine_exercises: res,
         planned_days: days,
+        exercise_media: media,
         meta,
       };
       for (const name of BACKUP_TABLES) {
         added[name] = written[name].length;
-        skipped[name] = t[name].length - written[name].length;
+        skipped[name] = (t[name] ?? []).length - written[name].length;
       }
       // Renames are one settings entry (backupCounts): added when any name was.
       added.meta = meta.length + (renames.length ? 1 : 0);
@@ -536,6 +570,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       up("routine_exercises", res);
       up("planned_days", days);
       up("exercise_renames", renames);
+      up("exercise_media", media);
       // A user's own exercises live in the shared `exercises` table; `custom` is a local-only marker.
       for (const c of customs) {
         const row: Record<string, unknown> = { ...c };

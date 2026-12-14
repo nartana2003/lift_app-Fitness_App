@@ -184,6 +184,8 @@ describe("export", () => {
       routines: 1,
       routine_exercises: 1,
       planned_days: 1,
+      // No exercise pictures in this seed.
+      exercise_media: 0,
       meta: 2,
     });
     expect(b.tables.meta.map((m) => m.key).sort()).toEqual(["favorites", "settings"]);
@@ -602,5 +604,73 @@ describe("exercise renames (own table since db version 6)", () => {
 
   it("older files without the table still parse", () => {
     expect(parsed(file({})).tables.exercise_renames).toEqual([]);
+  });
+});
+
+describe("exercise pictures (own table since db version 7)", () => {
+  const file = (tables: Record<string, unknown>) => JSON.stringify({ format: BACKUP_FORMAT, version: 1, exported_at: "2026-10-16T12:00:00.000Z", tables });
+  const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  const TIKTOK = "https://www.tiktok.com/@coach/video/123";
+  const COVER = "https://p16.tiktokcdn.com/cover.jpg";
+  const md = (exercise_id: string, fields: Record<string, string | null> = {}, updated_at = "2026-10-10T08:00:00.000Z") => ({
+    exercise_id,
+    photo: null,
+    thumbnail_url: null,
+    video_url: null,
+    ...fields,
+    updated_at,
+  });
+
+  it("exports pictures and links with their change time, leaving out removals", async () => {
+    await db.exercise_media.bulkPut([md("squat", { photo: PHOTO }), md("custom-1", { thumbnail_url: COVER, video_url: TIKTOK }), md("bench")]);
+    const b = parsed(await exportedText());
+    expect(b.tables.exercise_media.map((r) => r.exercise_id).sort()).toEqual(["custom-1", "squat"]);
+    expect(b.tables.exercise_media.find((r) => r.exercise_id === "squat")).toEqual(md("squat", { photo: PHOTO }));
+    expect(backupCounts(b).exercise_media).toBe(2);
+  });
+
+  it("round-trips after a wipe and queues each one for sync with its original change time", async () => {
+    await db.exercise_media.bulkPut([md("squat", { photo: PHOTO, video_url: TIKTOK })]);
+    const text = await exportedText();
+    await clearAll();
+    const summary = await importBackup(parsed(text));
+    expect(await db.exercise_media.get("squat")).toEqual(md("squat", { photo: PHOTO, video_url: TIKTOK }));
+    expect(summary.added.exercise_media).toBe(1);
+    const out = (await db.outbox.toArray()).filter((o) => o.table === "exercise_media");
+    expect(out.map((o) => o.row)).toEqual([md("squat", { photo: PHOTO, video_url: TIKTOK })]);
+  });
+
+  it("a picture or removal already on this device wins; importing twice adds nothing", async () => {
+    await db.exercise_media.bulkPut([md("squat", { photo: PHOTO }), md("bench")]);
+    const text = file({ exercise_media: [md("squat", { video_url: TIKTOK }), md("bench", { photo: PHOTO }), md("row", { photo: PHOTO })] });
+    const summary = await importBackup(parsed(text));
+    expect((await db.exercise_media.get("squat"))?.video_url).toBeNull();
+    expect((await db.exercise_media.get("bench"))?.photo).toBeNull();
+    expect((await db.exercise_media.get("row"))?.photo).toBe(PHOTO);
+    expect(summary.added.exercise_media).toBe(1);
+    expect(summary.skipped.exercise_media).toBe(2);
+    const again = await importBackup(parsed(text));
+    expect(again.added.exercise_media).toBe(0);
+    expect((await db.outbox.toArray()).map((o) => o.row.exercise_id)).toEqual(["row"]);
+  });
+
+  it("rejects unsafe or bad rows before anything is written", async () => {
+    const bad = (rows: unknown) => {
+      const r = parseBackup(file({ exercise_media: rows }));
+      return r.ok ? "" : r.error;
+    };
+    expect(bad("nope")).toMatch(/"exercise_media" must be a list/);
+    expect(bad([md("squat", { photo: "data:text/html;base64,PHNjcmlwdD4=" })])).toMatch(/exercise_media row 1: "photo" is not a small embedded image/);
+    expect(bad([md("squat", { thumbnail_url: "http://x.test/a.jpg" })])).toMatch(/"thumbnail_url" is not a safe picture link/);
+    expect(bad([md("squat", { video_url: "javascript:alert(1)" })])).toMatch(/"video_url" is not a web link/);
+    expect(bad([md("squat", { photo: PHOTO }, "soon")])).toMatch(/"updated_at" is not a date/);
+    expect(bad([md("squat", { photo: PHOTO }), md("squat", { photo: PHOTO })])).toMatch(/same exercise_id/);
+    expect(await db.exercise_media.count()).toBe(0);
+  });
+
+  it("older files without the table still parse and restore", async () => {
+    const b = parsed(file({}));
+    expect(b.tables.exercise_media).toEqual([]);
+    expect((await importBackup(b)).added.exercise_media).toBe(0);
   });
 });
