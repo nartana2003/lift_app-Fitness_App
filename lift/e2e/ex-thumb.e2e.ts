@@ -22,6 +22,7 @@ async function createFromLink(page: Page, name: string, link: string, answer: ob
 }
 
 async function deleteIt(page: Page) {
+  await page.getByRole("button", { name: "Exercise options" }).click();
   await page.getByRole("button", { name: "Delete exercise" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/exercises$/);
@@ -51,7 +52,7 @@ test("instagram without a thumbnail still saves, shows the button and the muscle
   await expect(page.getByRole("link", { name: "Watch original Instagram video" })).toBeVisible();
   await expect(page.locator(`img[alt="E2E Insta plain"]`)).toHaveCount(0);
 
-  // On the exercise page the 4:3 box holds the figure with the small "Add photo or video" button under it.
+  // On the exercise page the 4:3 box holds the figure; "Add photo or video" is outside it.
   const tile = page.getByRole("img", { name: "No photo of E2E Insta plain" });
   await expect(tile.locator("svg")).toBeVisible();
   const box = tile.locator("..");
@@ -60,9 +61,9 @@ test("instagram without a thumbnail still saves, shows the button and the muscle
   const body = (await tile.locator("svg").boundingBox())!;
   expect(body.height / hero.height).toBeGreaterThan(0.55);
   expect(body.height / hero.height).toBeLessThanOrEqual(0.7);
-  const add = (await box.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
-  expect(add.y).toBeGreaterThanOrEqual(body.y + body.height - 1);
-  expect(add.y + add.height).toBeLessThanOrEqual(hero.y + hero.height + 1);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  const add = (await page.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
+  expect(add.y).toBeGreaterThanOrEqual(hero.y + hero.height - 1);
 
   // The figure fills about 90% of the square picture area of its card in the grid.
   const fills = async (name: string) => {
@@ -84,6 +85,7 @@ test("instagram without a thumbnail still saves, shows the button and the muscle
 test("a built-in exercise has no delete button", async ({ page }) => {
   await page.goto("/exercises/Crunches");
   await expect(page.getByRole("heading", { name: "Crunches" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Exercise options" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete exercise" })).toHaveCount(0);
 });
 

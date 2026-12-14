@@ -7,6 +7,7 @@ import { NoPhoto } from "./NoPhoto";
  * Flips between the start/end photos so it reads like a short animation.
  * `children` (controls such as a camera button) sit inside the picture box:
  * over the photo, or under the muscle figure when there is no photo.
+ * Passing null keeps that box and figure size with nothing under it.
  */
 export function ExerciseDemo({ urls, alt, muscle, small, children }: { urls: string[]; alt: string; muscle?: string; small?: boolean; children?: ReactNode }) {
   const [i, setI] = useState(0);
@@ -17,7 +18,7 @@ export function ExerciseDemo({ urls, alt, muscle, small, children }: { urls: str
     return () => clearInterval(t);
   }, [urls.length, small]);
 
-  if (!urls.length && children) {
+  if (!urls.length && children !== undefined) {
     return (
       <div className={`flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-surface-2 ${small ? "size-14 shrink-0" : "aspect-[4/3] w-full"}`}>
         <NoPhoto name={alt} muscle={muscle} className="h-[70%] w-full" />

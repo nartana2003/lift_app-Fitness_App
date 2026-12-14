@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Exercise detail UI: a pill Rename button, accessible rename and delete sheets
-// (Cancel, Escape, focus back on the opener), 44px header tap targets, the
+// (Cancel, Escape, focus back on the opener), the options menu of a custom
+// exercise, 44px header tap targets, the
 // session log in a Collapsible, and Add to workout. Runs on phone and desktop widths.
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 const SIZES = [
@@ -116,7 +117,7 @@ for (const size of SIZES) {
       await expect(page.getByRole("button", { name: "In your workout" })).toBeDisabled();
     });
 
-    test("delete a custom exercise: Cancel and Escape keep it, Delete removes it", async ({ page }) => {
+    test("delete a custom exercise through the menu: Cancel and Escape keep it, Delete removes it", async ({ page }) => {
       const name = `E2E Detail ${size.name}`;
       await page.goto("/exercises/new");
       await page.waitForLoadState("networkidle");
@@ -126,27 +127,54 @@ for (const size of SIZES) {
       await expect(page).toHaveURL(/\/exercises\/custom-/);
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
-      const del = page.getByRole("button", { name: "Delete exercise" });
+      const more = page.getByRole("button", { name: "Exercise options" });
+      const menu = page.getByRole("dialog", { name: "Exercise options" });
+      const openDelete = async () => {
+        await more.click();
+        await menu.getByRole("button", { name: "Delete exercise" }).click();
+      };
       const sheet = page.getByRole("dialog", { name: `Delete ${name}?` });
+      // A 44px options button stands in for Rename, and nothing deletes from the page itself.
+      const box = (await more.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      await expect(page.getByRole("button", { name: "Rename" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Delete exercise" })).toHaveCount(0);
+
+      // Without a picture, TikTok and Add media share a row.
+      const tiktok = (await page.getByRole("link", { name: "Watch on TikTok" }).boundingBox())!;
+      const add = (await page.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
+      expect(Math.abs(tiktok.y - add.y)).toBeLessThan(1);
+      expect(Math.abs(tiktok.width - add.width)).toBeLessThan(1);
+      expect(add.x).toBeGreaterThan(tiktok.x + tiktok.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+      // Rename from the menu opens the usual sheet, and closing it returns to the options button.
+      await more.click();
+      await menu.getByRole("button", { name: "Rename" }).click();
+      await expect(page.getByRole("textbox", { name: "Exercise name" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(more).toBeFocused();
+
       // The sheet opens on Cancel, so Enter does not delete.
-      await del.click();
+      await openDelete();
       await expect(sheet).toBeVisible();
       await expect(sheet.getByRole("button", { name: "Cancel" })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(sheet).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
-      await del.click();
+      await openDelete();
       await sheet.getByRole("button", { name: "Cancel" }).click();
       await expect(sheet).toHaveCount(0);
-      await expect(del).toBeFocused();
+      await expect(more).toBeFocused();
 
-      await del.click();
+      await openDelete();
       await page.keyboard.press("Escape");
       await expect(sheet).toHaveCount(0);
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 
-      await del.click();
+      await openDelete();
       await sheet.getByRole("button", { name: "Delete", exact: true }).click();
       await expect(page).toHaveURL(/\/exercises$/);
       await page.reload();

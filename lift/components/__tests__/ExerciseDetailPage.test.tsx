@@ -61,6 +61,11 @@ async function open(id: string, from?: string) {
 }
 
 const dialog = () => screen.getByRole("dialog");
+/** Opens a custom exercise's menu and picks an item. */
+async function fromMenu(item: "Rename" | "Delete exercise") {
+  fireEvent.click(await screen.findByRole("button", { name: "Exercise options" }));
+  fireEvent.click(within(dialog()).getByRole("button", { name: item }));
+}
 
 describe("exercise detail page: loading and not found", () => {
   it("shows the header with a back link and a loading message until the catalogue arrives", async () => {
@@ -85,11 +90,12 @@ describe("exercise detail page: no photos", () => {
     const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"], equipment: "Barbell" });
     await open(custom.id);
     const tile = await screen.findByRole("img", { name: "No photo of My thrust" });
-    // The 4:3 box holds the figure and, under it, the small add button (never inside the image).
+    // The 4:3 box holds only the figure, at the same height as before; the add button is outside it.
     expect(tile.parentElement).toHaveClass("aspect-[4/3]", "rounded-xl", "bg-surface-2");
-    expect(tile.querySelector("svg")).not.toBeNull();
-    expect(within(tile).queryByRole("button")).toBeNull();
-    expect(within(tile.parentElement!).getByRole("button", { name: "Add photo or video" })).toBeInTheDocument();
+    expect(tile).toHaveClass("h-[70%]");
+    expect(tile.firstElementChild).toHaveClass("h-[90%]");
+    expect(within(tile.parentElement!).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add photo or video" })).toBeInTheDocument();
   });
 });
 
@@ -239,19 +245,65 @@ describe("exercise detail page: rename", () => {
 });
 
 describe("exercise detail page: delete and links", () => {
-  it("a built-in exercise has no delete button and links to TikTok", async () => {
+  it("a built-in exercise keeps Rename, has no menu or delete button and links to TikTok", async () => {
     await open("squat");
     await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Exercise options" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete exercise" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Watch on TikTok" })).toHaveAttribute("href", SQUAT.tiktok_url);
+  });
+
+  it("a custom exercise has a round options button in place of Rename and no delete button on the page", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback" });
+    await open(row.id);
+    const more = await screen.findByRole("button", { name: "Exercise options" });
+    expect(more).toHaveClass("size-11", "rounded-full", "bg-surface-2");
+    expect(more.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete exercise" })).not.toBeInTheDocument();
+  });
+
+  it("the menu lists Rename, Delete exercise and Cancel; Cancel and Escape close it and give focus back", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback" });
+    await open(row.id);
+    const more = await screen.findByRole("button", { name: "Exercise options" });
+    more.focus();
+    fireEvent.click(more);
+    expect(screen.getByRole("dialog", { name: "Exercise options" })).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Rename", "Delete exercise", "Cancel"]);
+    expect(within(dialog()).getByRole("button", { name: "Delete exercise" })).toHaveClass("text-bad");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+    fireEvent.click(more);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(more).toHaveFocus();
+  });
+
+  it("renames a custom exercise through the menu and gives focus back to the options button", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback" });
+    await open(row.id);
+    const more = await screen.findByRole("button", { name: "Exercise options" });
+    more.focus();
+    await fromMenu("Rename");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    const input = screen.getByRole("textbox", { name: "Exercise name" });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Cable Kickback");
+    fireEvent.change(input, { target: { value: "Glute Kickback" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save name" })));
+    expect(await screen.findByRole("heading", { level: 1, name: "Glute Kickback" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(more).toHaveFocus());
   });
 
   it("deletes a custom exercise from a destructive, labelled sheet", async () => {
     const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
     await open(row.id);
-    const del = await screen.findByRole("button", { name: "Delete exercise" });
-    expect(del).toHaveClass("text-bad");
-    fireEvent.click(del);
+    await fromMenu("Delete exercise");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.getByRole("dialog", { name: "Delete Cable Kickback?" })).toHaveAttribute("aria-modal", "true");
     const confirm = within(dialog()).getByRole("button", { name: "Delete" });
     expect(confirm).toHaveClass("text-bad");
@@ -266,7 +318,7 @@ describe("exercise detail page: delete and links", () => {
   it("Enter on the opened delete sheet does not delete", async () => {
     const row = await createCustomExercise({ name: "Cable Kickback" });
     await open(row.id);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete exercise" }));
+    await fromMenu("Delete exercise");
     const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
     expect(cancel).toHaveFocus();
     // Enter activates the focused button: Cancel.
@@ -280,13 +332,13 @@ describe("exercise detail page: delete and links", () => {
   it("Cancel and Escape keep the custom exercise", async () => {
     const row = await createCustomExercise({ name: "Cable Kickback" });
     await open(row.id);
-    const del = await screen.findByRole("button", { name: "Delete exercise" });
-    del.focus();
-    fireEvent.click(del);
+    const more = await screen.findByRole("button", { name: "Exercise options" });
+    more.focus();
+    await fromMenu("Delete exercise");
     fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(del).toHaveFocus();
-    fireEvent.click(del);
+    expect(more).toHaveFocus();
+    await fromMenu("Delete exercise");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await db.custom_exercises.get(row.id)).toBeDefined();
@@ -357,7 +409,7 @@ describe("exercise detail page: progress", () => {
     expect(screen.queryByRole("button", { name: "View progress" })).not.toBeInTheDocument();
   });
 
-  it("no progress chart card on the page; Records, History, then View progress, and Delete stays last", async () => {
+  it("no progress chart card on the page; Records, History, then View progress, with no delete button after it", async () => {
     const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
     await logSession(row.id, new Date(Date.now() - 7 * 864e5).toISOString(), [[10, 20]]);
     await open(row.id);
@@ -372,7 +424,7 @@ describe("exercise detail page: progress", () => {
     if (tiktok) expect(follows(tiktok, records)).toBe(true);
     expect(follows(records, history)).toBe(true);
     expect(follows(history, view)).toBe(true);
-    expect(follows(view, screen.getByRole("button", { name: "Delete exercise" }))).toBe(true);
+    expect(screen.queryByRole("button", { name: "Delete exercise" })).not.toBeInTheDocument();
   });
 
   it("View progress opens the progress sheet on this page, and it closes again", async () => {
@@ -408,12 +460,43 @@ describe("exercise detail page: your own photo or video", () => {
     expect(screen.queryByRole("button", { name: "Add photo or video" })).not.toBeInTheDocument();
   });
 
-  it("an exercise without pictures has a small add pill with a 44px tap target", async () => {
+  it("without a picture, TikTok and Add media sit side by side under Add to workout", async () => {
     const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"] });
     await open(custom.id);
     const add = await screen.findByRole("button", { name: "Add photo or video" });
-    expect(add).toHaveClass("min-h-11");
-    expect(add.querySelector("span")).toHaveClass("rounded-full", "bg-surface", "text-xs");
+    const tiktok = screen.getByRole("link", { name: "Watch on TikTok" });
+    expect(add).toHaveTextContent("Add media");
+    expect(tiktok).toHaveTextContent(/^TikTok$/);
+    expect(add.parentElement).toBe(tiktok.parentElement);
+    expect(add.parentElement).toHaveClass("grid", "grid-cols-2");
+    for (const el of [tiktok, add]) {
+      expect(el).toHaveClass("btn-ghost");
+      expect(el).not.toHaveClass("w-full");
+      expect(el.querySelector("svg")).not.toBeNull();
+    }
+    fireEvent.click(add);
+    expect(screen.getByRole("dialog", { name: "Add photo or video" })).toBeInTheDocument();
+  });
+
+  it("without a picture but with an original video, both buttons are full width", async () => {
+    const row = await createCustomExercise({ name: "Video Press", video_url: "https://www.instagram.com/reel/xyz/" });
+    await open(row.id);
+    const watch = await screen.findByRole("link", { name: "Watch original Instagram video" });
+    const add = screen.getByRole("button", { name: "Add photo or video" });
+    expect(add).toHaveTextContent("Add photo or video");
+    expect(add).toHaveClass("btn-ghost", "w-full");
+    expect(watch).toHaveClass("btn-ghost", "w-full");
+    expect(add.parentElement).not.toHaveClass("grid");
+    expect(watch.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Watch on TikTok" })).not.toBeInTheDocument();
+  });
+
+  it("with a picture, the TikTok button stays full width with its whole label", async () => {
+    await open("squat");
+    const tiktok = await screen.findByRole("link", { name: "Watch on TikTok" });
+    expect(tiktok).toHaveTextContent("Watch on TikTok");
+    expect(tiktok).toHaveClass("btn-ghost", "w-full", "mt-2");
+    expect(screen.queryByText("Add media")).not.toBeInTheDocument();
   });
 
   it("opens the sheet: photo button, video link, the Instagram note, Save, Cancel and no remove yet", async () => {

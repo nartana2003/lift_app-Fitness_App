@@ -520,7 +520,8 @@ describe("Watch original on custom exercises from a video link", () => {
   it("deletes a custom exercise after confirming", async () => {
     const ex = await createCustomExercise({ name: "Hollow hold", muscle_groups: ["Abs/Core"] });
     await renderPage(ex.id);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete exercise" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Exercise options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete exercise" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     });

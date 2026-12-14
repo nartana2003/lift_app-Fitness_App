@@ -207,10 +207,12 @@ export default function ExerciseDetail({
   const [editingMedia, setEditingMedia] = useState(false);
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [options, setOptions] = useState(false);
   const router = useRouter();
   const closeRename = useCallback(() => setRenaming(false), []);
   const closeDelete = useCallback(() => setDeleting(false), []);
   const closeMedia = useCallback(() => setEditingMedia(false), []);
+  const closeOptions = useCallback(() => setOptions(false), []);
 
   if (loading) {
     return (
@@ -230,6 +232,13 @@ export default function ExerciseDetail({
   }
   const originalVideo = "video_url" in ex && typeof ex.video_url === "string" ? safeHttpUrl(ex.video_url) : null;
   const platform = originalVideo ? parseLink(originalVideo)?.platform : undefined;
+  const noPicture = !ex.image_urls.length;
+  // Without a picture, TikTok and Add media share a row.
+  const sideBySide = noPicture && !originalVideo;
+  const openRename = () => {
+    setDraft(ex.name);
+    setRenaming(true);
+  };
 
   return (
     <>
@@ -237,20 +246,29 @@ export default function ExerciseDetail({
         title={ex.name}
         back={backHref}
         right={
-          <button
-            type="button"
-            className="-my-1.5 min-h-11 shrink-0 rounded-full bg-surface-2 px-4 text-sm font-semibold"
-            onClick={() => {
-              setDraft(ex.name);
-              setRenaming(true);
-            }}
-          >
-            Rename
-          </button>
+          isCustomId(ex.id) ? (
+            <button
+              type="button"
+              aria-label="Exercise options"
+              className="-my-1.5 grid size-11 shrink-0 place-items-center rounded-full bg-surface-2"
+              onClick={() => setOptions(true)}
+            >
+              <svg viewBox="0 0 24 24" className="size-5" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
+            </button>
+          ) : (
+            <button type="button" className="-my-1.5 min-h-11 shrink-0 rounded-full bg-surface-2 px-4 text-sm font-semibold" onClick={openRename}>
+              Rename
+            </button>
+          )
         }
       />
       <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]}>
-        {ex.image_urls.length ? (
+        {/* null, not absent, keeps the muscle figure in its box; the add button is further down. */}
+        {noPicture ? null : (
           <button
             type="button"
             aria-label="Change photo or video"
@@ -258,14 +276,6 @@ export default function ExerciseDetail({
             onClick={() => setEditingMedia(true)}
           >
             <CameraIcon className="size-5" />
-          </button>
-        ) : (
-          // Small pill, 44px tap target.
-          <button type="button" className="flex min-h-11 items-center px-1" onClick={() => setEditingMedia(true)}>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">
-              <CameraIcon className="size-3.5" />
-              Add photo or video
-            </span>
           </button>
         )}
       </ExerciseDemo>
@@ -299,28 +309,43 @@ export default function ExerciseDetail({
         </a>
       )}
 
-      {!originalVideo && (
-        <a
-          href={ex.tiktok_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-ghost w-full mt-2"
-          onClick={(e) => {
-            // Phones: try the TikTok app first; if this page stays in front, open the web search.
-            if (!/iPhone|iPad|Android/i.test(navigator.userAgent)) return;
-            e.preventDefault();
-            window.location.href = tiktokAppSearchUrl(ex.name);
-            window.setTimeout(() => {
-              if (document.visibilityState === "visible") window.open(ex.tiktok_url, "_blank", "noopener,noreferrer");
-            }, 1500);
-          }}
-        >
-          <svg viewBox="0 0 24 24" className="size-5" fill="currentColor">
-            <path d="M16.6 5.82A4.28 4.28 0 0115.54 3h-3.09v12.4a2.59 2.59 0 01-2.59 2.5 2.6 2.6 0 01-2.59-2.6 2.6 2.6 0 013.4-2.47V9.67a5.68 5.68 0 00-.81-.06 5.69 5.69 0 105.69 5.69V9.01a7.34 7.34 0 004.3 1.38V7.3a4.3 4.3 0 01-3.25-1.48z" />
-          </svg>
-          Watch on TikTok
-        </a>
-      )}
+      {/* One wrapper for both layouts, so the add button stays the same element when a video link appears. */}
+      <div className={sideBySide ? "grid grid-cols-2 gap-2 mt-2" : undefined}>
+        {!originalVideo && (
+          <a
+            href={ex.tiktok_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={sideBySide ? "Watch on TikTok" : undefined}
+            className={sideBySide ? "btn-ghost" : "btn-ghost w-full mt-2"}
+            onClick={(e) => {
+              // Phones: try the TikTok app first; if this page stays in front, open the web search.
+              if (!/iPhone|iPad|Android/i.test(navigator.userAgent)) return;
+              e.preventDefault();
+              window.location.href = tiktokAppSearchUrl(ex.name);
+              window.setTimeout(() => {
+                if (document.visibilityState === "visible") window.open(ex.tiktok_url, "_blank", "noopener,noreferrer");
+              }, 1500);
+            }}
+          >
+            <svg viewBox="0 0 24 24" className="size-5" fill="currentColor">
+              <path d="M16.6 5.82A4.28 4.28 0 0115.54 3h-3.09v12.4a2.59 2.59 0 01-2.59 2.5 2.6 2.6 0 01-2.59-2.6 2.6 2.6 0 013.4-2.47V9.67a5.68 5.68 0 00-.81-.06 5.69 5.69 0 105.69 5.69V9.01a7.34 7.34 0 004.3 1.38V7.3a4.3 4.3 0 01-3.25-1.48z" />
+            </svg>
+            {sideBySide ? "TikTok" : "Watch on TikTok"}
+          </a>
+        )}
+        {noPicture && (
+          <button
+            type="button"
+            aria-label={sideBySide ? "Add photo or video" : undefined}
+            className={sideBySide ? "btn-ghost" : "btn-ghost w-full mt-2"}
+            onClick={() => setEditingMedia(true)}
+          >
+            <CameraIcon className="size-5" />
+            {sideBySide ? "Add media" : "Add photo or video"}
+          </button>
+        )}
+      </div>
 
       <PrHistory exerciseId={ex.id} />
 
@@ -328,10 +353,32 @@ export default function ExerciseDetail({
 
       <ViewProgress exerciseId={ex.id} />
 
-      {isCustomId(ex.id) && (
-        <button type="button" className="btn-ghost w-full mt-4 text-bad" onClick={() => setDeleting(true)}>
-          Delete exercise
-        </button>
+      {options && (
+        <Sheet title="Exercise options" onClose={closeOptions}>
+          <button
+            type="button"
+            className="btn-ghost w-full"
+            onClick={() => {
+              setOptions(false);
+              openRename();
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            className="btn-ghost w-full text-bad"
+            onClick={() => {
+              setOptions(false);
+              setDeleting(true);
+            }}
+          >
+            Delete exercise
+          </button>
+          <button type="button" className="btn-ghost w-full" onClick={closeOptions}>
+            Cancel
+          </button>
+        </Sheet>
       )}
 
       {deleting && (

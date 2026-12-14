@@ -52,7 +52,7 @@ test("a photo on a built-in exercise shows on its page and in the grid, survives
   await openExercise(page, HALO.id);
   await expect(page.getByRole("img", { name: `No photo of ${HALO.name}` })).toBeVisible();
   const add = page.getByRole("button", { name: "Add photo or video" });
-  // Small pill, but a full 44px tap target.
+  // A full 44px tap target.
   expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await add.click();
 
