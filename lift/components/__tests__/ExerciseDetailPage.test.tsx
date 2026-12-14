@@ -90,12 +90,15 @@ describe("exercise detail page: no photos", () => {
     const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"], equipment: "Barbell" });
     await open(custom.id);
     const tile = await screen.findByRole("img", { name: "No photo of My thrust" });
-    // The 4:3 box holds only the figure, at the same height as before; the add button is outside it.
-    expect(tile.parentElement).toHaveClass("aspect-[4/3]", "rounded-xl", "bg-surface-2");
+    // The 4:3 box holds the figure, at the same height as before, with the camera button over its corner.
+    expect(tile.parentElement).toHaveClass("relative", "aspect-[4/3]", "rounded-xl", "bg-surface-2");
     expect(tile).toHaveClass("h-[70%]");
     expect(tile.firstElementChild).toHaveClass("h-[90%]");
-    expect(within(tile.parentElement!).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add photo or video" })).toBeInTheDocument();
+    const cam = within(tile.parentElement!).getByRole("button", { name: "Add photo or video" });
+    expect(cam).toHaveClass("absolute", "right-2", "bottom-2", "size-11", "rounded-full", "border", "border-border", "bg-surface", "text-text");
+    expect(cam).toHaveTextContent("");
+    expect(cam.querySelector("svg")).toHaveClass("size-5");
+    expect(screen.getAllByRole("button", { name: "Add photo or video" })).toHaveLength(1);
   });
 });
 
@@ -460,34 +463,27 @@ describe("exercise detail page: your own photo or video", () => {
     expect(screen.queryByRole("button", { name: "Add photo or video" })).not.toBeInTheDocument();
   });
 
-  it("without a picture, TikTok and Add media sit side by side under Add to workout", async () => {
+  it("without a picture, the camera button opens the sheet and TikTok is full width", async () => {
     const custom = await createCustomExercise({ name: "My thrust", muscle_groups: ["Glutes"] });
     await open(custom.id);
     const add = await screen.findByRole("button", { name: "Add photo or video" });
     const tiktok = screen.getByRole("link", { name: "Watch on TikTok" });
-    expect(add).toHaveTextContent("Add media");
-    expect(tiktok).toHaveTextContent(/^TikTok$/);
-    expect(add.parentElement).toBe(tiktok.parentElement);
-    expect(add.parentElement).toHaveClass("grid", "grid-cols-2");
-    for (const el of [tiktok, add]) {
-      expect(el).toHaveClass("btn-ghost");
-      expect(el).not.toHaveClass("w-full");
-      expect(el.querySelector("svg")).not.toBeNull();
-    }
+    expect(tiktok).toHaveTextContent("Watch on TikTok");
+    expect(tiktok).toHaveClass("btn-ghost", "w-full", "mt-2");
+    expect(tiktok.parentElement).not.toHaveClass("grid");
+    expect(screen.queryByText("Add media")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change photo or video" })).not.toBeInTheDocument();
     fireEvent.click(add);
     expect(screen.getByRole("dialog", { name: "Add photo or video" })).toBeInTheDocument();
   });
 
-  it("without a picture but with an original video, both buttons are full width", async () => {
+  it("without a picture but with an original video, there is no TikTok link and the camera stays in the box", async () => {
     const row = await createCustomExercise({ name: "Video Press", video_url: "https://www.instagram.com/reel/xyz/" });
     await open(row.id);
     const watch = await screen.findByRole("link", { name: "Watch original Instagram video" });
-    const add = screen.getByRole("button", { name: "Add photo or video" });
-    expect(add).toHaveTextContent("Add photo or video");
-    expect(add).toHaveClass("btn-ghost", "w-full");
     expect(watch).toHaveClass("btn-ghost", "w-full");
-    expect(add.parentElement).not.toHaveClass("grid");
-    expect(watch.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const add = screen.getByRole("button", { name: "Add photo or video" });
+    expect(add.parentElement).toContainElement(screen.getByRole("img", { name: "No photo of Video Press" }));
     expect(screen.queryByRole("link", { name: "Watch on TikTok" })).not.toBeInTheDocument();
   });
 
@@ -496,7 +492,6 @@ describe("exercise detail page: your own photo or video", () => {
     const tiktok = await screen.findByRole("link", { name: "Watch on TikTok" });
     expect(tiktok).toHaveTextContent("Watch on TikTok");
     expect(tiktok).toHaveClass("btn-ghost", "w-full", "mt-2");
-    expect(screen.queryByText("Add media")).not.toBeInTheDocument();
   });
 
   it("opens the sheet: photo button, video link, the Instagram note, Save, Cancel and no remove yet", async () => {

@@ -233,8 +233,6 @@ export default function ExerciseDetail({
   const originalVideo = "video_url" in ex && typeof ex.video_url === "string" ? safeHttpUrl(ex.video_url) : null;
   const platform = originalVideo ? parseLink(originalVideo)?.platform : undefined;
   const noPicture = !ex.image_urls.length;
-  // Without a picture, TikTok and Add media share a row.
-  const sideBySide = noPicture && !originalVideo;
   const openRename = () => {
     setDraft(ex.name);
     setRenaming(true);
@@ -267,17 +265,14 @@ export default function ExerciseDetail({
         }
       />
       <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]}>
-        {/* null, not absent, keeps the muscle figure in its box; the add button is further down. */}
-        {noPicture ? null : (
-          <button
-            type="button"
-            aria-label="Change photo or video"
-            className="absolute right-2 bottom-2 grid size-11 place-items-center rounded-full border border-border bg-surface text-text"
-            onClick={() => setEditingMedia(true)}
-          >
-            <CameraIcon className="size-5" />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={noPicture ? "Add photo or video" : "Change photo or video"}
+          className="absolute right-2 bottom-2 grid size-11 place-items-center rounded-full border border-border bg-surface text-text"
+          onClick={() => setEditingMedia(true)}
+        >
+          <CameraIcon className="size-5" />
+        </button>
       </ExerciseDemo>
 
       {/* Both labels share a width so the chips line up. */}
@@ -309,43 +304,28 @@ export default function ExerciseDetail({
         </a>
       )}
 
-      {/* One wrapper for both layouts, so the add button stays the same element when a video link appears. */}
-      <div className={sideBySide ? "grid grid-cols-2 gap-2 mt-2" : undefined}>
-        {!originalVideo && (
-          <a
-            href={ex.tiktok_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={sideBySide ? "Watch on TikTok" : undefined}
-            className={sideBySide ? "btn-ghost" : "btn-ghost w-full mt-2"}
-            onClick={(e) => {
-              // Phones: try the TikTok app first; if this page stays in front, open the web search.
-              if (!/iPhone|iPad|Android/i.test(navigator.userAgent)) return;
-              e.preventDefault();
-              window.location.href = tiktokAppSearchUrl(ex.name);
-              window.setTimeout(() => {
-                if (document.visibilityState === "visible") window.open(ex.tiktok_url, "_blank", "noopener,noreferrer");
-              }, 1500);
-            }}
-          >
-            <svg viewBox="0 0 24 24" className="size-5" fill="currentColor">
-              <path d="M16.6 5.82A4.28 4.28 0 0115.54 3h-3.09v12.4a2.59 2.59 0 01-2.59 2.5 2.6 2.6 0 01-2.59-2.6 2.6 2.6 0 013.4-2.47V9.67a5.68 5.68 0 00-.81-.06 5.69 5.69 0 105.69 5.69V9.01a7.34 7.34 0 004.3 1.38V7.3a4.3 4.3 0 01-3.25-1.48z" />
-            </svg>
-            {sideBySide ? "TikTok" : "Watch on TikTok"}
-          </a>
-        )}
-        {noPicture && (
-          <button
-            type="button"
-            aria-label={sideBySide ? "Add photo or video" : undefined}
-            className={sideBySide ? "btn-ghost" : "btn-ghost w-full mt-2"}
-            onClick={() => setEditingMedia(true)}
-          >
-            <CameraIcon className="size-5" />
-            {sideBySide ? "Add media" : "Add photo or video"}
-          </button>
-        )}
-      </div>
+      {!originalVideo && (
+        <a
+          href={ex.tiktok_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-ghost w-full mt-2"
+          onClick={(e) => {
+            // Phones: try the TikTok app first; if this page stays in front, open the web search.
+            if (!/iPhone|iPad|Android/i.test(navigator.userAgent)) return;
+            e.preventDefault();
+            window.location.href = tiktokAppSearchUrl(ex.name);
+            window.setTimeout(() => {
+              if (document.visibilityState === "visible") window.open(ex.tiktok_url, "_blank", "noopener,noreferrer");
+            }, 1500);
+          }}
+        >
+          <svg viewBox="0 0 24 24" className="size-5" fill="currentColor">
+            <path d="M16.6 5.82A4.28 4.28 0 0115.54 3h-3.09v12.4a2.59 2.59 0 01-2.59 2.5 2.6 2.6 0 01-2.59-2.6 2.6 2.6 0 013.4-2.47V9.67a5.68 5.68 0 00-.81-.06 5.69 5.69 0 105.69 5.69V9.01a7.34 7.34 0 004.3 1.38V7.3a4.3 4.3 0 01-3.25-1.48z" />
+          </svg>
+          Watch on TikTok
+        </a>
+      )}
 
       <PrHistory exerciseId={ex.id} />
 
