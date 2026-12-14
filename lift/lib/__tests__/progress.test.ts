@@ -3,6 +3,7 @@ import {
   dayKey,
   exerciseSeries,
   filterByRange,
+  isBodyweightHistory,
   isoWeek,
   monthGrid,
   periodStats,
@@ -89,6 +90,22 @@ describe("exercise series", () => {
     const pts = exerciseSeries(sessions, "weight");
     expect(filterByRange(pts, "1m", NOW)).toHaveLength(1);
     expect(filterByRange(pts, "all", NOW)).toHaveLength(2);
+  });
+});
+
+describe("bodyweight history", () => {
+  const s = (...sets: { reps: number; weight: number; is_warmup?: boolean }[]) => ({ sets });
+
+  it("is bodyweight when no working set in any session has weight", () => {
+    expect(isBodyweightHistory([s({ reps: 8, weight: 0 }), s({ reps: 10, weight: 0 }, { reps: 9, weight: 0 })])).toBe(true);
+  });
+
+  it("ignores weighted warm-ups", () => {
+    expect(isBodyweightHistory([s({ reps: 5, weight: 10, is_warmup: true }, { reps: 8, weight: 0 })])).toBe(true);
+  });
+
+  it("is weighted when any working set in any session has weight", () => {
+    expect(isBodyweightHistory([s({ reps: 8, weight: 0 }), s({ reps: 6, weight: 5 })])).toBe(false);
   });
 });
 
