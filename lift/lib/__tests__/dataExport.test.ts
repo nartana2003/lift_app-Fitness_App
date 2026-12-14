@@ -503,3 +503,104 @@ describe("routine split-day links", () => {
     expect("split_day_id" in b.tables.routines[0]).toBe(false);
   });
 });
+
+describe("exercise renames (own table since db version 6)", () => {
+  const file = (tables: Record<string, unknown>, exported_at = "2026-10-16T12:00:00.000Z") =>
+    JSON.stringify({ format: BACKUP_FORMAT, version: 1, exported_at, tables });
+  const rn = (exercise_id: string, name: string | null, updated_at = "2026-10-10T08:00:00.000Z") => ({ exercise_id, name, updated_at });
+
+  it("exports named rows with their change time, leaves out resets, and counts them as one settings entry", async () => {
+    await seed();
+    await db.exercise_renames.bulkPut([rn("squat", "Back Squat"), rn("custom-1", "My Fly"), rn("bench", null)]);
+    const b = parsed(await exportedText());
+    expect(b.tables.exercise_renames.map((r) => r.exercise_id).sort()).toEqual(["custom-1", "squat"]);
+    expect(b.tables.exercise_renames.find((r) => r.exercise_id === "squat")).toEqual(rn("squat", "Back Squat"));
+    expect(b.tables.meta.map((m) => m.key)).not.toContain("renames");
+    expect(backupCounts(b).meta).toBe(3);
+  });
+
+  it("round-trips after a wipe and queues each name for sync with its original change time", async () => {
+    await db.exercise_renames.bulkPut([rn("squat", "Back Squat"), rn("custom-1", "My Fly")]);
+    const text = await exportedText();
+    await clearAll();
+    const summary = await importBackup(parsed(text));
+    expect(await db.exercise_renames.get("squat")).toEqual(rn("squat", "Back Squat"));
+    expect((await db.exercise_renames.get("custom-1"))?.name).toBe("My Fly");
+    expect(summary.added.meta).toBe(1);
+    expect(summary.skipped.meta).toBe(0);
+    const out = (await db.outbox.toArray()).filter((o) => o.table === "exercise_renames");
+    expect(out.map((o) => o.row).sort((a, b) => String(a.exercise_id).localeCompare(String(b.exercise_id)))).toEqual([
+      rn("custom-1", "My Fly"),
+      rn("squat", "Back Squat"),
+    ]);
+    expect(await db.meta.get("renames")).toBeUndefined();
+  });
+
+  it("a renames-only file is not empty on the restore screen", () => {
+    expect(backupCounts(parsed(file({ exercise_renames: [rn("squat", "A")] }))).meta).toBe(1);
+    expect(backupCounts(parsed(file({ meta: [{ key: "renames", value: { squat: "A" } }] }))).meta).toBe(1);
+  });
+
+  it("merges exercise by exercise: a name or reset already on this device wins", async () => {
+    await db.exercise_renames.bulkPut([rn("squat", "Local Squat"), rn("bench", null)]);
+    const summary = await importBackup(parsed(file({ exercise_renames: [rn("squat", "File Squat"), rn("bench", "File Bench"), rn("row", "File Row")] })));
+    expect((await db.exercise_renames.get("squat"))?.name).toBe("Local Squat");
+    expect((await db.exercise_renames.get("bench"))?.name).toBeNull();
+    expect((await db.exercise_renames.get("row"))?.name).toBe("File Row");
+    expect(summary.added.meta).toBe(1);
+    expect((await db.outbox.toArray()).map((o) => o.row.exercise_id)).toEqual(["row"]);
+  });
+
+  it("restores an older file that keeps renames in meta, without writing the old meta key", async () => {
+    const summary = await importBackup(
+      parsed(file({ meta: [{ key: "renames", value: { squat: "Back Squat", "custom-1": "My Fly", junk: 5 } }, { key: "goals", value: {} }] }, "2026-09-01T00:00:00.000Z")),
+    );
+    expect(await db.exercise_renames.get("squat")).toEqual(rn("squat", "Back Squat", "2026-09-01T00:00:00.000Z"));
+    expect((await db.exercise_renames.get("custom-1"))?.name).toBe("My Fly");
+    expect(await db.exercise_renames.get("junk")).toBeUndefined();
+    expect(await db.meta.get("renames")).toBeUndefined();
+    expect((await db.meta.get("goals"))?.value).toEqual({});
+    expect(summary.added.meta).toBe(2);
+    expect((await db.outbox.toArray()).filter((o) => o.table === "exercise_renames")).toHaveLength(2);
+  });
+
+  it("an older file's meta map also loses to names already here", async () => {
+    await db.exercise_renames.put(rn("squat", "Local Squat"));
+    const summary = await importBackup(parsed(file({ meta: [{ key: "renames", value: { squat: "Old Squat" } }] })));
+    expect((await db.exercise_renames.get("squat"))?.name).toBe("Local Squat");
+    expect(summary.added.meta).toBe(0);
+    expect(summary.skipped.meta).toBe(1);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("the table wins over the meta map for the same exercise in one file", async () => {
+    await importBackup(parsed(file({ exercise_renames: [rn("squat", "Table")], meta: [{ key: "renames", value: { squat: "Meta", bench: "Meta Bench" } }] })));
+    expect((await db.exercise_renames.get("squat"))?.name).toBe("Table");
+    expect((await db.exercise_renames.get("bench"))?.name).toBe("Meta Bench");
+  });
+
+  it("is idempotent", async () => {
+    const text = file({ exercise_renames: [rn("squat", "A")] });
+    await importBackup(parsed(text));
+    const again = await importBackup(parsed(text));
+    expect(again.added.meta).toBe(0);
+    expect(again.skipped.meta).toBe(1);
+    expect(await db.outbox.count()).toBe(1);
+  });
+
+  it("rejects bad rename rows before anything is written", () => {
+    const bad = (rows: unknown) => {
+      const r = parseBackup(file({ exercise_renames: rows }));
+      return r.ok ? "" : r.error;
+    };
+    expect(bad("nope")).toMatch(/"exercise_renames" must be a list/);
+    expect(bad([{ exercise_id: "", name: "A", updated_at: "2026-10-10T08:00:00.000Z" }])).toMatch(/exercise_renames row 1: "exercise_id"/);
+    expect(bad([{ exercise_id: "squat", name: null, updated_at: "2026-10-10T08:00:00.000Z" }])).toMatch(/"name"/);
+    expect(bad([{ exercise_id: "squat", name: "A", updated_at: "soon" }])).toMatch(/"updated_at" is not a date/);
+    expect(bad([rn("squat", "A"), rn("squat", "B")])).toMatch(/same exercise_id/);
+  });
+
+  it("older files without the table still parse", () => {
+    expect(parsed(file({})).tables.exercise_renames).toEqual([]);
+  });
+});

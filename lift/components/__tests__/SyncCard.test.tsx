@@ -51,6 +51,15 @@ describe("SyncCard", () => {
     expect(screen.getByText(`Gave up after ${MAX_DEAD_LETTER_TRIES} tries`)).toBeTruthy();
   });
 
+  it("names a rename letter by its exercise id (it has no row id)", async () => {
+    await db.meta.put({ key: DEAD_LETTER_KEY, value: [{ ...letter("x"), table: "exercise_renames", row: { exercise_id: "squat", name: "A", updated_at: "t" }, id: "L1" }] });
+    render(<SyncCard configured />);
+    expect(await screen.findByText("squat")).toBeTruthy();
+    expect(screen.getByText("Exercise name")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resend Exercise name squat" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Dismiss Exercise name squat" })).toBeTruthy();
+  });
+
   it("Dismiss removes one item and clears it from the banner count", async () => {
     await db.meta.put({ key: DEAD_LETTER_KEY, value: [letter("m1", { tries: MAX_DEAD_LETTER_TRIES })] });
     render(

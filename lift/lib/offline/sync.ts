@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { classifySyncError, customExerciseFromRemote, isTransientServerError, obsoleteDeadLetters, measurementFromRemote, outboxChildren, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
+import { classifySyncError, customExerciseFromRemote, isMissingTable, isNewerRename, isTransientServerError, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
 import { db, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -32,6 +32,16 @@ import { claimOwner, OWNER_KEY } from "./owner";
  *   timeouts) never count towards the coded retry cap.
  * - The device belongs to the first account that syncs it (owner.ts); another
  *   account signed in on the same browser is refused.
+ * - Exercise renames (exercise_renames, migration 0006) are the exception to
+ *   "last upload wins": each row carries the time of the change, the server
+ *   keeps the later one (trigger) and pullTables merges row by row the same
+ *   way. A reset is a row with no name, never a delete, so it syncs too.
+ *   On a tie the server row wins (server and pull alike). Renames depend on no
+ *   other row, so they never hold the rest back: when a rename upload fails and
+ *   will be retried (the server has no such table yet, app deployed before 0006,
+ *   or any retryable error), flush leaves the renames queued and sends
+ *   everything else, and pull and pullTables still run. A dismissed rename
+ *   letter is not kept in DISMISSED_KEY (it protects no workout).
  */
 
 const now = () => new Date().toISOString();
@@ -311,7 +321,7 @@ export async function deadLetters(): Promise<DeadLetter[]> {
 /** Stable id of a dead letter for the Profile > Sync list (table, op, row id, time, plus the letter id when present). */
 export function deadLetterKey(d: Pick<DeadLetter, "table" | "op" | "row" | "at"> & { id?: string }): string {
   if (!d || typeof d !== "object") return "";
-  const base = [d.table, d.op, String(d.row?.id ?? ""), d.at].join("|");
+  const base = [d.table, d.op, String(d.row?.id ?? d.row?.exercise_id ?? ""), d.at].join("|");
   return typeof d.id === "string" && d.id ? `${base}|${d.id}` : base;
 }
 
@@ -355,7 +365,9 @@ export async function dismissDeadLetters(keys?: readonly string[]): Promise<numb
     const { chosen, rest } = pick(all, keys);
     const junk = Array.isArray(raw) && raw.length !== all.length;
     if (chosen.length || junk) await db.meta.put({ key: DEAD_LETTER_KEY, value: rest });
-    const keep = chosen.filter((d) => d.op === "upsert").map((d) => ({ table: d.table, op: "upsert" as const, row: idsOnly(d.row) }));
+    // A rename protects no workout and has no id to match a later write: keeping it
+    // would count as unsent forever and block an account takeover, so it is just dropped.
+    const keep = chosen.filter((d) => d.op === "upsert" && d.table !== RENAMES).map((d) => ({ table: d.table, op: "upsert" as const, row: idsOnly(d.row) }));
     if (keep.length) await db.meta.put({ key: DISMISSED_KEY, value: [...(await dismissedRows()), ...keep] });
     return chosen.length;
   });
@@ -382,6 +394,16 @@ export const MAX_CODED_RETRIES = 20;
 export const MAX_TRANSIENT_RETRIES = 200;
 const attempts = new Map<number, number>();
 
+const RENAMES: SyncTable = "exercise_renames";
+
+/**
+ * Queued items a pull must wait for. Renames are left out: they touch no
+ * pulled row except their own, which pullTables merges by change time, and
+ * before migration 0006 they stay queued (flushOnce), which must not stop
+ * pulls for good.
+ */
+const unsentForPull = () => db.outbox.filter((i) => i.table !== RENAMES).count();
+
 /** Workout ids uploaded by flush, with the time, so a pull in flight never deletes them. */
 const sentWorkouts = new Map<string, string>();
 
@@ -403,8 +425,15 @@ async function flushOnce(): Promise<number> {
   const uid = data.session.user.id;
   if (!(await claimOwner(uid))) return 0;
   let sent = 0;
+  // Set when a rename upload fails and will be retried (no renames table yet,
+  // migration 0006 not applied, or any retryable error): renames stay queued,
+  // in order, for a later pass, and the rest is still sent. A missing table is
+  // not counted towards the retry caps, so those renames are never dead-lettered.
+  let skipRenames = false;
   for (;;) {
-    const item = await db.outbox.orderBy("seq").first();
+    const item = skipRenames
+      ? await db.outbox.orderBy("seq").filter((i) => i.table !== RENAMES).first()
+      : await db.outbox.orderBy("seq").first();
     if (!item) break;
     const q = supabase.from(item.table);
     // A user's own exercises are rows in the shared `exercises` table, owned by them.
@@ -413,6 +442,10 @@ async function flushOnce(): Promise<number> {
     const { error, status } =
       item.op === "upsert" ? await q.upsert(row) : await q.delete().eq("id", item.row.id as string);
     if (error) {
+      if (item.table === RENAMES && isMissingTable(error, status)) {
+        skipRenames = true;
+        continue;
+      }
       // Transient server errors (5xx, timeouts) get a much higher cap.
       const transient = isTransientServerError(error, status);
       const coded = typeof error.code === "string" && error.code !== "" && !transient;
@@ -427,6 +460,11 @@ async function flushOnce(): Promise<number> {
         continue;
       }
       console.warn("sync failed, will retry", item.table, error.message);
+      // Nothing depends on a rename: hold back only the renames (kept in order) for this pass.
+      if (item.table === RENAMES) {
+        skipRenames = true;
+        continue;
+      }
       break;
     }
     attempts.delete(item.seq!);
@@ -477,7 +515,7 @@ export async function pendingCount() {
 export async function pull(days = 365) {
   if (!supabaseConfigured || !navigator.onLine) return;
   await flush(); // never overwrite unsent local edits
-  if ((await db.outbox.count()) > 0) return;
+  if ((await unsentForPull()) > 0) return;
 
   const supabase = supabaseBrowser();
   const { data: auth } = await supabase.auth.getSession();
@@ -509,7 +547,7 @@ export async function pull(days = 365) {
   const applied = await db.transaction("rw", [db.workouts, db.workout_exercises, db.sets, db.outbox, db.meta], async () => {
     // Re-check inside the transaction: a workout may have been saved and queued
     // while the request was in flight. Any queued item means local is ahead.
-    if ((await db.outbox.count()) > 0) return false;
+    if ((await unsentForPull()) > 0) return false;
     // Another account took the device over while the request was in flight.
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return false;
     const local = await db.workouts.where("started_at").aboveOrEqual(since).toArray();
@@ -553,23 +591,25 @@ const clean = <T>(rows: Record<string, unknown>[] | null, map: (r: Record<string
 
 /**
  * Sync across devices for the rest of the local store: the user's planned days,
- * routines (+ their exercises), measurements and custom exercises.
+ * routines (+ their exercises), measurements, custom exercises and exercise renames.
  *
  * Upsert only: rows on the server are written locally, local rows are never
  * deleted here (a delete made on another device does not remove a row on this
- * one; last write wins, no tombstones). Runs only with an empty outbox, so it
- * never overwrites unsent edits.
- * A table that fails to load is skipped, the others still apply.
+ * one; last write wins, no tombstones). Runs only with an empty outbox (queued
+ * renames aside), so it never overwrites unsent edits. Renames are merged row
+ * by row instead: the later change wins, a reset (no name) included.
+ * A table that fails to load is skipped, the others still apply (so is the
+ * renames table on a server without migration 0006).
  */
 export async function pullTables(): Promise<void> {
   if (!supabaseConfigured || !navigator.onLine) return;
-  if ((await db.outbox.count()) > 0) return;
+  if ((await unsentForPull()) > 0) return;
   const supabase = supabaseBrowser();
   const { data: auth } = await supabase.auth.getSession();
   const uid = auth.session?.user.id;
   if (!uid || !(await claimOwner(uid))) return;
 
-  const [planned, routines, routineExercises, measurements, custom] = await Promise.all([
+  const [planned, routines, routineExercises, measurements, custom, renames] = await Promise.all([
     pullPlannedDays(supabase),
     selectAll(supabase, "routines", "id, name, day_label, source, kind, source_url, platform, thumbnail_url, creator, notes, created_at, split_day_id"),
     selectAll(supabase, "routine_exercises", "id, routine_id, exercise_id, position, target_sets, target_reps"),
@@ -577,6 +617,7 @@ export async function pullTables(): Promise<void> {
     selectAll(supabase, "exercises", "id, name, muscle_groups, secondary_groups, equipment, category, mechanic, force, level, instructions, image_urls, tiktok_url, video_url", (q) =>
       q.eq("owner_id", uid),
     ),
+    selectAll(supabase, RENAMES, "exercise_id, name, updated_at"),
   ]);
 
   const days = clean(planned, plannedDayFromRemote);
@@ -584,12 +625,13 @@ export async function pullTables(): Promise<void> {
   const res = clean(routineExercises, routineExerciseFromRemote);
   const ms = clean(measurements, measurementFromRemote);
   const cs = clean(custom, customExerciseFromRemote);
+  const rn = clean(renames, renameFromRemote);
 
-  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.outbox, db.meta], async () => {
+  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.exercise_renames, db.outbox, db.meta], async () => {
     // Re-check inside the transaction: a write may have been queued meanwhile.
     // Local writes and their queue entries commit together (writeAndQueue), so
     // an empty outbox here means no local edit is newer than the server.
-    if ((await db.outbox.count()) > 0) return false;
+    if ((await unsentForPull()) > 0) return false;
     // Another account took the device over while the requests were in flight.
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return false;
     let queued = false;
@@ -622,6 +664,12 @@ export async function pullTables(): Promise<void> {
       await db.measurements.bulkPut(ms);
     }
     if (cs) await db.custom_exercises.bulkPut(cs);
+    if (rn?.length) {
+      // Row by row, the later change wins: a rename or reset queued here and not
+      // yet sent stays when it is newer (the server will keep it too).
+      const local = await db.exercise_renames.bulkGet(rn.map((r) => r.exercise_id));
+      await db.exercise_renames.bulkPut(rn.filter((r, i) => isNewerRename(r, local[i])));
+    }
     return queued;
   });
   if (queuedLoserDeletes) void flush();

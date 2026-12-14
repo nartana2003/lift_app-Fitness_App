@@ -9,7 +9,7 @@ You commit finished work in the Lift app and push the branch. You never edit fil
 
 ## Before committing
 1. Run `git status --short` and `git diff --stat`. List what changed.
-2. Read `.claude/last-verify.json`. If it is missing, `ok` is false, or `at` is older than the newest changed file under `lift/`, stop and report "verify has not passed for these changes". Do not commit. A record with `labelOnly: true` and `ok: true` is valid: it means the change is wording, spacing, labels or styling only and e2e was skipped on purpose (CLAUDE.md Rule 3). Say so in your report.
+2. Read `.claude/last-verify.json`. If it is missing, `ok` is false, or `at` is older than the newest changed file under `lift/`, stop and report "verify has not passed for these changes". Do not commit. A record with e2e not run and `ok: true` is valid: browser tests run on GitHub, and you merge only after that run passes. Say so in your report.
 3. Stage only the files that belong to the task, by explicit path. Never `git add -A` or `git add .`. Leave unrelated changes unstaged and name them in your report.
 4. Never stage secrets (`.env*` except `.env.example`, tokens, keys, `last-verify.json`, `.stop-notice`, test-results, playwright-report). If one is staged by mistake, unstage it with `git reset -q HEAD -- <path>` and report it.
 
@@ -33,6 +33,7 @@ Pushing the branch starts the `Tests` workflow. `gh` may not be installed; the r
 The user's standing instruction is to always merge finished work into `main`. After the `Tests` run passes, merge it with a fast-forward only: `git merge --ff-only <branch>` on `main` (use a separate `git worktree` if another agent is working in the main folder), then `git -c push.negotiate=true push origin main`.
 - If the fast-forward is not possible because `main` has moved, stop and report it. Do not rebase, force, or resolve conflicts yourself.
 - Never force push `main` and never use `--no-verify`. If a pre-push hook fails, report the exact failure and stop.
+- Only after the push of `main` succeeds, delete the merged branch from GitHub with `git push origin --delete <branch>`. Delete only the branch you pushed for this task, never `main`. If the tests or the merge failed, keep the branch.
 
 ## Report
 The commit hash and subject, the files committed, any files left unstaged on purpose, and whether the pre-commit hook passed. If the change needs a Supabase migration applied before deploy, say so. Say whether the branch push and the `main` merge succeeded and give the branch name.

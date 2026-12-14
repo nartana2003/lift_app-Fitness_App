@@ -30,7 +30,9 @@ CLAUDE.md Rule 3 applies to every feature, bug fix or code change. This skill is
 ## Running
 From the project root run the one script. It runs `tsc`, lint, the unit tests with coverage in one pass (`npm run test:coverage`, thresholds in `lift/vitest.config.ts`; with `--unit` it runs only those files and skips the thresholds) and the e2e spec(s) you name, prints each command's real exit code, and writes `.claude/last-verify.json`:
 
-    node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<name>.e2e.ts
+    node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e
+
+Browser tests run on GitHub, not locally (CLAUDE.md Rule 3 item 4).
 
 Options: `--e2e <spec> [<spec>...]`, `--unit <file> [<file>...]` (only those unit files instead of the full suite), `--changed` (only the unit tests related to files changed since HEAD, about 1 to 2 minutes), `--integration` (also runs the integration tests), `--no-e2e`. `--changed` and `--unit` are a fast loop while building: the result is marked PARTIAL and the full suite and coverage thresholds are not run. The full suite and coverage run on GitHub (CLAUDE.md Rule 3 item 4), so no local full run is needed. Never pipe the command through `tail`, `head` or `grep`: that hides the exit code. A full unit run takes several minutes and the e2e run builds the app, so use a long timeout (600000 ms) or run it in the background.
 

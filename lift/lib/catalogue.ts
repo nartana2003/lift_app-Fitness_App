@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./offline/db";
+import { renameMap } from "./offline/remote";
 import { applyRenames, type Exercise } from "./exercises";
 
 type Catalogue = { list: Exercise[]; byId: Map<string, Exercise> };
@@ -23,7 +24,7 @@ export function loadCatalogue(): Promise<Catalogue> {
 export function useCatalogue() {
   const [base, setBase] = useState<Catalogue | null>(cache);
   const custom = useLiveQuery(() => db.custom_exercises.toArray(), []);
-  const renames = useLiveQuery(async () => ((await db.meta.get("renames"))?.value as Record<string, string> | undefined) ?? {}, []);
+  const renames = useLiveQuery(async () => renameMap(await db.exercise_renames.toArray()), []);
   useEffect(() => {
     if (!base) loadCatalogue().then(setBase);
   }, [base]);

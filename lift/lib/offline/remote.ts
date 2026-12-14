@@ -5,6 +5,7 @@
  */
 import type {
   CustomExerciseRow,
+  ExerciseRenameRow,
   MeasurementRow,
   PlannedDayRow,
   RoutineExerciseRow,
@@ -20,9 +21,13 @@ type Row = Record<string, unknown>;
  * otherwise keep stale on an upsert (PostgREST only updates the columns sent):
  * - exercises: owned by the user, local-only `custom` marker dropped;
  * - planned_days: `was_marked` always explicit (the app deletes the field to clear it); `reminder_time` only when set or cleared (null);
- * - routines: `split_day_id` always explicit (absent = unassigned).
+ * - routines: `split_day_id` always explicit (absent = unassigned);
+ * - exercise_renames: only its own columns, owned by the user, `name` null for a reset.
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
+  if (table === "exercise_renames") {
+    return { user_id: uid, exercise_id: row.exercise_id, name: typeof row.name === "string" && row.name ? row.name : null, updated_at: row.updated_at };
+  }
   if (table === "exercises") {
     const rest: Row = { ...row };
     delete rest.custom;
@@ -197,6 +202,69 @@ export function customExerciseFromRemote(r: Row): CustomExerciseRow | null {
   return out;
 }
 
+// ---------- Exercise renames ----------
+
+/** A valid time as a canonical ISO string (so two rows compare as text and as time), or null. */
+const isoTime = (v: unknown): string | null => {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+};
+
+/** Server exercise_renames row to the local shape (name null = reset), or null when unusable. */
+export function renameFromRemote(r: Row): ExerciseRenameRow | null {
+  const exercise_id = str(r.exercise_id);
+  const updated_at = isoTime(r.updated_at);
+  if (!exercise_id || !updated_at) return null;
+  const name = typeof r.name === "string" && r.name.trim() ? r.name.trim() : null;
+  return { exercise_id, name, updated_at };
+}
+
+/**
+ * True when the server row `incoming` should replace the local `current` for
+ * the same exercise: the later change wins, and a tie goes to the server row
+ * (the server keeps the first of two equal times), so every device converges.
+ */
+export function isNewerRename(incoming: Pick<ExerciseRenameRow, "updated_at">, current: Pick<ExerciseRenameRow, "updated_at"> | undefined): boolean {
+  if (!current) return true;
+  return Date.parse(incoming.updated_at) >= (Date.parse(current.updated_at) || 0);
+}
+
+/** Change time given to renames copied from the old meta key: older than any real change. */
+export const LEGACY_RENAME_TIME = new Date(0).toISOString();
+
+/**
+ * Rows for the renames map the app kept in meta ("renames": exercise id -> name)
+ * before they had their own table: still found in older backups and read once
+ * by the Dexie upgrade. Entries that are not non-empty text are dropped. `at`
+ * becomes their change time (an invalid one counts as the oldest possible).
+ */
+export function legacyRenames(value: unknown, at: unknown): ExerciseRenameRow[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const updated_at = isoTime(at) ?? new Date(0).toISOString();
+  const out: ExerciseRenameRow[] = [];
+  for (const [exercise_id, name] of Object.entries(value as Row)) {
+    if (exercise_id && typeof name === "string" && name.trim()) out.push({ exercise_id, name: name.trim(), updated_at });
+  }
+  return out;
+}
+
+/** The names in effect (exercise id -> name), leaving out resets. */
+export function renameMap(rows: readonly ExerciseRenameRow[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const r of rows) if (r.name) out[r.exercise_id] = r.name;
+  return out;
+}
+
+/**
+ * True when the server has no such table (PostgREST PGRST205, Postgres 42P01,
+ * or HTTP 404): the app was deployed before the migration that adds it.
+ */
+export function isMissingTable(error: { code?: unknown } | null | undefined, status?: number): boolean {
+  const code = typeof error?.code === "string" ? error.code : "";
+  return code === "PGRST205" || code === "42P01" || status === 404;
+}
+
 // ---------- Progress photos ----------
 
 export const PHOTO_BUCKET = "progress-photos";
@@ -310,12 +378,14 @@ export function obsoleteDeadLetters<T extends QueueItem>(
     return typeof v === "string" || typeof v === "number" ? String(v) : null;
   };
   const tableOf = (x: unknown) => (x && typeof x === "object" ? (x as { table?: unknown }).table : undefined);
+  // A rename row is identified by its exercise id (one row per exercise), not an id field.
+  const rowId = (x: unknown) => (tableOf(x) === "exercise_renames" ? field(x, "exercise_id") : field(x, "id"));
   const items = newer.filter((i) => i && typeof i === "object");
   const valid = letters.filter((d) => d && typeof d === "object");
   const key = (table: unknown, id: string) => `${String(table)}\u0000${id}`;
   const same = new Set<string>();
   for (const i of items) {
-    const id = field(i, "id");
+    const id = rowId(i);
     if (id !== null) same.add(key(i.table, id));
   }
   const deleted = (table: SyncTable) => {
@@ -334,7 +404,7 @@ export function obsoleteDeadLetters<T extends QueueItem>(
   const out = new Set<T>();
   for (const d of valid) {
     const t = tableOf(d);
-    const id = field(d, "id");
+    const id = rowId(d);
     const gone =
       (id !== null && same.has(key(t, id))) ||
       (t === "workout_exercises" && (has(delW, field(d, "workout_id")) || has(delWE, id))) ||

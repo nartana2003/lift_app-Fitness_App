@@ -1,6 +1,7 @@
 // Local-first store (IndexedDB via Dexie). All workout writes land here first,
 // then the outbox pushes them to Supabase when online (see sync.ts).
 import Dexie, { type Table } from "dexie";
+import { LEGACY_RENAME_TIME, legacyRenames } from "./remote";
 
 export type WorkoutRow = {
   id: string;
@@ -37,7 +38,16 @@ export type SyncTable =
   | "exercises"
   | "routines"
   | "routine_exercises"
-  | "planned_days";
+  | "planned_days"
+  | "exercise_renames";
+
+/**
+ * The user's own name for an exercise (catalogue or custom), one row per
+ * exercise id. `name` null means reset to the original name: the row is kept
+ * so the reset syncs and an older rename from another device cannot return.
+ * `updated_at` is when the change was made; the later change wins (sync.ts).
+ */
+export type ExerciseRenameRow = { exercise_id: string; name: string | null; updated_at: string };
 
 export type SkipReason = "busy" | "tired" | "sore" | "sick" | "injury" | "travel" | "rest" | "other";
 
@@ -150,6 +160,9 @@ export type ActiveWorkout = {
   exercises: ActiveExercise[];
 };
 
+/** meta key that held the renames map before db version 6 (still found in older backups). */
+export const LEGACY_RENAMES_KEY = "renames";
+
 class LiftDB extends Dexie {
   workouts!: Table<WorkoutRow, string>;
   workout_exercises!: Table<WorkoutExerciseRow, string>;
@@ -163,6 +176,7 @@ class LiftDB extends Dexie {
   routines!: Table<RoutineRow, string>;
   routine_exercises!: Table<RoutineExerciseRow, string>;
   planned_days!: Table<PlannedDayRow, string>;
+  exercise_renames!: Table<ExerciseRenameRow, string>;
 
   constructor() {
     super("lift");
@@ -188,6 +202,25 @@ class LiftDB extends Dexie {
     this.version(5).stores({
       planned_days: "id, &date",
     });
+    // Renames move out of meta ("renames": id -> name) into their own synced
+    // table. In the same upgrade transaction as the meta key's removal, each one
+    // is copied and queued for upload, so it reaches the server whenever an
+    // account syncs this device (now or after a later sign-in). Their change
+    // time is the oldest possible, so a real change made on any device since
+    // (a reset included) always wins over them.
+    this.version(6)
+      .stores({
+        exercise_renames: "exercise_id",
+      })
+      .upgrade(async (tx) => {
+        const rows = legacyRenames((await tx.table("meta").get(LEGACY_RENAMES_KEY))?.value, LEGACY_RENAME_TIME);
+        if (rows.length) {
+          await tx.table("exercise_renames").bulkPut(rows);
+          const at = new Date().toISOString();
+          await tx.table("outbox").bulkAdd(rows.map((row) => ({ table: "exercise_renames", op: "upsert", row: { ...row }, created_at: at })));
+        }
+        await tx.table("meta").delete(LEGACY_RENAMES_KEY);
+      });
   }
 }
 

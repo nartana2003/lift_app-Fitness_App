@@ -5,7 +5,9 @@
 // this device does not already have. It never deletes or overwrites local data.
 import {
   db,
+  LEGACY_RENAMES_KEY,
   type CustomExerciseRow,
+  type ExerciseRenameRow,
   type MeasurementRow,
   type PlannedDayRow,
   type RoutineExerciseRow,
@@ -15,6 +17,7 @@ import {
   type WorkoutExerciseRow,
   type WorkoutRow,
 } from "./offline/db";
+import { legacyRenames } from "./offline/remote";
 import { enqueue } from "./offline/sync";
 
 export const BACKUP_FORMAT = "lift-backup";
@@ -57,8 +60,17 @@ export type BackupTables = {
   routine_exercises: RoutineExerciseRow[];
   planned_days: PlannedDayRow[];
   meta: MetaEntry[];
+  /**
+   * The user's exercise names (named rows only, no resets). Left out of older
+   * files, which keep them as the meta entry "renames" (id -> name) instead.
+   */
+  exercise_renames: ExerciseRenameRow[];
 };
-export type BackupTable = keyof BackupTables;
+/**
+ * The tables counted on the restore screen. Renames are counted under meta
+ * ("Settings and goals") as one entry, as when they were a meta entry.
+ */
+export type BackupTable = Exclude<keyof BackupTables, "exercise_renames">;
 
 export type Backup = { format: typeof BACKUP_FORMAT; version: number; exported_at: string; tables: BackupTables };
 
@@ -113,7 +125,7 @@ export function dataUrlToBlob(url: string): Blob {
 /** Snapshot of all local data. Leaves out the sync outbox, the in-progress workout and secrets. */
 export async function exportBackup(now: Date = new Date()): Promise<Backup> {
   const photos = await db.photos.toArray();
-  const meta = (await db.meta.toArray()).filter((m) => !EXCLUDED_META_KEYS.includes(m.key));
+  const meta = (await db.meta.toArray()).filter((m) => !EXCLUDED_META_KEYS.includes(m.key) && m.key !== LEGACY_RENAMES_KEY);
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -136,6 +148,7 @@ export async function exportBackup(now: Date = new Date()): Promise<Backup> {
       routine_exercises: await db.routine_exercises.toArray(),
       planned_days: await db.planned_days.toArray(),
       meta,
+      exercise_renames: (await db.exercise_renames.toArray()).filter((r) => !!r.name),
     },
   };
 }
@@ -292,8 +305,10 @@ function checkField(v: unknown, kind: Kind): Check {
   }
 }
 
+const RENAME_SCHEMA: Schema = { exercise_id: "string", name: "string", updated_at: "string" };
+
 /** Validate rows against a schema, keeping only known fields. Throws on the first bad row. */
-function checkRows(table: string, raw: unknown, schema: Schema): Record<string, unknown>[] {
+function checkRows(table: string, raw: unknown, schema: Schema, key = "id"): Record<string, unknown>[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new Error(`"${table}" must be a list`);
   const rows = raw.map((r, i) => {
@@ -306,7 +321,7 @@ function checkRows(table: string, raw: unknown, schema: Schema): Record<string, 
     }
     return out;
   });
-  uniqueBy(table, rows, (r) => r.id as string, "id");
+  uniqueBy(table, rows, (r) => r[key] as string, key);
   return rows;
 }
 
@@ -357,7 +372,12 @@ export function parseBackup(text: string): ParseResult {
     });
     uniqueBy("meta", meta, (m) => m.key, "key");
 
-    const tables = { ...rowTables, photos, meta } as unknown as BackupTables;
+    const exercise_renames = checkRows("exercise_renames", t.exercise_renames, RENAME_SCHEMA, "exercise_id");
+    exercise_renames.forEach((r, i) => {
+      if (Number.isNaN(Date.parse(r.updated_at as string))) throw new Error(`exercise_renames row ${i + 1}: "updated_at" is not a date`);
+    });
+
+    const tables = { ...rowTables, photos, meta, exercise_renames } as unknown as BackupTables;
     // Mirrors the local store's own rules: one measurement per type per day, one plan per day.
     uniqueBy("measurements", tables.measurements, (m) => `${m.type} ${m.date}`, "type and date");
     uniqueBy("planned_days", tables.planned_days, (d) => d.date, "date");
@@ -368,8 +388,15 @@ export function parseBackup(text: string): ParseResult {
   }
 }
 
-export const backupCounts = (b: Backup) =>
-  Object.fromEntries(BACKUP_TABLES.map((t) => [t, b.tables[t].length])) as Record<BackupTable, number>;
+/** Whether the file holds exercise names, in the table or (older files) as the meta entry. */
+const hasRenames = (b: Backup) => (b.tables.exercise_renames ?? []).length > 0 || b.tables.meta.some((m) => m.key === LEGACY_RENAMES_KEY);
+
+export const backupCounts = (b: Backup) => {
+  const counts = Object.fromEntries(BACKUP_TABLES.map((t) => [t, b.tables[t].length])) as Record<BackupTable, number>;
+  // Renames count as one settings entry, whichever way the file holds them.
+  counts.meta = b.tables.meta.filter((m) => m.key !== LEGACY_RENAMES_KEY).length + (hasRenames(b) ? 1 : 0);
+  return counts;
+};
 
 // ---------- Import ----------
 
@@ -390,7 +417,12 @@ async function missing<T extends { id: string }>(table: { bulkGet(keys: string[]
  *   workout or routine this import adds, so a local workout never gains extra sets;
  * - a measurement for a type and day already logged here, or a plan for a day
  *   already planned here, is skipped;
- * - settings, goals and other preferences are only added if not set here.
+ * - settings, goals and other preferences are only added if not set here;
+ * - exercise names merge exercise by exercise: a name (or reset) this device
+ *   already has for an exercise wins. Older files hold them as the meta entry
+ *   "renames", which is read the same way and never stored as meta. Each keeps
+ *   its change time (export time for older files), so a newer name on the
+ *   server still wins after sync.
  * Everything is written in one transaction. Importing the same file twice adds
  * nothing the second time.
  */
@@ -415,6 +447,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       db.routine_exercises,
       db.planned_days,
       db.meta,
+      db.exercise_renames,
       db.outbox,
     ],
     async () => {
@@ -442,9 +475,19 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
 
       const meta: MetaEntry[] = [];
       for (const m of t.meta) {
-        if (EXCLUDED_META_KEYS.includes(m.key)) continue;
+        if (EXCLUDED_META_KEYS.includes(m.key) || m.key === LEGACY_RENAMES_KEY) continue;
         if ((await db.meta.get(m.key)) === undefined) meta.push(m);
       }
+
+      // The file's table first, then an older file's meta map for exercises it does not name.
+      const fileRenames = new Map((t.exercise_renames ?? []).map((r) => [r.exercise_id, { ...r, name: r.name?.trim() || null }]));
+      const legacy = t.meta.find((m) => m.key === LEGACY_RENAMES_KEY);
+      for (const r of legacyRenames(legacy?.value, backup.exported_at)) if (!fileRenames.has(r.exercise_id)) fileRenames.set(r.exercise_id, r);
+      const candidates = [...fileRenames.values()].filter((r) => !!r.name);
+      const localRenames = await db.exercise_renames.bulkGet(candidates.map((r) => r.exercise_id));
+      const renames = candidates
+        .filter((_, i) => localRenames[i] === undefined)
+        .map((r) => ({ ...r, updated_at: new Date(Date.parse(r.updated_at)).toISOString() }));
 
       await db.workouts.bulkAdd(workouts);
       await db.workout_exercises.bulkAdd(wes);
@@ -463,6 +506,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         }),
       );
       await db.meta.bulkAdd(meta);
+      await db.exercise_renames.bulkAdd(renames);
 
       const written: Record<BackupTable, unknown[]> = {
         workouts,
@@ -480,6 +524,9 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         added[name] = written[name].length;
         skipped[name] = t[name].length - written[name].length;
       }
+      // Renames are one settings entry (backupCounts): added when any name was.
+      added.meta = meta.length + (renames.length ? 1 : 0);
+      skipped.meta = backupCounts(backup).meta - added.meta;
 
       up("workouts", workouts);
       up("workout_exercises", wes);
@@ -488,6 +535,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       up("routines", routines);
       up("routine_exercises", res);
       up("planned_days", days);
+      up("exercise_renames", renames);
       // A user's own exercises live in the shared `exercises` table; `custom` is a local-only marker.
       for (const c of customs) {
         const row: Record<string, unknown> = { ...c };

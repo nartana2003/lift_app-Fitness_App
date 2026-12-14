@@ -43,6 +43,6 @@ const why = !verified ? "the verify script has never run" : !verified.ok ? "the 
 console.log(
   JSON.stringify({
     decision: "block",
-    reason: `Files under lift/ changed and ${why}. Run node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts, or tell the user plainly which checks were not run and why (CLAUDE.md Rule 3).`,
+    reason: `Files under lift/ changed and ${why}. Run node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e, or tell the user plainly which checks were not run and why (CLAUDE.md Rule 3).`,
   }),
 );

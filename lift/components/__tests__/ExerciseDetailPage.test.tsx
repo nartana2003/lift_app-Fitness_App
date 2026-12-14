@@ -85,7 +85,8 @@ describe("exercise detail page: rename", () => {
     fireEvent.change(input, { target: { value: "  Back Squat  " } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save name" })));
     expect(await screen.findByRole("heading", { level: 1, name: "Back Squat" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    // The sheet closes once the save (local write and sync queue) has finished, which can be just after the heading updates.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText(/Originally/)).toHaveTextContent("Originally “Barbell Squat”");
     // Focus goes back in the sheet's unmount cleanup, which can land after the heading update under load.
     await waitFor(() => expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus());
@@ -128,6 +129,8 @@ describe("exercise detail page: rename", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
     expect(await db.meta.get("renames")).toBeUndefined();
+    expect(await db.exercise_renames.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
   });
 
   it("keeps Tab and Shift+Tab inside the dialog", async () => {
@@ -182,6 +185,18 @@ describe("exercise detail page: rename", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset to “Barbell Squat”" })));
     expect(await screen.findByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
     expect(screen.queryByText(/Originally/)).not.toBeInTheDocument();
+    // The reset is kept as a row with no name, so it syncs to other devices.
+    expect((await db.exercise_renames.get("squat"))?.name).toBeNull();
+  });
+
+  it("shows a rename that arrived from another device (sync writes the table)", async () => {
+    await db.exercise_renames.put({ exercise_id: "squat", name: "Synced Squat", updated_at: "2026-12-01T10:00:00.000Z" });
+    await open("squat");
+    expect(await screen.findByRole("heading", { level: 1, name: "Synced Squat" })).toBeInTheDocument();
+    await act(async () => {
+      await db.exercise_renames.put({ exercise_id: "squat", name: null, updated_at: "2026-12-02T10:00:00.000Z" });
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Barbell Squat" })).toBeInTheDocument();
   });
 
   it("offers no reset for an exercise that was never renamed", async () => {

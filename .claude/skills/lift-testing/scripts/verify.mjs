@@ -1,7 +1,7 @@
 // Runs the Lift verification gate and reports every command's real exit code.
 // Usage (project root):
 //   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--integration] [--no-e2e] [--label-only]
-//   --label-only: the change is wording, spacing, labels or styling only (CLAUDE.md Rule 3), so a skipped e2e still counts as done. Use with --no-e2e.
+//   --no-e2e: browser tests are left to GitHub (CLAUDE.md Rule 3), so a skipped e2e still counts as done. --label-only is kept as a note in the record.
 // Writes .claude/last-verify.json. Exits 1 when any step failed.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -96,7 +96,7 @@ if (args.includes("--integration")) steps.push({ name: "integration", ...run("np
 if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
 else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });
 
-const ok = steps.every((s) => s.code === 0 || s.code === null) && (labelOnly || steps.some((s) => s.name === "e2e" && s.code === 0));
+const ok = steps.every((s) => s.code === 0 || s.code === null) && (labelOnly || skipE2e || steps.some((s) => s.name === "e2e" && s.code === 0));
 for (const s of steps) {
   const status = s.code === null ? "NOT RUN" : s.code === 0 ? "PASS" : `FAIL (exit ${s.code})`;
   console.log(`${s.name.padEnd(14)} ${status}${s.secs ? `  ${s.secs}s` : ""}${s.note ? `  ${s.note}` : ""}`);

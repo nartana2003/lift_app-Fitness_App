@@ -65,6 +65,7 @@ export const ACCOUNT_META_KEYS = [
   "avatar",
   "lyfta_key",
   "lyfta_map",
+  // Renames before db version 6; now the exercise_renames table (cleared with the other tables).
   "renames",
   "plateau_fix_applied",
   "plateau_dismissed",
@@ -102,6 +103,7 @@ async function clearPreviousAccount() {
     db.routines.clear(),
     db.routine_exercises.clear(),
     db.planned_days.clear(),
+    db.exercise_renames.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -151,6 +153,7 @@ async function takeOver(uid: string): Promise<boolean> {
     db.routines,
     db.routine_exercises,
     db.planned_days,
+    db.exercise_renames,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;
