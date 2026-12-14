@@ -314,16 +314,26 @@ describe("exercise detail page: secondary muscles", () => {
   it("shows the secondary muscles after the primary ones", async () => {
     await open("squat");
     await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    const primary = screen.getByRole("group", { name: "Primary muscles" });
+    expect(within(primary).getByText("Primary")).toHaveClass("w-18", "text-xs", "text-muted");
+    expect(within(primary).getByText("Quads")).toHaveClass("chip-on");
     const group = screen.getByRole("group", { name: "Secondary muscles" });
-    expect(within(group).getByText("Secondary")).toBeInTheDocument();
-    expect(within(group).getByText("Glutes")).toBeInTheDocument();
-    expect(screen.getByText("Quads")).toBeInTheDocument();
+    expect(within(group).getByText("Secondary")).toHaveClass("w-18", "text-xs", "text-muted");
+    expect(within(group).getByText("Glutes")).toHaveClass("chip", "text-muted");
+    expect(primary.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not show the equipment", async () => {
+    await open("squat");
+    await screen.findByRole("heading", { level: 1, name: "Barbell Squat" });
+    expect(screen.queryByText("Barbell", { exact: true })).not.toBeInTheDocument();
   });
 
   it("shows nothing extra when there are none", async () => {
     const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
     await open(row.id);
     await screen.findByRole("heading", { level: 1, name: "Cable Kickback" });
+    expect(within(screen.getByRole("group", { name: "Primary muscles" })).getByText("Glutes")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Secondary muscles" })).not.toBeInTheDocument();
     expect(screen.queryByText("Secondary")).not.toBeInTheDocument();
   });

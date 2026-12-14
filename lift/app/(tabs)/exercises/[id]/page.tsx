@@ -270,16 +270,17 @@ export default function ExerciseDetail({
         )}
       </ExerciseDemo>
 
-      <div className="flex flex-wrap gap-2 mt-3">
+      {/* Both labels share a width so the chips line up. */}
+      <div className="flex flex-wrap items-center gap-2 mt-3" role="group" aria-label="Primary muscles">
+        <span className="w-18 text-xs text-muted">Primary</span>
         {ex.muscle_groups.map((m) => (
           <span key={m} className="chip-on">{m}</span>
         ))}
-        <span className="chip text-muted">{ex.equipment}</span>
       </div>
       {/* Secondary muscles count as half a set on Progress; no row when there are none. */}
       {ex.secondary_groups.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 mt-2" role="group" aria-label="Secondary muscles">
-          <span className="text-xs text-muted">Secondary</span>
+          <span className="w-18 text-xs text-muted">Secondary</span>
           {ex.secondary_groups.map((m) => (
             <span key={m} className="chip text-muted">{m}</span>
           ))}
