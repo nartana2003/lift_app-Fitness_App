@@ -595,6 +595,30 @@ async function pullPlannedDays(supabase: Client) {
 const clean = <T>(rows: Record<string, unknown>[] | null, map: (r: Record<string, unknown>) => T | null): T[] | null =>
   rows ? rows.map(map).filter((x): x is T => x !== null) : null;
 
+/** Ids per `.in()` request when fetching pictures: keeps the URL short and each response small. */
+export const MEDIA_BATCH = 50;
+
+/**
+ * Exercise pictures, downloading the photos and covers only for rows that are
+ * missing here or changed later on the server than here (by each row's own
+ * change time, never "newer than the newest local row": device clocks differ).
+ * Null when a request fails.
+ */
+async function pullMedia(supabase: Client) {
+  const heads = clean(await selectAll(supabase, MEDIA, "exercise_id, updated_at"), mediaFromRemote);
+  if (!heads) return null;
+  const local = await db.exercise_media.bulkGet(heads.map((r) => r.exercise_id));
+  const ids = heads.filter((r, i) => !local[i] || !isNewerRename(local[i]!, r)).map((r) => r.exercise_id);
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < ids.length; i += MEDIA_BATCH) {
+    const batch = ids.slice(i, i + MEDIA_BATCH);
+    const got = await selectAll(supabase, MEDIA, "exercise_id, photo, thumbnail_url, video_url, updated_at", (q) => q.in("exercise_id", batch));
+    if (!got) return null;
+    rows.push(...got);
+  }
+  return rows;
+}
+
 /**
  * Sync across devices for the rest of the local store: the user's planned days,
  * routines (+ their exercises), measurements, custom exercises, exercise renames
@@ -626,7 +650,7 @@ export async function pullTables(): Promise<void> {
       q.eq("owner_id", uid),
     ),
     selectAll(supabase, RENAMES, "exercise_id, name, updated_at"),
-    selectAll(supabase, MEDIA, "exercise_id, photo, thumbnail_url, video_url, updated_at"),
+    pullMedia(supabase),
   ]);
 
   const days = clean(planned, plannedDayFromRemote);
@@ -681,7 +705,8 @@ export async function pullTables(): Promise<void> {
       await db.exercise_renames.bulkPut(rn.filter((r, i) => isNewerRename(r, local[i])));
     }
     if (md?.length) {
-      // Pictures merge the same way as renames (isNewerRename compares change times only).
+      // Pictures merge the same way as renames (isNewerRename compares change times only),
+      // against the local rows as they are now: an edit made during the download still wins.
       const local = await db.exercise_media.bulkGet(md.map((r) => r.exercise_id));
       await db.exercise_media.bulkPut(md.filter((r, i) => isNewerRename(r, local[i])));
     }

@@ -17,7 +17,13 @@ const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
 const COVER = "https://p16.tiktokcdn.com/cover.jpg";
 const shrinkPhoto = vi.fn(async (_file: Blob) => PHOTO);
 const fetchLinkThumbnail = vi.fn(async (url: string) => (url.includes("tiktok.com") || url.includes("youtube.com") ? COVER : null));
-vi.mock("@/lib/exerciseMedia", async (importOriginal) => ({ ...(await importOriginal<object>()), shrinkPhoto: (f: Blob) => shrinkPhoto(f) }));
+// Remove runs the real code unless a test holds it back.
+const removeMedia = vi.fn<(id: string) => Promise<void>>();
+vi.mock("@/lib/exerciseMedia", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/exerciseMedia")>();
+  removeMedia.mockImplementation(real.removeExerciseMedia);
+  return { ...real, shrinkPhoto: (f: Blob) => shrinkPhoto(f), removeExerciseMedia: (id: string) => removeMedia(id) };
+});
 vi.mock("@/components/routines/SaveFromLink", async (importOriginal) => ({ ...(await importOriginal<object>()), fetchLinkThumbnail: (u: string) => fetchLinkThumbnail(u) }));
 
 const { default: ExerciseDetail } = await import("@/app/(tabs)/exercises/[id]/page");
@@ -39,6 +45,7 @@ afterAll(() => vi.unstubAllGlobals());
 beforeEach(async () => {
   replace.mockReset();
   shrinkPhoto.mockClear();
+  removeMedia.mockClear();
   fetchLinkThumbnail.mockClear();
   await Promise.all(db.tables.map((t) => t.clear()));
 });
@@ -439,6 +446,56 @@ describe("exercise detail page: your own photo or video", () => {
     fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: "javascript:alert(1)" } });
     expect(within(dialog()).getByText("Paste the full link, starting with https://")).toBeInTheDocument();
     expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  for (const [what, link] of [
+    ["credentials", "https://user:pw@www.tiktok.com/@coach/video/123"],
+    ["over 2048 characters", `https://www.youtube.com/watch?v=${"a".repeat(2048)}`],
+  ] as const) {
+    it(`a web link with ${what} shows the link error and keeps the saved picture and link`, async () => {
+      const saved = { exercise_id: "squat", photo: null, thumbnail_url: COVER, video_url: "https://www.tiktok.com/@coach/video/1", updated_at: "2026-12-01T10:00:00.000Z" };
+      await db.exercise_media.put(saved);
+      await open("squat");
+      fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+      fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: link } });
+      expect(within(dialog()).getByText("Paste the full link, starting with https://")).toBeInTheDocument();
+      expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(await db.exercise_media.get("squat")).toEqual(saved);
+    });
+  }
+
+  it("a failed save shows a message in the sheet and keeps it open", async () => {
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    fireEvent.change(within(dialog()).getByRole("textbox", { name: "Video link" }), { target: { value: "https://www.tiktok.com/@coach/video/123" } });
+    const put = vi.spyOn(db.exercise_media, "put").mockRejectedValueOnce(new Error("quota"));
+    await act(async () => fireEvent.click(within(dialog()).getByRole("button", { name: "Save" })));
+    expect(await within(dialog()).findByRole("alert")).toHaveTextContent("Could not save. Try again.");
+    expect(within(dialog()).getByRole("button", { name: "Save" })).toBeEnabled();
+    put.mockRestore();
+    expect(await db.exercise_media.count()).toBe(0);
+  });
+
+  it("Remove ignores a second tap while it runs and shows a message when it fails", async () => {
+    await db.exercise_media.put({ exercise_id: "squat", photo: PHOTO, thumbnail_url: null, video_url: null, updated_at: "2026-12-01T10:00:00.000Z" });
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    let fail: (e: Error) => void = () => {};
+    removeMedia.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const remove = within(dialog()).getByRole("button", { name: "Remove photo and video" });
+    await act(async () => {
+      fireEvent.click(remove);
+    });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveTextContent("Removing…");
+    await act(async () => {
+      fireEvent.click(remove);
+    });
+    expect(removeMedia).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error("quota")));
+    expect(await within(dialog()).findByRole("alert")).toHaveTextContent("Could not remove. Try again.");
+    expect(within(dialog()).getByRole("button", { name: "Remove photo and video" })).toBeEnabled();
+    expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
   });
 
   it("shows a picture that arrived from another device (sync writes the table)", async () => {

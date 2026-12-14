@@ -14,7 +14,7 @@ import { deleteCustomExercise, isCustomId } from "@/lib/customExercises";
 import { parseLink } from "@/lib/social/oembed";
 import { tiktokAppSearchUrl } from "@/lib/muscles";
 import { removeExerciseMedia, saveExerciseMedia, shrinkPhoto, useExerciseMedia } from "@/lib/exerciseMedia";
-import { hasMedia } from "@/lib/offline/remote";
+import { cleanMediaVideo, hasMedia } from "@/lib/offline/remote";
 import type { ExerciseMediaRow } from "@/lib/offline/db";
 import { fetchLinkThumbnail } from "@/components/routines/SaveFromLink";
 
@@ -90,9 +90,9 @@ function MediaSheet({ exerciseId, current, onClose }: { exerciseId: string; curr
   const fileRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<string | null>(current?.photo ?? null);
   const [link, setLink] = useState(current?.video_url ?? "");
-  const [busy, setBusy] = useState<"photo" | "save" | null>(null);
+  const [busy, setBusy] = useState<"photo" | "save" | "remove" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const linkBad = link.trim() !== "" && !safeHttpUrl(link);
+  const linkBad = link.trim() !== "" && !cleanMediaVideo(link);
   const canSave = !busy && !linkBad && (!!photo || !!link.trim());
 
   return (
@@ -149,9 +149,12 @@ function MediaSheet({ exerciseId, current, onClose }: { exerciseId: string; curr
         disabled={!canSave}
         onClick={async () => {
           setBusy("save");
+          setError(null);
           try {
-            await saveExerciseMedia(exerciseId, { photo, video_url: safeHttpUrl(link) }, fetchLinkThumbnail);
+            await saveExerciseMedia(exerciseId, { photo, video_url: link.trim() || null }, fetchLinkThumbnail);
             onClose();
+          } catch {
+            setError("Could not save. Try again.");
           } finally {
             setBusy(null);
           }
@@ -165,11 +168,19 @@ function MediaSheet({ exerciseId, current, onClose }: { exerciseId: string; curr
           className="btn-ghost w-full text-bad"
           disabled={!!busy}
           onClick={async () => {
-            await removeExerciseMedia(exerciseId);
-            onClose();
+            setBusy("remove");
+            setError(null);
+            try {
+              await removeExerciseMedia(exerciseId);
+              onClose();
+            } catch {
+              setError("Could not remove. Try again.");
+            } finally {
+              setBusy(null);
+            }
           }}
         >
-          Remove photo and video
+          {busy === "remove" ? "Removing…" : "Remove photo and video"}
         </button>
       )}
       <button type="button" className="btn-ghost w-full" onClick={onClose}>

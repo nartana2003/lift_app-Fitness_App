@@ -67,11 +67,33 @@ describe("saveExerciseMedia", () => {
     expect(await db.exercise_media.get("squat")).toMatchObject({ thumbnail_url: null, video_url: TIKTOK });
   });
 
-  it("stores unsafe values as null (no javascript: link, no other data URL, no unsafe cover)", async () => {
-    await saveExerciseMedia("squat", { photo: "data:text/html;base64,PHNjcmlwdD4=", video_url: "javascript:alert(1)" }, async () => COVER);
-    expect(await db.exercise_media.get("squat")).toMatchObject({ photo: null, thumbnail_url: null, video_url: null });
+  it("stores an unsafe cover as null", async () => {
     await saveExerciseMedia("bench", { photo: null, video_url: TIKTOK }, async () => "http://insecure.test/a.jpg");
     expect((await db.exercise_media.get("bench"))?.thumbnail_url).toBeNull();
+  });
+
+  // A link the sheet accepted but the stored-row check rejects used to save as a removal.
+  for (const [what, draft] of [
+    ["a javascript: link", { photo: null, video_url: "javascript:alert(1)" }],
+    ["a link with credentials", { photo: null, video_url: "https://user:pw@www.tiktok.com/@coach/video/1" }],
+    ["a link over 2048 characters", { photo: null, video_url: `https://www.youtube.com/watch?v=${"a".repeat(2048)}` }],
+    ["another kind of data URL", { photo: "data:text/html;base64,PHNjcmlwdD4=", video_url: null }],
+    ["a bad link beside a good photo", { photo: PHOTO, video_url: "https://user:pw@x.test/v" }],
+  ] as const) {
+    it(`rejects ${what} and writes nothing: the saved picture and link stay`, async () => {
+      await saveExerciseMedia("squat", { photo: null, video_url: TIKTOK }, async () => COVER);
+      const before = await db.exercise_media.get("squat");
+      const fetchThumb = vi.fn(async () => COVER);
+      await expect(saveExerciseMedia("squat", draft, fetchThumb)).rejects.toThrow();
+      expect(await db.exercise_media.get("squat")).toEqual(before);
+      expect(await db.outbox.count()).toBe(1);
+      expect(fetchThumb).not.toHaveBeenCalled();
+    });
+  }
+
+  it("an empty or blank link with no photo is still a plain save of nothing", async () => {
+    await saveExerciseMedia("squat", { photo: null, video_url: "   " }, async () => COVER);
+    expect(await db.exercise_media.get("squat")).toMatchObject({ photo: null, thumbnail_url: null, video_url: null });
   });
 
   it("a change made here beats a row from a device whose clock runs ahead", async () => {

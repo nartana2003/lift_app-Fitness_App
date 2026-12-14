@@ -32,7 +32,9 @@ async function writeMedia(id: string, fields: Omit<ExerciseMediaRow, "exercise_i
  * Save the user's photo (a small data URL, see shrinkPhoto) and video link for
  * any exercise. Without a photo, the link's cover is fetched with
  * `fetchThumbnail` (offline or Instagram: none) and kept while the link stays
- * the same; with a photo it is not needed, as the photo always wins.
+ * the same; with a photo it is not needed, as the photo always wins. Throws,
+ * writing nothing, when a photo or link is given but is not safe to store
+ * (check links with cleanMediaVideo first), so a bad input never saves as a removal.
  */
 export async function saveExerciseMedia(
   id: string,
@@ -41,6 +43,7 @@ export async function saveExerciseMedia(
 ): Promise<void> {
   const photo = cleanMediaPhoto(draft.photo);
   const video_url = cleanMediaVideo(draft.video_url);
+  if ((draft.photo && !photo) || (draft.video_url?.trim() && !video_url)) throw new Error("The photo or link cannot be saved");
   const current = await db.exercise_media.get(id);
   let thumbnail_url: string | null = null;
   if (video_url && current?.video_url === video_url && current.thumbnail_url) thumbnail_url = current.thumbnail_url;

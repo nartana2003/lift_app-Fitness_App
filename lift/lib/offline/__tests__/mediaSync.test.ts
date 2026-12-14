@@ -16,6 +16,10 @@ const server = vi.hoisted(() => {
     /** Writes to these tables fail with this error. */
     failing: new Map<string, { code: string; message: string; status: number }>(),
     calls: [] as string[],
+    /** Reads, as "table|columns|ids filtered on" (ids only for an .in() filter). */
+    selects: [] as string[],
+    /** .in() reads of these tables fail. */
+    failingIn: new Set<string>(),
   };
   const PER_EXERCISE = ["exercise_renames", "exercise_media"];
   const table = (name: string) => {
@@ -24,20 +28,27 @@ const server = vi.hoisted(() => {
   };
   const keyOf = (name: string, row: Record<string, unknown>) => (PER_EXERCISE.includes(name) ? `${row.user_id}|${row.exercise_id}` : String(row.id));
   const missing = (name: string) => ({ error: { code: "PGRST205", message: `Could not find the table 'public.${name}'` }, status: 404 });
-  const query = (name: string): Record<string, unknown> => ({
-    eq: () => query(name),
-    gte: () => query(name),
-    order: () => query(name),
+  const query = (name: string, columns = "*", inFilter?: [string, string[]]): Record<string, unknown> => ({
+    eq: () => query(name, columns, inFilter),
+    gte: () => query(name, columns, inFilter),
+    order: () => query(name, columns, inFilter),
+    in: (col: string, vals: string[]) => query(name, columns, [col, vals]),
     then: async (ok: (v: unknown) => unknown) => {
+      state.selects.push(`${name}|${columns}|${inFilter ? inFilter[1].join(",") : ""}`);
       if (state.missing.has(name)) return ok({ data: null, ...missing(name) });
-      const data = [...table(name).values()].map((r) => (name === "workouts" ? { ...r, workout_exercises: [] } : { ...r }));
+      if (inFilter && state.failingIn.has(name)) return ok({ data: null, error: { code: "", message: "bad gateway" }, status: 502 });
+      let rows = [...table(name).values()];
+      if (inFilter) rows = rows.filter((r) => inFilter[1].includes(r[inFilter[0]] as string));
+      // Only the asked columns come back, as from PostgREST (the joined workout children aside).
+      const pick = (r: Record<string, unknown>) => (columns.includes("(") || columns === "*" ? { ...r } : Object.fromEntries(columns.split(",").map((c) => c.trim()).map((c) => [c, r[c]])));
+      const data = rows.map((r) => (name === "workouts" ? { ...r, workout_exercises: [] } : pick(r)));
       return ok({ data, error: null });
     },
   });
   const client = {
     auth: { getSession: async () => ({ data: { session: { user: { id: state.uid } } } }) },
     from: (name: string) => ({
-      select: () => query(name),
+      select: (columns?: string) => query(name, columns),
       upsert: async (row: Record<string, unknown>) => {
         state.calls.push(`upsert ${name}`);
         if (state.missing.has(name)) return missing(name);
@@ -95,6 +106,8 @@ beforeEach(async () => {
   server.state.missing.clear();
   server.state.failing.clear();
   server.state.calls = [];
+  server.state.selects = [];
+  server.state.failingIn.clear();
   net.onLine = true;
   await Promise.all(db.tables.map((t) => t.clear()));
   await db.meta.put({ key: owner.OWNER_KEY, value: UID });
@@ -265,6 +278,60 @@ describe("pull", () => {
     expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
     await settle();
     expect(serverMedia("squat")?.photo).toBe(PHOTO);
+  });
+
+  const MEDIA_COLUMNS = "exercise_id, photo, thumbnail_url, video_url, updated_at";
+  const mediaReads = () => server.state.selects.filter((q) => q.startsWith("exercise_media|"));
+
+  it("downloads photos only for rows changed on the server: none when nothing changed", async () => {
+    putServerMedia("squat", { photo: PHOTO }, "2026-12-01T10:00:00+00:00");
+    putServerMedia("bench", { video_url: TIKTOK }, "2026-12-01T10:00:00+00:00");
+    await pullTables();
+    expect(mediaReads()).toEqual(["exercise_media|exercise_id, updated_at|", `exercise_media|${MEDIA_COLUMNS}|squat,bench`]);
+
+    server.state.selects = [];
+    await pullTables();
+    expect(mediaReads()).toEqual(["exercise_media|exercise_id, updated_at|"]);
+
+    putServerMedia("bench", { photo: PHOTO }, "2026-12-02T10:00:00+00:00");
+    server.state.selects = [];
+    await pullTables();
+    expect(mediaReads()).toEqual(["exercise_media|exercise_id, updated_at|", `exercise_media|${MEDIA_COLUMNS}|bench`]);
+    expect((await db.exercise_media.get("bench"))?.photo).toBe(PHOTO);
+    expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
+  });
+
+  it("compares each row's own change time, so a device whose clock runs ahead still gets older rows it lacks", async () => {
+    await db.exercise_media.put({ exercise_id: "squat", photo: PHOTO, thumbnail_url: null, video_url: null, updated_at: "2027-06-01T10:00:00.000Z" });
+    putServerMedia("squat", {}, "2026-12-01T10:00:00+00:00");
+    putServerMedia("bench", { video_url: TIKTOK }, "2026-12-01T10:00:00+00:00");
+    await pullTables();
+    expect(mediaReads()[1]).toBe(`exercise_media|${MEDIA_COLUMNS}|bench`);
+    expect((await db.exercise_media.get("bench"))?.video_url).toBe(TIKTOK);
+    expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
+  });
+
+  it("asks for many rows in batches and brings them all", async () => {
+    const { MEDIA_BATCH } = await import("../sync");
+    const ids = Array.from({ length: MEDIA_BATCH * 2 + 1 }, (_, i) => `custom-${i}`);
+    for (const id of ids) putServerMedia(id, { video_url: TIKTOK }, "2026-12-01T10:00:00+00:00");
+    await pullTables();
+    const batches = mediaReads().slice(1).map((q) => q.split("|")[2].split(","));
+    expect(batches.map((b) => b.length)).toEqual([MEDIA_BATCH, MEDIA_BATCH, 1]);
+    expect(batches.flat()).toEqual(ids);
+    expect(await db.exercise_media.count()).toBe(ids.length);
+  });
+
+  it("a failed photo download applies no picture but the other tables still apply", async () => {
+    server.state.failingIn.add("exercise_media");
+    putServerMedia("squat", { photo: PHOTO }, "2026-12-01T10:00:00+00:00");
+    server.table("measurements").set("m1", { id: "m1", type: "body_weight", value: 80, date: "2026-12-01" });
+    await pullTables();
+    expect(await db.exercise_media.count()).toBe(0);
+    expect(await db.measurements.get("m1")).toBeTruthy();
+    server.state.failingIn.clear();
+    await pullTables();
+    expect((await db.exercise_media.get("squat"))?.photo).toBe(PHOTO);
   });
 
   it("without the pictures table the other tables still apply", async () => {
