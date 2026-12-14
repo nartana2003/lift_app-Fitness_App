@@ -9,7 +9,7 @@ Read before writing or judging any UI. The source of truth for colours is `lift/
 
 ## Rules (from CLAUDE.md)
 - White background, black accent, monochrome greys for everything else. Use only the token classes (`bg-bg`, `bg-surface`, `bg-surface-2`, `border-border`, `text-text`, `text-muted`, `bg-accent`, `text-accent-ink`). Never a raw hex or a Tailwind palette colour such as `bg-green-500`.
-- No green, no pink, no other accent. No gradients. No heatmap on Progress.
+- No green, no pink, no other accent. No gradients. No heatmap on Progress. A new colour is allowed only when the user asked for it and approved it in a mockup (`ui-mockup` skill); add it as a token and list it here.
 - Status colours exist only as tokens: `text-warn` (amber) for warnings and messages, `text-bad` (red) for destructive or error. Do not add more.
 - Dark theme is monochrome and switched by `data-theme="dark"`; tokens already cover it, so never hard-code light-only colours.
 - Never use emojis: not in UI text, graphics, code comments, commit messages or docs. Graphics are inline SVG (see existing icons, `strokeWidth` 1.8 to 2.2, `strokeLinecap="round"`) or the existing icon components.
