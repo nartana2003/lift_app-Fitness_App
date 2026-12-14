@@ -105,7 +105,7 @@ describe("SessionLog", () => {
     fireEvent.click(screen.getByRole("button", { name: /History/ }));
     const rows = within(screen.getByRole("list")).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    expect(rows.map((li) => li.textContent!.match(/\d+×20/)![0])).toEqual(["10×20", "9×20", "8×20"]);
+    expect(rows.map((li) => li.lastElementChild!.textContent)).toEqual(["10×20", "9×20", "8×20"]);
   });
 });
 
