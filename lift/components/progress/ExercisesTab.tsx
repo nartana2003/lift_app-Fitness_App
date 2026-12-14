@@ -43,7 +43,7 @@ export function ExercisesTab() {
           return (
             <li key={r.exercise_id}>
               <button className="card w-full flex items-center gap-3 p-2.5 text-left" onClick={() => setOpen(r.exercise_id)}>
-                <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} small />
+                <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} muscle={ex?.muscle_groups[0]} small />
                 <span className="flex-1 min-w-0">
                   <span className="block font-semibold truncate">{ex?.name ?? r.exercise_id}</span>
                   <span className="block text-xs text-muted truncate">
@@ -89,7 +89,7 @@ function ExerciseProgressModal({ exerciseId, onClose }: { exerciseId: string; on
           <button className="size-9 rounded-full bg-surface-2 text-lg" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <div className="flex items-center gap-3 mb-3">
-          <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} small />
+          <ExerciseDemo urls={ex?.image_urls.slice(0, 1) ?? []} alt={ex?.name ?? ""} muscle={ex?.muscle_groups[0]} small />
           <p className="text-sm text-muted">{ex?.muscle_groups.join(", ")}</p>
         </div>
 

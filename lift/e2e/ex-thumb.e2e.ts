@@ -2,7 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 
 // Exercises created from a TikTok or Instagram link: the original-video button
 // names the platform, the video's thumbnail is the exercise picture, and a
-// custom exercise can be deleted. The details route is stubbed for the UI
+// custom exercise can be deleted. Without a picture, the muscle figure stands
+// in on the exercise page and in the grid. The details route is stubbed for the UI
 // flows; the last two tests call the real route.
 const PIXEL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -45,10 +46,30 @@ test("instagram: platform button, thumbnail picture, delete", async ({ page }) =
   await deleteIt(page);
 });
 
-test("instagram without a thumbnail still saves and shows the button", async ({ page }) => {
+test("instagram without a thumbnail still saves, shows the button and the muscle figure", async ({ page }) => {
   await createFromLink(page, "E2E Insta plain", INSTAGRAM, { platform: "instagram", manual: true });
   await expect(page.getByRole("link", { name: "Watch original Instagram video" })).toBeVisible();
   await expect(page.locator(`img[alt="E2E Insta plain"]`)).toHaveCount(0);
+
+  // The figure fills about 90% of the 4:3 box on the exercise page.
+  const fills = async (name: string) => {
+    const tile = page.getByRole("img", { name: `No photo of ${name}` });
+    await expect(tile.locator("svg")).toBeVisible();
+    const outer = (await tile.boundingBox())!;
+    const figure = (await tile.locator("svg").boundingBox())!;
+    expect(figure.height / outer.height).toBeGreaterThan(0.8);
+    expect(figure.height / outer.height).toBeLessThanOrEqual(0.92);
+    return outer;
+  };
+  const hero = await fills("E2E Insta plain");
+  expect(hero.width / hero.height).toBeCloseTo(4 / 3, 1);
+
+  // And the square picture area of its card in the grid.
+  await page.goto("/exercises");
+  await page.waitForLoadState("networkidle");
+  await page.getByPlaceholder("Search for exercises").fill("E2E Insta plain");
+  const square = await fills("E2E Insta plain");
+  expect(square.width / square.height).toBeCloseTo(1, 1);
 });
 
 test("a built-in exercise has no delete button", async ({ page }) => {
