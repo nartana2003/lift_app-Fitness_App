@@ -124,7 +124,6 @@ export default function ExerciseDetail({
           </button>
         }
       />
-      {ex.original_name && <p className="text-xs text-muted -mt-2 mb-2">Originally &ldquo;{ex.original_name}&rdquo;</p>}
       <ExerciseDemo urls={ex.image_urls} alt={ex.name} muscle={ex.muscle_groups[0]} />
 
       <div className="flex flex-wrap gap-2 mt-3">
@@ -224,7 +223,19 @@ export default function ExerciseDetail({
               }
             }}
           />
-          <p className="text-xs text-muted">Only the name changes. The photos, muscles and history stay the same, and search still finds it by its original name.</p>
+          <p className="text-xs text-muted">{ex.original_name ? `Original: ${ex.original_name}` : "Only the name changes."}</p>
+          {ex.original_name && (
+            <button
+              type="button"
+              className="btn-ghost w-full"
+              onClick={async () => {
+                await renameExercise(ex.id, null);
+                setRenaming(false);
+              }}
+            >
+              Reset to original
+            </button>
+          )}
           <button
             type="button"
             className="btn-primary w-full"
@@ -236,18 +247,6 @@ export default function ExerciseDetail({
           >
             Save name
           </button>
-          {ex.original_name && (
-            <button
-              type="button"
-              className="btn-ghost w-full"
-              onClick={async () => {
-                await renameExercise(ex.id, null);
-                setRenaming(false);
-              }}
-            >
-              Reset to &ldquo;{ex.original_name}&rdquo;
-            </button>
-          )}
           <button type="button" className="btn-ghost w-full" onClick={closeRename}>
             Cancel
           </button>
