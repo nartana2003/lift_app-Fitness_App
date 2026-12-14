@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/offline/db";
 import { useCatalogue } from "@/lib/catalogue";
-import { addExercises, discardWorkout, finishWorkout, runningStopwatch } from "@/lib/workout";
+import { addExercises, discardWorkout, finishWorkout, stopwatchSetSaved } from "@/lib/workout";
 import { restTimer, fmtClock } from "@/lib/restTimer";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
@@ -38,6 +38,8 @@ export default function WorkoutPage() {
   const [picker, setPicker] = useState(false);
   const [pr, setPr] = useState<{ title: string; detail: string } | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
+  // Read when Finish is tapped: a stopwatch running then (with at least 1 s) has its set saved too.
+  const [runSaved, setRunSaved] = useState(false);
   const [saveRoutine, setSaveRoutine] = useState<{ exercises: RoutineExerciseInput[]; name: string } | null>(null);
   // Finish sheet: progress photos and "save as routine" for the saved workout.
   const [photosFor, setPhotosFor] = useState<string | null>(null);
@@ -66,8 +68,6 @@ export default function WorkoutPage() {
   }
 
   const doneSets = active.exercises.flatMap((e) => e.sets).filter((s) => s.done).length;
-  // A stopwatch still running when the workout is finished is stopped and its set saved (finishWorkout).
-  const running = runningStopwatch(active) !== null;
   const volume = active.exercises
     .flatMap((e) => e.sets)
     .filter((s) => s.done && !s.is_warmup)
@@ -105,7 +105,11 @@ export default function WorkoutPage() {
             <p>{doneSets} sets</p>
             <p>{Math.round(dispNum(volume, unit)).toLocaleString()} {unit}</p>
           </div>
-          <button className="btn-primary py-2" onClick={() => setConfirmFinish(true)}>Finish</button>
+          <button className="btn-primary py-2" onClick={() => {
+              // A stopwatch still running at Finish is stopped and its set saved (finishWorkout), unless it has nothing on it yet.
+              setRunSaved(stopwatchSetSaved(active));
+              setConfirmFinish(true);
+            }}>Finish</button>
         </div>
       </header>
 
@@ -173,9 +177,9 @@ export default function WorkoutPage() {
           <div className="w-full max-w-lg mx-auto card rounded-b-none p-5 pb-safe space-y-3" onClick={(e) => e.stopPropagation()}>
             <h2 className="text-lg font-semibold">Finish workout?</h2>
             <p className="text-sm text-muted">
-              {doneSets + (running ? 1 : 0)} completed sets will be saved.
-              {running && " The running timer is stopped and its set saved."}
-              {active.exercises.some((e) => e.sets.some((s) => !s.done && s.timer_from == null)) && " Unticked sets are dropped."}
+              {doneSets + (runSaved ? 1 : 0)} completed sets will be saved.
+              {runSaved && " The running timer is stopped and its set saved."}
+              {active.exercises.some((e) => e.sets.some((s) => !s.done && !(runSaved && s.timer_from != null))) && " Unticked sets are dropped."}
             </p>
             <button className="btn-primary w-full" onClick={finish}>Save workout</button>
             <button className="btn-ghost w-full" onClick={() => setConfirmFinish(false)}>Keep going</button>

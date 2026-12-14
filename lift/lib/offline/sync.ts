@@ -519,6 +519,12 @@ export async function pendingCount() {
 
 const SET_COLUMNS = "id, workout_exercise_id, set_no, reps, weight, is_warmup, rir, completed_at";
 
+/** The server has no cardio columns yet (migration 0008 not applied): undefined column, or a message naming one. */
+export function isMissingCardioColumn(error: { code?: unknown; message?: unknown } | null | undefined): boolean {
+  if (!error) return false;
+  return error.code === "42703" || (typeof error.message === "string" && /duration_sec|distance_km/.test(error.message));
+}
+
 /**
  * A pulled set as stored locally: numeric columns as numbers, and the cardio
  * fields kept only when the set has one (strength sets stay as before).
@@ -551,7 +557,8 @@ export async function pull(days = 365) {
       .order("started_at", { ascending: false });
   // Cardio time and distance (migration 0008); a server without those columns still returns the rest.
   let { data, error } = await fetchWorkouts(`${SET_COLUMNS}, duration_sec, distance_km`);
-  if (error) ({ data, error } = await fetchWorkouts(SET_COLUMNS));
+  // Only a missing column means that; any other error leaves the local rows as they are.
+  if (isMissingCardioColumn(error)) ({ data, error } = await fetchWorkouts(SET_COLUMNS));
   if (error || !data) return;
 
   type Pulled = WorkoutRow & { workout_exercises: (WorkoutExerciseRow & { sets: SetRow[] })[] };

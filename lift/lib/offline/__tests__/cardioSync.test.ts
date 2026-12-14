@@ -12,10 +12,13 @@ const server = vi.hoisted(() => {
     selects: [] as string[],
     upserts: [] as { table: string; row: Record<string, unknown> }[],
     workouts: [] as Record<string, unknown>[],
+    /** Error every workouts pull returns (a server fault, not a missing column). */
+    pullError: null as null | { code: string; message: string },
   };
   const pulled = (cols: string) => {
     const run = async () => {
       state.selects.push(cols);
+      if (state.pullError) return { data: null, error: state.pullError };
       if (!state.migrated && cols.includes("duration_sec")) return { data: null, error: { code: "42703", message: "column sets_1.duration_sec does not exist" } };
       const withCardio = cols.includes("duration_sec");
       const data = state.workouts.map((w) => ({
@@ -54,6 +57,10 @@ const server = vi.hoisted(() => {
     from: (name: string) => ({
       select: (cols: string) => (name === "workouts" ? pulled(cols) : empty()),
       upsert: async (row: Record<string, unknown>) => {
+        // PostgREST on a server without 0008: an upsert naming a cardio column is refused.
+        if (!state.migrated && name === "sets" && ("duration_sec" in row || "distance_km" in row)) {
+          return { error: { code: "PGRST204", message: "Could not find the 'duration_sec' column of 'sets' in the schema cache" } };
+        }
         state.upserts.push({ table: name, row });
         return { error: null };
       },
@@ -69,7 +76,7 @@ vi.stubGlobal("navigator", { onLine: true });
 vi.stubGlobal("window", new EventTarget());
 
 const { db } = await import("../db");
-const { flush, pull, setFromRemote } = await import("../sync");
+const { deadLetters, enqueue, flush, isMissingCardioColumn, pendingCount, pull, setFromRemote } = await import("../sync");
 
 afterAll(() => vi.unstubAllGlobals());
 
@@ -93,6 +100,17 @@ beforeEach(async () => {
   server.state.selects = [];
   server.state.upserts = [];
   server.state.workouts = [];
+  server.state.pullError = null;
+});
+
+describe("isMissingCardioColumn", () => {
+  it("is true only for an undefined column or a message naming a cardio column", () => {
+    expect(isMissingCardioColumn({ code: "42703", message: "column sets_1.duration_sec does not exist" })).toBe(true);
+    expect(isMissingCardioColumn({ code: "PGRST100", message: "failed to parse distance_km" })).toBe(true);
+    expect(isMissingCardioColumn({ code: "57014", message: "canceling statement due to statement timeout" })).toBe(false);
+    expect(isMissingCardioColumn({ code: "PGRST301", message: "JWT expired" })).toBe(false);
+    expect(isMissingCardioColumn(null)).toBe(false);
+  });
 });
 
 describe("setFromRemote", () => {
@@ -135,9 +153,50 @@ describe("pull", () => {
   });
 });
 
+describe("pull errors", () => {
+  it("any other error does not fall back and leaves the local rows as they are", async () => {
+    const started = new Date(Date.now() - 3 * 864e5).toISOString();
+    await db.workouts.put({ id: "local-w", started_at: started, ended_at: started, notes: null, routine_id: null });
+    server.state.pullError = { code: "57014", message: "canceling statement due to statement timeout" };
+    await pull();
+    expect(server.state.selects).toHaveLength(1);
+    expect(await db.workouts.get("local-w")).toBeTruthy();
+  });
+});
+
+describe("upload to a server without migration 0008", () => {
+  it("dead-letters the cardio set, keeps the local row, and pull does not delete the workout", async () => {
+    server.state.migrated = false;
+    const started = new Date(Date.now() - 3 * 864e5).toISOString();
+    const workout = { id: "w-c", started_at: started, ended_at: started, notes: null, routine_id: null };
+    const we = { id: "we-c", workout_id: "w-c", exercise_id: "Recumbent_Bike", position: 0 };
+    const set = { id: "s-c", ...base, workout_exercise_id: "we-c", duration_sec: 1200, distance_km: 6.2 };
+    await db.workouts.put(workout);
+    await db.workout_exercises.put(we);
+    await db.sets.put(set);
+    await enqueue([
+      { table: "workouts", op: "upsert", row: workout },
+      { table: "workout_exercises", op: "upsert", row: we },
+      { table: "sets", op: "upsert", row: set },
+    ]);
+    await flush();
+    expect(server.state.upserts.map((u) => u.table)).toEqual(["workouts", "workout_exercises"]);
+    const letters = await deadLetters();
+    expect(letters).toHaveLength(1);
+    expect(letters[0]).toMatchObject({ table: "sets", code: "PGRST204", row: { id: "s-c" } });
+    expect(await pendingCount()).toBe(0);
+    expect(await db.sets.get("s-c")).toMatchObject({ duration_sec: 1200, distance_km: 6.2 });
+
+    // The server has nothing for this window (as if another device deleted it): the dead letter still protects it.
+    server.state.workouts = [];
+    await pull();
+    expect(await db.workouts.get("w-c")).toBeTruthy();
+    expect(await db.sets.get("s-c")).toBeTruthy();
+  });
+});
+
 describe("upload", () => {
   it("sends the cardio fields with a cardio set and leaves them out of a strength set", async () => {
-    const { enqueue } = await import("../sync");
     await enqueue([
       { table: "sets", op: "upsert", row: { id: "c1", ...base, duration_sec: 1200, distance_km: null } },
       { table: "sets", op: "upsert", row: { id: "s1", ...base, reps: 8, weight: 40 } },

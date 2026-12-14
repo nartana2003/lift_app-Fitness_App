@@ -66,6 +66,14 @@ describe("period stats", () => {
     expect(s.volume).toBe(1500);
   });
 
+  it("does not credit cardio logged as time and distance to muscles; older cardio as kg x reps still counts", () => {
+    const x = w("a", at(2026, 10, 12), 0, 60, 0, "bike");
+    x.exercises[0].sets.push({ reps: 0, weight: 0, duration_sec: 1200, distance_km: 6 }, { reps: 20, weight: 0 });
+    const s = periodStats([x], new Date(2026, 9, 12), new Date(2026, 9, 19), () => ["Quads"]);
+    expect(s.sets_by_muscle).toEqual({ Quads: 1 });
+    expect(s.sessions).toBe(1);
+  });
+
   it("excludes workouts outside the range", () => {
     const s = periodStats([w("a", at(2026, 10, 5), 1)], new Date(2026, 9, 12), new Date(2026, 9, 19), () => ["Chest"]);
     expect(s.sessions).toBe(0);

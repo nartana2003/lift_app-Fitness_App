@@ -10,6 +10,7 @@ import {
   startStopwatch,
   startWorkout,
   stopStopwatch,
+  stopwatchSetSaved,
   swapExercise,
   toggleSetDone,
   updateSet,
@@ -62,6 +63,67 @@ describe("cardio card", () => {
     await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
     await swapExercise((await card()).id, RUN);
     expect((await card()).sets).toHaveLength(1);
+  });
+});
+
+describe("swap from a cardio exercise", () => {
+  it("keeps a running stopwatch's time as a ticked set under the old exercise", async () => {
+    await startWorkout({ exercises: [{ exercise_id: BIKE }] });
+    const ex = await card();
+    await startStopwatch(ex.id, ex.sets[0].id, Date.now() - 60_000);
+    await swapExercise(ex.id, RUN);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual([BIKE, RUN]);
+    expect(w.exercises[0].sets).toHaveLength(1);
+    expect(w.exercises[0].sets[0]).toMatchObject({ done: true });
+    expect(w.exercises[0].sets[0].duration_sec).toBeGreaterThanOrEqual(60);
+    expect(w.exercises[0].sets[0].timer_from).toBeUndefined();
+    expect(runningStopwatch(w)).toBeNull();
+  });
+
+  it("keeps an unticked time too, and drops an empty set or a stopwatch under 1 s", async () => {
+    await startWorkout({ exercises: [{ exercise_id: BIKE }] });
+    let ex = await card();
+    await addSet(ex.id);
+    await addSet(ex.id);
+    ex = await card();
+    await updateSet(ex.id, ex.sets[0].id, { duration_sec: 300 });
+    await startStopwatch(ex.id, ex.sets[2].id, Date.now());
+    await swapExercise(ex.id, SQUAT);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual([BIKE, SQUAT]);
+    expect(w.exercises[0].sets.map((s) => [s.id, s.done, s.duration_sec])).toEqual([[ex.sets[0].id, true, 300]]);
+    expect(runningStopwatch(w)).toBeNull();
+  });
+
+  it("a strength swap is unchanged: unticked sets are replaced (regression)", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
+    const ex = await card();
+    await updateSet(ex.id, ex.sets[0].id, { weight: 60, reps: 5 });
+    await swapExercise(ex.id, "Barbell_Deadlift");
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual(["Barbell_Deadlift"]);
+  });
+});
+
+describe("stopwatchSetSaved", () => {
+  it("is true when a running stopwatch has at least 1 s, a distance or reps", async () => {
+    await startWorkout({ exercises: [{ exercise_id: BIKE }] });
+    const ex = await card();
+    expect(stopwatchSetSaved((await getActive())!, T0)).toBe(false); // none running
+    await startStopwatch(ex.id, ex.sets[0].id, T0);
+    expect(stopwatchSetSaved((await getActive())!, T0 + 999)).toBe(false);
+    expect(stopwatchSetSaved((await getActive())!, T0 + 1000)).toBe(true);
+    await updateSet(ex.id, ex.sets[0].id, { distance_km: 1 });
+    expect(stopwatchSetSaved((await getActive())!, T0 + 10)).toBe(true);
+  });
+
+  it("finishing with a stopwatch under 1 s and nothing else on the set saves nothing", async () => {
+    await startWorkout({ exercises: [{ exercise_id: BIKE }] });
+    const ex = await card();
+    await startStopwatch(ex.id, ex.sets[0].id, Date.now() + 5000);
+    expect(await finishWorkout()).toBeNull();
+    expect(await lastSession(BIKE)).toBeUndefined();
   });
 });
 

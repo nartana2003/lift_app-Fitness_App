@@ -191,6 +191,14 @@ export const runningStopwatch = (w: Pick<ActiveWorkout, "exercises">): { exId: s
   return null;
 };
 
+/** True when Finish at `now` would save the set a stopwatch is running on (it has at least 1 s, a distance or reps). */
+export function stopwatchSetSaved(w: Pick<ActiveWorkout, "exercises">, now = Date.now()): boolean {
+  for (const e of w.exercises)
+    for (const s of e.sets)
+      if (s.timer_from != null) return elapsedSec(s.timer_from, now) >= 1 || num(s.distance_km) > 0 || num(s.reps) > 0;
+  return false;
+}
+
 /**
  * Persist the finished workout locally + queue for sync. Only ticked sets are
  * saved, plus the set a stopwatch is still running on: it is stopped and ticked
@@ -287,6 +295,17 @@ export async function setRestSec(exerciseId: string | null, sec: number) {
 
 /** Replace an exercise in the live workout, keeping any sets already ticked off. */
 export async function swapExercise(exId: string, newExerciseId: string) {
+  const before = (await getActive())?.exercises.find((e) => e.id === exId);
+  if (!before) return;
+  // Cardio time is never lost to a swap: a running stopwatch or an unticked time is ticked
+  // first (records included), as Finish does, so it is kept with the other finished sets.
+  if (isCardio(before.exercise_id)) {
+    const now = Date.now();
+    for (const s of before.sets) {
+      const timed = s.timer_from != null ? elapsedSec(s.timer_from, now) >= 1 : num(s.duration_sec) > 0;
+      if (!s.done && timed) await toggleSetDone(exId, s.id, now);
+    }
+  }
   const w = await getActive();
   const ex = w?.exercises.find((e) => e.id === exId);
   if (!ex) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { elapsedSec, fmtDuration, MAX_DISTANCE_KM, parseDuration } from "@/lib/cardio";
 
 /**
@@ -109,16 +109,25 @@ export function DistanceInput({
   );
 }
 
-/** Current time of a running stopwatch, re-rendered every second. */
+/**
+ * Current time of a running stopwatch. The clock is read on every render (so
+ * the first render after Start is already right, never a stale value) and
+ * checked every 250 ms so the shown second turns over on time.
+ */
 export function useStopwatch(from: number | undefined): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (from == null) return;
-    // Ticks often so the shown second turns over on time; the value comes from the clock, never a counter.
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
-  }, [from]);
-  return from == null ? 0 : elapsedSec(from, now);
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (from == null) return () => {};
+      const t = setInterval(onChange, 250);
+      return () => clearInterval(t);
+    },
+    [from],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => (from == null ? 0 : elapsedSec(from, Date.now())),
+    () => 0,
+  );
 }
 
 /**

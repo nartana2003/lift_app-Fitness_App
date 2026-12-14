@@ -426,6 +426,49 @@ describe("planned day reminder_time (own reminder time for one day)", () => {
   });
 });
 
+describe("cardio sets (time and distance)", () => {
+  it("round-trips duration_sec and distance_km, and strength sets stay without them", async () => {
+    await db.workouts.put(workout("w1"));
+    await db.workout_exercises.put(we("we1", "w1", { exercise_id: "Recumbent_Bike" }));
+    await db.sets.bulkPut([
+      set("c1", "we1", { reps: 0, weight: 0, rir: null, duration_sec: 1200, distance_km: 6.2 }),
+      set("c2", "we1", { set_no: 2, reps: 0, weight: 0, rir: null, duration_sec: 600, distance_km: null }),
+      set("s1", "we1", { set_no: 3 }),
+    ]);
+    const before = await db.sets.toArray();
+    const t = await exportedText();
+    await clearAll();
+    await importBackup(parsed(t));
+    expect(await db.sets.toArray()).toEqual(before);
+    expect("duration_sec" in (await db.sets.get("s1"))!).toBe(false);
+    const queued = (await db.outbox.toArray()).filter((o) => o.table === "sets").map((o) => o.row);
+    expect(queued.find((r) => r.id === "c1")).toMatchObject({ duration_sec: 1200, distance_km: 6.2 });
+  });
+
+  it("rejects a negative or non-numeric time or distance", () => {
+    const file = (o: Partial<SetRow> | Record<string, unknown>) =>
+      JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { sets: [{ ...set("c1", "we1"), ...o }] } });
+    expect(parseBackup(file({ duration_sec: -5 })).ok).toBe(false);
+    expect(parseBackup(file({ distance_km: "6.2" })).ok).toBe(false);
+    expect(parseBackup(file({ duration_sec: null, distance_km: 3 })).ok).toBe(true);
+  });
+
+  it("rejects a time that is not whole seconds within 0 to 23:59:59, and a distance over 1000 km", () => {
+    const file = (o: Record<string, unknown>) =>
+      JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { sets: [{ ...set("c1", "we1"), ...o }] } });
+    expect(parseBackup(file({ duration_sec: 12.5 })).ok).toBe(false);
+    expect(parseBackup(file({ duration_sec: 86_400 })).ok).toBe(false);
+    expect(parseBackup(file({ duration_sec: 86_399 })).ok).toBe(true);
+    expect(parseBackup(file({ duration_sec: 0 })).ok).toBe(true);
+    expect(parseBackup(file({ distance_km: 1000.01 })).ok).toBe(false);
+    expect(parseBackup(file({ distance_km: 1000 })).ok).toBe(true);
+    expect(parseBackup(file({ distance_km: -0.1 })).ok).toBe(false);
+    expect(parseBackup(file({ distance_km: "5" })).ok).toBe(false);
+    const bad = parseBackup(file({ duration_sec: 90_000 }));
+    expect(bad.ok === false && bad.error).toMatch(/sets row 1: "duration_sec" must be whole seconds/);
+  });
+});
+
 describe("planned day was_marked (undo of a move keeps a marked date)", () => {
   const text = (planned_days: unknown[]) =>
     JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: "2026-10-16T12:00:00.000Z", tables: { planned_days } });

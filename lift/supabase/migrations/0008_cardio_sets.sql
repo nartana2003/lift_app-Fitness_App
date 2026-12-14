@@ -8,6 +8,10 @@
 --   seconds), distance (km) and pace (seconds per km, efforts of 1 km or more).
 --   Their reps and weight are null.
 --
+-- Apply this migration BEFORE deploying the client that logs cardio. Until it
+-- is applied, a cardio set or cardio record upload is rejected (unknown column
+-- or type check) and waits in the device's dead-letter list for a retry.
+--
 -- Additive: strength uploads never name the new columns, so a client deployed
 -- before this migration keeps working, and pull falls back to the old columns
 -- on a server without them (lib/offline/sync.ts).

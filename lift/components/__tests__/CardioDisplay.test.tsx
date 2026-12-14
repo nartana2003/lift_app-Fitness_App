@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { Suspense } from "react";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { db, type SetRow } from "@/lib/offline/db";
+import WorkoutDetailPage from "@/app/(tabs)/history/[id]/page";
+import { PrHistory } from "@/components/PrHistory";
+import { SessionLog } from "@/components/ExerciseHistory";
+
+// Cardio logged as time and distance where history is shown: workout detail
+// (rows, records, editing), the exercise page's Records and History.
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  usePathname: () => "/history/w2",
+}));
+
+beforeAll(() => {
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ json: () => Promise.resolve([]) })));
+});
+afterAll(() => vi.unstubAllGlobals());
+
+const BIKE = "Recumbent_Bike";
+const day = 864e5;
+
+async function session(id: string, daysAgo: number, sets: Partial<SetRow>[]) {
+  const at = new Date(Date.now() - daysAgo * day);
+  await db.workouts.put({ id, started_at: at.toISOString(), ended_at: new Date(at.getTime() + 40 * 60e3).toISOString(), notes: null, routine_id: null });
+  await db.workout_exercises.put({ id: `${id}-we`, workout_id: id, exercise_id: BIKE, position: 0 });
+  await db.sets.bulkPut(
+    sets.map((s, i) => ({ id: `${id}-s${i}`, workout_exercise_id: `${id}-we`, set_no: i + 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: at.toISOString(), ...s })),
+  );
+}
+
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+async function openDetail() {
+  await act(async () => {
+    render(
+      <Suspense fallback={null}>
+        <WorkoutDetailPage params={Promise.resolve({ id: "w2" })} />
+      </Suspense>,
+    );
+  });
+  await screen.findByRole("button", { name: "More options" });
+  return screen.findByRole("region", { name: BIKE });
+}
+
+describe("workout detail with cardio", () => {
+  it("shows time and distance, not 0 x 0 kg, with the cardio records", async () => {
+    await session("w1", 9, [{ duration_sec: 1200, distance_km: 4 }]);
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }, { duration_sec: 300, distance_km: null }]);
+    const card = await openDetail();
+    expect(within(card).getByText("Time & distance")).toBeInTheDocument();
+    const rows = within(card).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("25:00 · 5.5 km");
+    expect(rows[1]).toHaveTextContent("5:00");
+    expect(card).not.toHaveTextContent("× 0");
+    await waitFor(() => expect(rows[0]).toHaveTextContent("+5:00 · +1.5 km · -0:27 /km"));
+    expect(rows[1].querySelector("svg")).toBeNull();
+    expect(screen.getByTestId("detail-stats")).toHaveTextContent("Records3");
+  });
+
+  it("older cardio logged as kg x reps still shows as it was", async () => {
+    await session("w2", 3, [{ reps: 20, weight: 5 }]);
+    const card = await openDetail();
+    expect(within(card).getByText("Weight & reps")).toBeInTheDocument();
+    expect(within(card).getAllByRole("listitem")[0]).toHaveTextContent("5kg × 20");
+  });
+
+  it("edits a cardio set's time and distance and queues it for sync", async () => {
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }]);
+    await openDetail();
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const time = await screen.findByLabelText("Time, set 1");
+    expect(time).toHaveValue("25:00");
+    fireEvent.focus(time);
+    fireEvent.change(time, { target: { value: "30:00" } });
+    fireEvent.blur(time);
+    await waitFor(async () => expect((await db.sets.get("w2-s0"))!.duration_sec).toBe(1800));
+    const km = screen.getByLabelText("Km, set 1");
+    fireEvent.focus(km);
+    fireEvent.change(km, { target: { value: "" } });
+    await waitFor(async () => expect((await db.sets.get("w2-s0"))!.distance_km).toBeNull());
+    const queued = (await db.outbox.toArray()).filter((o) => o.table === "sets").map((o) => o.row);
+    expect(queued.at(-1)).toMatchObject({ id: "w2-s0", duration_sec: 1800, distance_km: null });
+  });
+});
+
+describe("exercise page with cardio", () => {
+  it("Records shows longest time, longest distance and best pace", async () => {
+    await session("w1", 9, [{ duration_sec: 2400, distance_km: 0.8 }]);
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }]);
+    render(<PrHistory exerciseId={BIKE} />);
+    expect(await screen.findByText("Longest time")).toBeInTheDocument();
+    expect(screen.getByText("40:00")).toBeInTheDocument();
+    expect(screen.getByText("Longest distance")).toBeInTheDocument();
+    expect(screen.getAllByText("5.5 km").length).toBeGreaterThan(0);
+    expect(screen.getByText("Best pace")).toBeInTheDocument();
+    expect(screen.getByText("4:33 /km")).toBeInTheDocument(); // the 0.8 km effort does not count
+    expect(screen.queryByText("Heaviest")).not.toBeInTheDocument();
+  });
+
+  it("Records keeps the strength record for older cardio logged as kg x reps", async () => {
+    await session("w1", 9, [{ reps: 20, weight: 5 }]);
+    render(<PrHistory exerciseId={BIKE} />);
+    expect(await screen.findByText("Heaviest")).toBeInTheDocument();
+    expect(screen.queryByText("Longest time")).not.toBeInTheDocument();
+  });
+
+  it("History lists each session's time and distance", async () => {
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }, { duration_sec: 300 }]);
+    render(<SessionLog exerciseId={BIKE} />);
+    fireEvent.click(await screen.findByRole("button", { name: /History/ }));
+    expect(await screen.findByText("25:00, 5.5 km · 5:00")).toBeInTheDocument();
+  });
+});

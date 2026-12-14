@@ -165,6 +165,8 @@ export function ExerciseCard({
             </button>
             {menu && (
               <div role="group" aria-label="Exercise options" className="absolute right-0 top-11 z-20 w-64 card p-1.5 shadow-lg">
+                {/* Cardio starts no rest timer, so it has no rest time to set. */}
+                {!cardio && (
                 <label className="relative flex min-h-12 items-center gap-3 rounded-lg px-2.5 text-[15px] font-semibold">
                   <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                     <circle cx="12" cy="13" r="8" />
@@ -187,6 +189,7 @@ export function ExerciseCard({
                     ))}
                   </select>
                 </label>
+                )}
                 <button
                   className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[15px] font-semibold"
                   onClick={() => {
