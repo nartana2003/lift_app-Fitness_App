@@ -153,6 +153,11 @@ export function exerciseSeries(
   return pts.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** A bodyweight exercise: no working set in any session has weight (warm-ups ignored), so it is charted by reps only. */
+export function isBodyweightHistory(sessions: { sets: SetLite[] }[]): boolean {
+  return !sessions.some((s) => s.sets.some((x) => !x.is_warmup && x.weight > 0));
+}
+
 export function filterByRange<T extends { date: string }>(pts: T[], range: RangeKey, now = new Date()): T[] {
   const r = RANGES.find((x) => x.key === range)!;
   if (r.weeks === 0) return pts;

@@ -329,6 +329,55 @@ describe("exercise detail page: secondary muscles", () => {
   });
 });
 
+describe("exercise detail page: progress", () => {
+  /** One finished session of the exercise with the given [reps, weight] sets. */
+  async function logSession(exerciseId: string, startedAt: string, sets: [number, number][]) {
+    const w = `w-${startedAt}`;
+    await db.workouts.add({ id: w, started_at: startedAt, ended_at: startedAt, notes: null, routine_id: null });
+    await db.workout_exercises.add({ id: `${w}-e`, workout_id: w, exercise_id: exerciseId, position: 0 });
+    await db.sets.bulkAdd(
+      sets.map(([reps, weight], i) => ({ id: `${w}-s${i}`, workout_exercise_id: `${w}-e`, set_no: i + 1, reps, weight, is_warmup: false, rir: null, completed_at: startedAt })),
+    );
+  }
+  const follows = (a: HTMLElement, b: HTMLElement) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("never logged: the note, and no View progress button", async () => {
+    await open("squat");
+    expect(await screen.findByText("You haven't logged this exercise yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View progress" })).not.toBeInTheDocument();
+  });
+
+  it("no progress chart card on the page; Records, History, then View progress, and Delete stays last", async () => {
+    const row = await createCustomExercise({ name: "Cable Kickback", muscle_groups: ["Glutes"] });
+    await logSession(row.id, new Date(Date.now() - 7 * 864e5).toISOString(), [[10, 20]]);
+    await open(row.id);
+    const view = await screen.findByRole("button", { name: "View progress" });
+    expect(view).toHaveClass("btn-ghost", "w-full", "mt-4");
+    expect(view.querySelector("svg path")).toHaveAttribute("d", "M3 17l6-6 4 4 8-8M15 7h6v6");
+    expect(screen.queryByText("Heaviest set over time")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Progress" })).not.toBeInTheDocument();
+    const records = screen.getByRole("heading", { name: "Records" });
+    const history = screen.getByRole("button", { name: /History/ });
+    const tiktok = screen.queryByRole("link", { name: /Watch/ });
+    if (tiktok) expect(follows(tiktok, records)).toBe(true);
+    expect(follows(records, history)).toBe(true);
+    expect(follows(history, view)).toBe(true);
+    expect(follows(view, screen.getByRole("button", { name: "Delete exercise" }))).toBe(true);
+  });
+
+  it("View progress opens the progress sheet on this page, and it closes again", async () => {
+    await logSession("squat", new Date(Date.now() - 7 * 864e5).toISOString(), [[5, 100]]);
+    await open("squat");
+    fireEvent.click(await screen.findByRole("button", { name: "View progress" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Barbell Squat — Progress" })).toBeInTheDocument();
+    // The metric switch shows once the sessions are read.
+    expect(await screen.findByRole("button", { name: "Est. Strength" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveValue("3m");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("heading", { level: 2, name: "Barbell Squat — Progress" })).not.toBeInTheDocument();
+  });
+});
+
 describe("exercise detail page: your own photo or video", () => {
   const hero = (name = "Barbell Squat") => screen.getByRole("img", { name });
   const choosePhoto = async () => {

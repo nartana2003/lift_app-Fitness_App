@@ -1,46 +1,37 @@
 "use client";
 
+import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Collapsible } from "@/components/Collapsible";
+import { ExerciseProgressModal } from "@/components/progress/ExerciseProgressModal";
 import { exerciseSessions } from "@/lib/history";
-import { exerciseSeries } from "@/lib/progress";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
 
 const dayMonth = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-/** A trend of the heaviest set once there are two or more sessions. Last time is shown in the workout, not here. */
-export function ExerciseHistory({ exerciseId }: { exerciseId: string }) {
-  const { unit } = useSettings();
+/**
+ * Opens the same progress sheet as Progress > Exercises. Never logged: a short note instead.
+ * Last time is shown in the workout, and the records and sessions are in Records and History.
+ */
+export function ViewProgress({ exerciseId }: { exerciseId: string }) {
+  const [open, setOpen] = useState(false);
   const sessions = useLiveQuery(() => exerciseSessions(exerciseId, 200), [exerciseId]);
   if (!sessions) return null;
   if (sessions.length === 0) {
     return <p className="card p-4 mt-4 text-sm text-muted">You haven&apos;t logged this exercise yet.</p>;
   }
 
-  const data = exerciseSeries(sessions, "weight").map((p) => ({ label: dayMonth(p.date), value: dispNum(p.value, unit) }));
-
   return (
-    <section className="card p-4 mt-4">
-      <h2 className="font-semibold">Progress</h2>
-      <p className="text-xs text-muted">Heaviest set over time</p>
-      {data.length < 2 ? (
-        <p className="mt-2.5 rounded-xl bg-surface-2 px-3 py-2.5 text-xs text-muted">Log one more session to see your trend.</p>
-      ) : (
-        <div className="h-36 mt-2" role="img" aria-label={`Heaviest set went from ${data[0].value} to ${data[data.length - 1].value} ${unit}`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={{ stroke: "#e5e7eb" }} minTickGap={24} />
-              <YAxis width={40} tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
-              <Tooltip formatter={(v) => [`${v} ${unit}`, "Heaviest set"]} contentStyle={{ borderRadius: 12, border: "1px solid #e5e7eb", fontSize: 12 }} />
-              <Line type="monotone" dataKey="value" stroke="#111111" strokeWidth={2} dot={{ r: 3, fill: "#111111" }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </section>
+    <>
+      <button type="button" className="btn-ghost w-full mt-4" onClick={() => setOpen(true)}>
+        <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />
+        </svg>
+        View progress
+      </button>
+      {open && <ExerciseProgressModal exerciseId={exerciseId} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

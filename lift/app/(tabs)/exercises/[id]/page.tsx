@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { ExerciseDemo } from "@/components/ExerciseDemo";
 import { AddToWorkoutButton } from "@/components/AddToWorkoutButton";
-import { ExerciseHistory, SessionLog } from "@/components/ExerciseHistory";
+import { SessionLog, ViewProgress } from "@/components/ExerciseHistory";
 import { PrHistory } from "@/components/PrHistory";
 import { useCatalogue } from "@/lib/catalogue";
 import { renameExercise } from "@/lib/renames";
@@ -321,11 +321,11 @@ export default function ExerciseDetail({
         </a>
       )}
 
-      <ExerciseHistory exerciseId={ex.id} />
-
       <PrHistory exerciseId={ex.id} />
 
       <SessionLog exerciseId={ex.id} />
+
+      <ViewProgress exerciseId={ex.id} />
 
       {isCustomId(ex.id) && (
         <button type="button" className="btn-ghost w-full mt-4 text-bad" onClick={() => setDeleting(true)}>

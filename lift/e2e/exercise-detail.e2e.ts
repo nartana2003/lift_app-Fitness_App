@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-// Exercise detail: no repeated last time, an honest trend message, records once, a
-// collapsed History, a monochrome TikTok button, and Add to workout.
+// Exercise detail: no repeated last time, no chart card (View progress below History), records
+// once, a collapsed History, a monochrome TikTok button, and Add to workout.
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 
 test("exercise detail shows progress, records and history, and adds to a workout", async ({ page }) => {
@@ -34,8 +34,12 @@ test("exercise detail shows progress, records and history, and adds to a workout
   // Last time is shown in the workout, not repeated here.
   await expect(page.getByText("Last time")).toHaveCount(0);
 
-  // One session is not a trend.
-  await expect(page.getByText("Log one more session to see your trend.")).toBeVisible();
+  // No progress chart card on the page: the trend is behind View progress, below History.
+  await expect(page.getByText("Heaviest set over time")).toHaveCount(0);
+  await expect(page.getByText("Log one more session to see your trend.")).toHaveCount(0);
+  const historyBox = (await page.getByRole("button", { name: /History/ }).boundingBox())!;
+  const viewBox = (await page.getByRole("button", { name: "View progress" }).boundingBox())!;
+  expect(viewBox.y).toBeGreaterThan(historyBox.y);
 
   // Records are two cards, heaviest and most reps. Est. 1RM and volume are gone.
   await expect(page.getByRole("heading", { name: "Records" })).toBeVisible();

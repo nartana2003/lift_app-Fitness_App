@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db, uuid } from "@/lib/offline/db";
 import { getActive, startWorkout } from "@/lib/workout";
@@ -7,7 +7,7 @@ import { getActive, startWorkout } from "@/lib/workout";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }));
 
-const { ExerciseHistory, SessionLog } = await import("@/components/ExerciseHistory");
+const { SessionLog, ViewProgress } = await import("@/components/ExerciseHistory");
 const { PrHistory } = await import("@/components/PrHistory");
 const { AddToWorkoutButton } = await import("@/components/AddToWorkoutButton");
 
@@ -29,35 +29,37 @@ beforeEach(async () => {
   push.mockClear();
 });
 
-describe("ExerciseHistory", () => {
-  it("says so when the exercise has never been logged", async () => {
-    render(<ExerciseHistory exerciseId={EX} />);
+describe("ViewProgress", () => {
+  // The sheet reads the catalogue for the name; an empty one is enough here.
+  beforeAll(() => vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ json: () => Promise.resolve([]) }))));
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("says so when the exercise has never been logged, with no button", async () => {
+    render(<ViewProgress exerciseId={EX} />);
     expect(await screen.findByText("You haven't logged this exercise yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View progress" })).not.toBeInTheDocument();
   });
 
-  it("does not repeat last time or the records: the workout and Records already show them", async () => {
+  it("is a button, not a chart card, and does not repeat last time or the records", async () => {
     await session("2026-11-10T09:00:00.000Z", [[5, 10, true], [8, 23], [9, 23], [10, 23]]);
-    render(<ExerciseHistory exerciseId={EX} />);
-    await screen.findByText("Progress");
+    render(<ViewProgress exerciseId={EX} />);
+    const button = await screen.findByRole("button", { name: "View progress" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByText("Heaviest set over time")).not.toBeInTheDocument();
+    expect(screen.queryByText("Log one more session to see your trend.")).not.toBeInTheDocument();
     expect(screen.queryByText("Last time")).not.toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Sets last time" })).not.toBeInTheDocument();
     expect(screen.queryByText("Heaviest")).not.toBeInTheDocument();
     expect(screen.queryByText(/1RM/)).not.toBeInTheDocument();
   });
 
-  it("asks for another session instead of drawing a one-point trend", async () => {
+  it("opens the progress sheet and closes it", async () => {
     await session("2026-11-10T09:00:00.000Z", [[10, 23]]);
-    render(<ExerciseHistory exerciseId={EX} />);
-    expect(await screen.findByText("Log one more session to see your trend.")).toBeInTheDocument();
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
-  });
-
-  it("draws the heaviest-set trend from two sessions", async () => {
-    await session("2026-11-03T09:00:00.000Z", [[15, 15], [10, 12.5]]);
-    await session("2026-11-10T09:00:00.000Z", [[9, 17.5]]);
-    render(<ExerciseHistory exerciseId={EX} />);
-    expect(await screen.findByRole("img", { name: "Heaviest set went from 15 to 17.5 kg" })).toBeInTheDocument();
-    expect(screen.queryByText("Log one more session to see your trend.")).not.toBeInTheDocument();
+    render(<ViewProgress exerciseId={EX} />);
+    fireEvent.click(await screen.findByRole("button", { name: "View progress" }));
+    expect(await screen.findByRole("heading", { level: 2, name: /— Progress$/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("heading", { level: 2, name: /— Progress$/ })).not.toBeInTheDocument();
   });
 });
 
