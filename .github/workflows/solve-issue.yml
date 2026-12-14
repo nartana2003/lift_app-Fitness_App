@@ -1,0 +1,171 @@
+name: Solve issue
+
+# One issue: Claude fixes it on its own branch, the full Tests workflow runs on that branch, and a pass
+# is merged into main. A failure gets one more try, then the issue is left open with "needs-human".
+on:
+  workflow_call:
+    inputs:
+      issue:
+        type: number
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+env:
+  ISSUE: ${{ inputs.issue }}
+  BRANCH: auto-fix/issue-${{ inputs.issue }}-${{ github.run_id }}
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    outputs:
+      branch: ${{ steps.result.outputs.branch }}
+      pushed: ${{ steps.result.outputs.pushed }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lift/package-lock.json
+      - name: Install dependencies
+        working-directory: lift
+        run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          show_full_output: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE: ${{ inputs.issue }}
+            FIX BRANCH: ${{ env.BRANCH }}
+
+            Solve GitHub issue number ${{ inputs.issue }}:
+
+            1. Run `gh issue view ${{ inputs.issue }} --json state,title,body,labels`. If the issue is closed or has the label `wontfix` or `not planned`, stop and say so.
+            2. Read CLAUDE.md and follow it, including the style and test rules.
+            3. Create the fix branch from main with `git switch -c ${{ env.BRANCH }}`. If the issue has the label `test-failure`, it names a failing branch: when that branch is not main, merge it into the fix branch first with `git merge origin/<branch>`.
+            4. Fix the issue. Keep the change small and additive.
+            5. From `lift/`, run `npx tsc --noEmit`, `npm run lint`, `npm test` and the Playwright specs for the area you touched. Fix every failure. Never skip, delete or loosen a test.
+            6. Commit with the message `Fix #${{ inputs.issue }}: <title>` and run `git push origin ${{ env.BRANCH }}`. Never push to main and do not close the issue: the workflow tests the branch in full and merges it.
+            7. Comment on the issue with each check you ran and its result.
+            8. If a check still fails, do not push. Comment on the issue with what failed.
+
+            Never use git clean, reset, checkout, restore, stash or rm -rf.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(git:*),Bash(gh issue:*)"
+      - id: result
+        run: |
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --heads origin "$BRANCH"; then echo "pushed=true" >> "$GITHUB_OUTPUT"; else echo "pushed=false" >> "$GITHUB_OUTPUT"; fi
+
+  test:
+    needs: fix
+    if: needs.fix.outputs.pushed == 'true'
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.fix.outputs.branch }}
+
+  retry:
+    needs: [fix, test]
+    if: ${{ !cancelled() && needs.test.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.fix.outputs.branch }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lift/package-lock.json
+      - name: Install dependencies
+        working-directory: lift
+        run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          show_full_output: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE: ${{ inputs.issue }}
+            FIX BRANCH: ${{ env.BRANCH }} (already checked out)
+
+            A first fix for issue ${{ inputs.issue }} is on this branch, but the full test run failed. This is the second and last try.
+
+            1. Run `gh issue view ${{ inputs.issue }} --comments` and read CLAUDE.md.
+            2. From `lift/`, run `npx tsc --noEmit -p tsconfig.check.json`, `npm run lint`, `npm run test:coverage` and `npm run test:e2e` to reproduce the failure. If the change touches the database or sync, also run `npx supabase start` and `npm run test:integration`.
+            3. Fix the cause. Never skip, delete or loosen a test.
+            4. When every check passes, commit and run `git push origin ${{ env.BRANCH }}`. Never push to main.
+            5. Comment on the issue with what you changed and each check result.
+
+            Never use git clean, reset, checkout, restore, stash or rm -rf.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(npm:*),Bash(npx:*),Bash(git:*),Bash(gh issue:*)"
+
+  retest:
+    needs: [fix, retry]
+    if: ${{ !cancelled() && needs.retry.result == 'success' }}
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ needs.fix.outputs.branch }}
+
+  merge:
+    needs: [fix, test, retest]
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.retest.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # Fast-forward only: if main moved since the tests ran, nothing is merged and tomorrow's run starts again.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge --ff-only "origin/$BRANCH"
+          git push origin HEAD:main
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Full tests passed. Merged into main."
+          git push origin --delete "$BRANCH"
+
+  give-up:
+    needs: [fix, test, retry, retest]
+    if: ${{ !cancelled() && needs.test.result != 'success' && needs.retest.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ "$(gh issue view "$ISSUE" --repo "$GITHUB_REPOSITORY" --json state --jq .state)" = OPEN ] || exit 0
+          gh label create needs-human --repo "$GITHUB_REPOSITORY" --force
+          gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label needs-human
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "No passing fix, so nothing was merged. Remove the needs-human label to have it tried again. Run: $RUN_URL"

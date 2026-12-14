@@ -26,8 +26,11 @@ After the commit succeeds, push the current branch with `git -c push.negotiate=t
 - A `push negotiation failed` warning does not mean the push failed. Check the final result line before reporting.
 - If the push is rejected, report the exact error. Do not retry with other flags.
 
+## Wait for GitHub
+Pushing the branch starts the `Tests` workflow. `gh` may not be installed; the repository is public, so poll `https://api.github.com/repos/<owner>/<repo>/actions/runs?head_sha=<full commit hash>` with `curl` about every 2 minutes (the limit is 60 requests an hour) until the `Tests` run is `completed`. If its `conclusion` is not `success`, do not merge: report the run URL and stop. If the branch is `main`, create a branch first (`git switch -c <task-name>`); do not start its name with `wip/` or `auto-fix/`.
+
 ## Merge to main
-The user's standing instruction is to always merge finished work into `main`. After the branch push succeeds, merge it with a fast-forward only: `git merge --ff-only <branch>` on `main` (use a separate `git worktree` if another agent is working in the main folder), then `git -c push.negotiate=true push origin main`.
+The user's standing instruction is to always merge finished work into `main`. After the `Tests` run passes, merge it with a fast-forward only: `git merge --ff-only <branch>` on `main` (use a separate `git worktree` if another agent is working in the main folder), then `git -c push.negotiate=true push origin main`.
 - If the fast-forward is not possible because `main` has moved, stop and report it. Do not rebase, force, or resolve conflicts yourself.
 - Never force push `main` and never use `--no-verify`. If a pre-push hook fails, report the exact failure and stop.
 

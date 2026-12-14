@@ -1,6 +1,6 @@
 // Runs the Lift verification gate and reports every command's real exit code.
 // Usage (project root):
-//   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--no-e2e] [--label-only]
+//   node .claude/skills/lift-testing/scripts/verify.mjs [--e2e <spec>...] [--unit <file>...] [--integration] [--no-e2e] [--label-only]
 //   --label-only: the change is wording, spacing, labels or styling only (CLAUDE.md Rule 3), so a skipped e2e still counts as done. Use with --no-e2e.
 // Writes .claude/last-verify.json. Exits 1 when any step failed.
 import { spawn, spawnSync } from "node:child_process";
@@ -89,6 +89,9 @@ if (reran) {
       : { name: "coverage", ...run("npm run test:coverage", 30 * MIN) },
   );
 }
+
+// Needs local Supabase running (Docker); asked for when the change depends on Supabase (CLAUDE.md Rule 3).
+if (args.includes("--integration")) steps.push({ name: "integration", ...run("npm run test:integration", 15 * MIN) });
 
 if (e2e.length && !skipE2e) steps.push({ name: "e2e", ...run(`npx playwright test ${e2e.join(" ")}`, 45 * MIN) });
 else steps.push({ name: "e2e", cmd: "(not run)", code: null, secs: 0, out: "", note: skipE2e ? "skipped with --no-e2e" : "no spec given" });

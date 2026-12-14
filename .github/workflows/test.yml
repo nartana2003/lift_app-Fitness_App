@@ -1,0 +1,128 @@
+name: Tests
+
+# The full checks, run on every push (and by the daily issue workflow on its fix branches).
+# A failure on a pushed branch opens a "test-failure" issue; a later pass closes it.
+# Branches named wip/... are tested but never open an issue, so unfinished work is not auto-fixed.
+on:
+  push:
+    branches-ignore: ["auto-fix/**"]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: lift
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lift/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p tsconfig.check.json
+      - run: npm run lint
+      - run: npm run test:coverage
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: lift
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lift/package-lock.json
+      - run: npm ci
+      - run: npm run test:e2e
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: lift
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      # Only when the database, sync or their tests changed. If that cannot be worked out, run them.
+      - id: changed
+        env:
+          REF: ${{ inputs.ref }}
+          BRANCH: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$REF" ] && [ "$BRANCH" = main ]; then base="$BEFORE"; else base=$(git merge-base origin/main HEAD || true); fi
+          if files=$(git diff --name-only "$base" HEAD); then
+            if echo "$files" | grep -qE '^lift/(supabase/|lib/offline/|lib/supabase/|tests/integration/)'; then run=true; else run=false; fi
+          else
+            run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lift/package-lock.json
+      - if: steps.changed.outputs.run == 'true'
+        run: |
+          npm ci
+          npx supabase start
+          npm run test:integration
+
+  report:
+    needs: [checks, e2e, database]
+    if: ${{ !cancelled() && github.event_name == 'push' && !startsWith(github.ref_name, 'wip/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+        run: |
+          title="Tests failing on $BRANCH"
+          open=$(gh issue list --repo "$REPO" --state open --label test-failure --limit 100 --json number,title \
+            | jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -n 1)
+          body="Branch: $BRANCH
+          Commit: $SHA
+          Run and logs: $RUN_URL"
+          if [ "$FAILED" = true ]; then
+            gh label create test-failure --repo "$REPO" --force
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --repo "$REPO" --body "$body"
+            else
+              gh issue create --repo "$REPO" --title "$title" --label test-failure --body "$body"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --repo "$REPO" --comment "Passing again at $SHA."
+          fi

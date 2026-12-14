@@ -15,7 +15,7 @@ Lift is a personal workout tracker in the style of Lyfta. It is an offline-first
 - Tests: Vitest with Testing Library and fake-indexeddb for unit tests, Playwright (Chrome) for end-to-end tests.
 
 ## Styling details and rules
-- White background, black accent, monochrome greys for everything else. No other accent colours (no green, no pink), no gradients, no heatmap on Progress.
+- White background, black accent, monochrome greys for everything else. No other accent colours (no green, no pink), no gradients, no heatmap on Progress. The one way to add a colour: the user asks for it and approves it in a mockup (`ui-mockup` skill); then add it as a token and record it here.
 - Mirror Lyfta's layout and flow, never its branding or artwork.
 - Never use emojis anywhere: not in UI text, not as graphics, not in code comments, commit messages or docs. Use icons (inline SVG or the existing icon components) for graphics.
 - Keep new screens consistent with the existing ones: same spacing, rounded corners, type sizes and the existing `Collapsible` pattern for optional sections.
@@ -39,15 +39,16 @@ After building or changing any feature, fixing any bug, or making any other code
 1. Write unit tests for new or changed logic in `lib/` (Vitest, next to the existing tests).
 2. Write regression tests for every existing behaviour the change touches or could break.
 3. Write a Playwright e2e test in `lift/e2e/` only when the change adds or alters a user flow (saving data, planning, syncing, login, AI features). It drives the real flow in the browser (Chrome) and covers every platform or variant the feature supports, for example TikTok and Instagram. A change to wording, spacing, labels or styling needs no new e2e: update the component tests and any existing e2e that references the changed text.
-4. While building, run `npx tsc --noEmit`, `npm run lint`, `node .claude/skills/lift-testing/scripts/verify.mjs --changed` (only the unit tests related to files changed since the last commit, a fast loop), and only the e2e spec for the area you touched with `npx playwright test e2e/<file>.e2e.ts`. Before the final push, run the full e2e suite once. Playwright builds a blank-Supabase copy, so it is slow. Run the full unit suite with coverage once, at the end, before reporting done: a `--changed` run is partial and never counts as done.
+4. Locally, check only what changed: `node .claude/skills/lift-testing/scripts/verify.mjs --changed` (`tsc`, lint and the related unit tests), with `--e2e e2e/<file>.e2e.ts` when a user flow changes, otherwise `--no-e2e --label-only`. The full unit suite with coverage and the full e2e suite run on GitHub (`.github/workflows/test.yml`). A change is done only when that run passes.
 5. Always fix failing tests. Find the cause and fix the code or the test; never skip, delete, loosen or ignore a failing test to get a pass.
 6. Report real results. Only call a change done when every test you ran passes. Never say a flow works without a passing e2e run for that flow. If the browser cannot run in this environment, say so plainly and do not call the change verified.
 7. Before saying a task is done, state which tests you ran (unit, regression, e2e, `tsc`, lint) and the result of each. If any was not run, say so.
-8. Keep unit test coverage at 90% or higher at all times on lines and statements, and never let branches or functions drop below their current floors (88% and 87%, set in `lift/vitest.config.ts`). The goal is 90% on all four: raise a floor whenever coverage allows, and set all four to 90 once reached. Check it with `npm run test:coverage`. A change that drops coverage below a threshold is not done: add tests until it is back above.
+8. Keep unit test coverage at 90% or higher at all times on lines and statements, and never let branches or functions drop below their current floors (88% and 87%, set in `lift/vitest.config.ts`). The goal is 90% on all four: raise a floor whenever coverage allows, and set all four to 90 once reached. The GitHub run checks it (`npm run test:coverage`). A change that drops coverage below a threshold is not done: add tests until it is back above.
 9. Update existing e2e specs when the text or layout they check changes on purpose. Never delete or loosen them.
+10. Write integration tests in `lift/tests/integration/` (`*.itest.ts`) when a change's correctness depends on Supabase (data, schema, access rules or login). Run them against local Supabase only, never a hosted project, with `npm run test:integration`. If local Supabase can't run on this machine, say so: the GitHub run starts it and runs them, and the change is verified only when that passes.
 
 ## Commands (run from `lift/`)
-`npm test` (vitest run), `npx tsc --noEmit`, `npm run lint`, `npm run build`. Never run bare `vitest` (watch mode hangs) or `npm run dev`.
+`npm test` (vitest run), `npm run test:integration` (needs `npx supabase start` and Docker), `npx tsc --noEmit`, `npm run lint`, `npm run build`. Never run bare `vitest` (watch mode hangs) or `npm run dev`.
 
 ## Never run
 `git clean`, `git reset`, `git checkout`, `git restore`, `git stash`, `rm -rf`. The tree has no remote, so these are unrecoverable.
@@ -70,14 +71,18 @@ When asked to fix a GitHub issue or build a feature, do not write the code in th
    - The reviewer reports blockers per piece. Only the piece with a blocker goes back to the builder; the passing pieces are not redone or held up.
    - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
 1. For anything bigger than a small fix, plan first and get the user's approval.
+   For a visual UI change (colour, shape, spacing, layout, new or restyled component), use the `ui-mockup` skill in the main conversation first: screenshot the current screen, show 2-3 options in a mock HTML, and do not edit app code until the user approves one. Small tweaks skip the mockup and go straight to `builder`.
 2. Choose the builder's model when you start it (the Agent tool's `model` setting; the agent file defaults to opus):
    - Use `sonnet` (Sonnet 5.5) for simple work: label, wording, spacing or styling changes, small UI tweaks, easy changes in one or two files, and simple bug fixes with an obvious cause.
    - Use `opus` (Opus 5.5) for complex work: new features, changes across several files or screens, logic in `lib/`, sync, login, AI routes, migrations, hard or unclear bugs, and anything where the cause is not yet known.
    - When unsure, use `opus`. If a `sonnet` run fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
    Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
-3. Run the `reviewer` agent on the diff. Fix every blocker, then review again.
-4. If the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`, also run the `offline-sync-reviewer` agent. For risky work (sync, login or email links, AI routes, migrations) also run the `qa` agent.
-5. Once the reviewer says PASS (and `qa` has run or is not needed), hand the finished change to the `committer` agent. It commits only the files for this task, pushes the branch, then merges it into `main` and pushes `main` (the user's standing instruction). If the reviewer says REWORK, go back to step 2 and do not commit.
+3. Review to match the risk:
+   - Small (wording, spacing, labels, styling): no review agent.
+   - Normal (features, logic): the `reviewer` agent.
+   - Risky (sync, login or email links, AI routes, migrations): `reviewer`, `qa`, and `offline-sync-reviewer` when the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`. Start them at the same time.
+4. Fix every blocker, then run again the reviews that raised one.
+5. Once every review needed says PASS, hand the finished change to the `committer` agent. It commits only the files for this task, pushes a branch, and merges it into `main` only after the GitHub Tests run passes (the user's standing instruction). If a review says REWORK, go back to step 2 and do not commit.
 6. Report each check with its real result. If a migration is needed, say it must be applied before the deploy.
 
 Agents: `builder`, `reviewer`, `offline-sync-reviewer`, `qa`, `committer`. Project layout: agents in `.claude/agents/`, skills in `.claude/skills/`, hooks in `.claude/hooks/`. There is no backlog, no state folder and no loop.
