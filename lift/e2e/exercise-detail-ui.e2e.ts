@@ -141,12 +141,13 @@ for (const size of SIZES) {
       await expect(page.getByRole("button", { name: "Rename" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Delete exercise" })).toHaveCount(0);
 
-      // Without a picture, TikTok and Add media share a row.
+      // Without a picture, the camera button sits in the figure box and TikTok is full width below.
       const tiktok = (await page.getByRole("link", { name: "Watch on TikTok" }).boundingBox())!;
-      const add = (await page.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
-      expect(Math.abs(tiktok.y - add.y)).toBeLessThan(1);
-      expect(Math.abs(tiktok.width - add.width)).toBeLessThan(1);
-      expect(add.x).toBeGreaterThan(tiktok.x + tiktok.width);
+      const figure = page.getByRole("img", { name: `No photo of ${name}` }).locator("..");
+      const hero = (await figure.boundingBox())!;
+      const add = (await figure.getByRole("button", { name: "Add photo or video" }).boundingBox())!;
+      expect(add.y + add.height).toBeLessThanOrEqual(hero.y + hero.height);
+      expect(Math.abs(tiktok.width - hero.width)).toBeLessThan(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
       // Rename from the menu opens the usual sheet, and closing it returns to the options button.
