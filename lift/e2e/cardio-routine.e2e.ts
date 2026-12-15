@@ -60,7 +60,7 @@ test("edit a routine's cardio minutes and start it", async ({ page }) => {
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page).toHaveURL(/\/workout/);
   await page.getByRole("button", { name: `Expand ${NAME}` }).click();
-  const time = page.getByLabel("Time, set 1");
+  const time = page.getByLabel("Time, set 1", { exact: true });
   await expect(time).toHaveValue("");
   await expect(time).toHaveAttribute("placeholder", "35:00");
   await expect(page.getByRole("button", { name: "Complete set" })).toHaveCount(1);
@@ -83,7 +83,7 @@ test("saving a finished workout as a routine keeps the minutes done", async ({ p
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: `Expand ${NAME}` }).click();
-  const time = page.getByLabel("Time, set 1");
+  const time = page.getByLabel("Time, set 1", { exact: true });
   await time.fill("2500");
   await time.blur();
   await page.getByRole("button", { name: "Complete set" }).click();
@@ -141,6 +141,6 @@ for (const [platform, link] of POSTS) {
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect(page).toHaveURL(/\/workout/);
     await page.getByRole("button", { name: `Expand ${NAME}` }).click();
-    await expect(page.getByLabel("Time, set 1")).toHaveAttribute("placeholder", "25:00");
+    await expect(page.getByLabel("Time, set 1", { exact: true })).toHaveAttribute("placeholder", "25:00");
   });
 }

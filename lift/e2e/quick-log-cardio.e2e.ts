@@ -30,7 +30,7 @@ test("no key: bike 20 minutes 6 km previews Time and Km, then adds a cardio set 
   await page.reload();
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: `Expand ${NAME}` }).click();
-  await expect(page.getByLabel("Time, set 1")).toHaveValue("20:00");
+  await expect(page.getByLabel("Time, set 1", { exact: true })).toHaveValue("20:00");
   await expect(page.getByLabel("Km, set 1")).toHaveValue("6");
 });
 
@@ -41,7 +41,7 @@ test("no key: sets x reps on a bike asks for the time", async ({ page }) => {
   await page.getByLabel(`Time for ${NAME}`).fill("15:00");
   await page.getByRole("button", { name: "Log 1 exercise" }).click();
   await page.getByRole("button", { name: `Expand ${NAME}` }).click();
-  await expect(page.getByLabel("Time, set 1")).toHaveValue("15:00");
+  await expect(page.getByLabel("Time, set 1", { exact: true })).toHaveValue("15:00");
 });
 
 test("no key: a strength line still says quick log is not available", async ({ page }) => {
@@ -72,5 +72,5 @@ test("with the AI answer: miles arrive as km and the cardio set is added", async
   await expect(preview(page).getByText("Time 25:00, Km 4.83")).toBeVisible();
   await page.getByRole("button", { name: "Log 1 exercise" }).click();
   await page.getByRole("button", { name: "Expand Running, Treadmill" }).click();
-  await expect(page.getByLabel("Time, set 1")).toHaveValue("25:00");
+  await expect(page.getByLabel("Time, set 1", { exact: true })).toHaveValue("25:00");
 });
