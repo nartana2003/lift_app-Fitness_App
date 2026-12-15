@@ -82,7 +82,7 @@ test("cardio card: stopwatch in the time box, typed time, km, PR toast, no rest 
   await expect(page.getByRole("timer")).toHaveText(/3:0[5-7]/);
 
   await page.getByRole("button", { name: "Stop timer, set 1" }).click();
-  const time = page.getByLabel("Time, set 1");
+  const time = page.getByLabel("Time, set 1", { exact: true });
   await expect(time).toHaveValue(/3:0[5-7]/);
 
   // Typed by hand (keypad digits), and km.

@@ -9,6 +9,7 @@ import { MUSCLE_GROUPS, type Equipment, type MuscleGroup } from "./muscles";
 import type { Priority } from "./goals";
 import type { Split, SplitDay } from "./splits";
 import { suggestForMuscle } from "./suggest";
+import { isCardio, routineTarget } from "./cardio";
 import {
   BELOW_TARGET_RATIO,
   movementKey,
@@ -394,6 +395,7 @@ export function proposeChanges(input: OptimiseInput): Proposals {
       return false;
     }
     taken.add(pick.id);
+    const added = routineTarget({ exercise_id: pick.id, target_sets: NEW_EXERCISE_SETS, target_reps: NEW_EXERCISE_REPS });
     push({
       id: `add_exercise:${routine.id}:${pick.id}`,
       kind: "add_exercise",
@@ -402,8 +404,8 @@ export function proposeChanges(input: OptimiseInput): Proposals {
       routineId: routine.id,
       exerciseId: pick.id,
       replaceExerciseId: null,
-      sets: NEW_EXERCISE_SETS,
-      reps: NEW_EXERCISE_REPS,
+      sets: added.target_sets,
+      reps: added.target_reps,
       why: `${pick.name} adds direct ${r.muscle} work to ${day.name}. ${reasonLead}`,
       evidenceIds: evidenceForExercise(ctx, pick.id, true),
     });
@@ -459,7 +461,8 @@ export function proposeChanges(input: OptimiseInput): Proposals {
     }
     // Never add sets to an exercise the user dislikes or that loads a limitation (it is swapped above).
     const lowest = mine
-      .filter((x) => !disliked.has(x.exercise_id) && allowedFor(ctx.byId.get(x.exercise_id)!, limits))
+      // Cardio is one set of minutes, so there is no set to add to it.
+      .filter((x) => !isCardio(x.exercise_id) && !disliked.has(x.exercise_id) && allowedFor(ctx.byId.get(x.exercise_id)!, limits))
       .sort((a, b) => a.target_sets - b.target_sets)[0];
     if (lowest && lowest.target_sets < MAX_SETS_PER_EXERCISE) {
       const name = ctx.byId.get(lowest.exercise_id)?.name ?? "this exercise";

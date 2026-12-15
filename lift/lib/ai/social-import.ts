@@ -36,6 +36,7 @@ import { EQUIPMENT, MUSCLE_GROUPS } from "../muscles";
 // Type-only: lib/offline/db.ts is a client (Dexie) module, nothing runtime is pulled in.
 import type { RoutineRow } from "../offline/db";
 import { cleanNote, cleanReps, cleanSets } from "./generate-routines";
+import { isCardio, minutesText, routineTarget } from "../cardio";
 import { escapeForTag, isEquipment, isMuscle, isObj, onlyKeys, parseJsonText } from "./validate";
 import { loadPrompt } from "../../prompts/load";
 
@@ -302,13 +303,12 @@ export type SocialImportResult = {
 };
 
 const fromCatalogue = (e: Exercise, sets: number, reps: string, source: ImportSource): ImportedExercise => ({
-  exercise_id: e.id,
   name: e.name,
   custom: false,
   muscle_groups: [...e.muscle_groups],
   equipment: e.equipment,
-  target_sets: sets,
-  target_reps: reps,
+  // Gives the id too; cardio gets one set of minutes.
+  ...routineTarget({ exercise_id: e.id, target_sets: sets, target_reps: reps }),
   source,
 });
 
@@ -348,7 +348,8 @@ export function ruleExercises(input: SocialImportInput, index: CatalogueIndex): 
       const e = index.byKey.get(k)!;
       hay = hay.replace(` ${k} `, " | ");
       if (out.some((x) => x.exercise_id === e.id)) continue;
-      out.push(fromCatalogue(e, sets, reps, "rule"));
+      const min = isCardio(e.id) ? /\b(\d{1,3})\s*min(?:s|utes?)?\b/i.exec(line) : null;
+      out.push(fromCatalogue(e, sets, min ? minutesText(Number(min[1])) : reps, "rule"));
     }
   }
   return out;
@@ -454,14 +455,21 @@ function clampItem(item: unknown, index: CatalogueIndex): { ex: ImportedExercise
 
   const id = typeof item.exercise_id === "string" ? item.exercise_id.trim() : "";
   const byId = id && id.length <= MAX_ID_LENGTH ? index.byId.get(id) : undefined;
-  if (byId) return { ex: fromCatalogue(byId, sets, reps, "ai"), changed };
+  // Cardio takes minutes, which cleanReps would drop; a bare number is minutes too.
+  const fromItem = (e: Exercise, badId: boolean) => {
+    if (!isCardio(e.id)) return { ex: fromCatalogue(e, sets, reps, "ai"), changed };
+    const raw = String(item.reps).trim();
+    const ex = fromCatalogue(e, sets, /^[1-9]\d{0,2}$/.test(raw) ? minutesText(Number(raw)) : raw, "ai");
+    return { ex, changed: badId || ex.target_sets !== item.sets || ex.target_reps !== item.reps };
+  };
+  if (byId) return fromItem(byId, false);
   if (id) changed = true;
 
   const name = cleanName(item.name);
   if (!name) return null;
   const key = nameKey(name);
   const byName = index.byKey.get(key) ?? index.byCompact.get(key.replace(/ /g, ""));
-  if (byName) return { ex: fromCatalogue(byName, sets, reps, "ai"), changed };
+  if (byName) return fromItem(byName, !!id);
 
   const muscle_groups = cleanMuscles(item.muscle_groups);
   const equipment: Equipment = isEquipment(item.equipment) ? item.equipment : "Other";

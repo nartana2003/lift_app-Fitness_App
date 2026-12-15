@@ -73,10 +73,10 @@ When asked to fix a GitHub issue or build a feature, do not write the code in th
    - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
 1. For anything bigger than a small fix, plan first and get the user's approval.
    For a visual UI change (colour, shape, spacing, layout, new or restyled component), use the `ui-mockup` skill in the main conversation first: screenshot the current screen, show 2-3 options in a mock HTML, and do not edit app code until the user approves one. Small tweaks skip the mockup and go straight to `builder`.
-2. Choose the builder's model when you start it (the Agent tool's `model` setting; the agent file defaults to opus):
-   - Use `sonnet` (Sonnet 5.5) for simple work: label, wording, spacing or styling changes, small UI tweaks, easy changes in one or two files, and simple bug fixes with an obvious cause.
-   - Use `opus` (Opus 5.5) for complex work: new features, changes across several files or screens, logic in `lib/`, sync, login, AI routes, migrations, hard or unclear bugs, and anything where the cause is not yet known.
-   - When unsure, use `opus`. If a `sonnet` run fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
+2. Choose the builder's model by how complex the task is, not by its type or how many files it touches (the Agent tool's `model` setting; the agent file defaults to opus, so always set it). A model the user names wins.
+   - Use `sonnet` (Sonnet 5.5) when the path is clear: an approved design with few open decisions, following patterns already in the code. This includes new features and changes across several files.
+   - Use `opus` (Opus 5.5) when the work is hard or a mistake is costly: sync, login, AI routes, migrations, stored-data changes, new design decisions in the logic, or a bug whose cause is not yet known.
+   - When unsure, start with `sonnet`. If it fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
    Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e` (Rule 3 item 4).
 3. Review to match the risk:
    - Small (wording, spacing, labels, styling): no review agent.

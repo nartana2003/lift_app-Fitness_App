@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useCatalogue } from "@/lib/catalogue";
 import { createRoutine, type RoutineExerciseInput } from "@/lib/routines";
+import { isCardio, routineTarget } from "@/lib/cardio";
 
 /** Bottom sheet: name the routine and confirm its exercises. */
 export function SaveRoutineSheet({
@@ -48,7 +49,7 @@ export function SaveRoutineSheet({
             <li key={`${e.exercise_id}-${i}`} className="flex justify-between gap-2">
               <span className="truncate">{get(e.exercise_id)?.name ?? e.exercise_id}</span>
               <span className="shrink-0">
-                {e.target_sets ?? 3} × {e.target_reps ?? "8-12"}
+                {isCardio(e.exercise_id) ? routineTarget(e).target_reps : `${e.target_sets ?? 3} × ${e.target_reps ?? "8-12"}`}
               </span>
             </li>
           ))}

@@ -13,6 +13,7 @@ import { db } from "@/lib/offline/db";
 import { equipmentForAi, getEquipment } from "@/lib/equipment";
 import { GOAL_LABELS, type GoalType } from "@/lib/goals";
 import { listRoutines, updateRoutine, type RoutineExerciseInput } from "@/lib/routines";
+import { swapTarget } from "@/lib/cardio";
 import type { Equipment } from "@/lib/muscles";
 
 const DISMISS_KEY = "plateau_dismissed";
@@ -290,7 +291,7 @@ export function applyFixToRoutine(list: RoutineExerciseInput[], exerciseId: stri
     if (e.exercise_id !== exerciseId) return { ...e };
     if (fix.kind === "rep_range") return { ...e, target_reps: repsText(fix.rep_range!) };
     if (fix.kind === "extra_set") return { ...e, target_sets: Math.min(MAX_ROUTINE_SETS, (e.target_sets ?? 3) + fix.extra_sets!) };
-    return { ...e, exercise_id: fix.swap_exercise_id! };
+    return swapTarget(e, fix.swap_exercise_id!);
   });
   return out.filter((e, i) => out.findIndex((x) => x.exercise_id === e.exercise_id) === i);
 }

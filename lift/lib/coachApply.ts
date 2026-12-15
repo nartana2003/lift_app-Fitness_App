@@ -7,6 +7,7 @@ import { db } from "./offline/db";
 import { getRoutine, updateRoutine, type RoutineExerciseInput } from "./routines";
 import { clearSplit, saveSplit, type Split } from "./splits";
 import type { Change } from "./coachOptimise";
+import { swapTarget } from "./cardio";
 
 /** meta key: the plan as it was before the last apply (one step of undo). */
 export const UNDO_KEY = "split_undo";
@@ -80,7 +81,7 @@ export async function applyChanges(changes: readonly Change[], opts: { builtFor?
       } else if (c.kind === "swap_exercise") {
         if (at < 0 || list.some((x) => x.exercise_id === c.exerciseId)) skipped.push(c.id);
         else {
-          list[at] = { ...list[at], exercise_id: c.exerciseId };
+          list[at] = swapTarget(list[at], c.exerciseId);
           applied.push(c.id);
         }
       } else if (at < 0 || (c.sets ?? 0) <= (list[at].target_sets ?? 0)) {

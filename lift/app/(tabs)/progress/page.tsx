@@ -8,6 +8,7 @@ import { VolumeChart } from "@/components/progress/VolumeChart";
 import { MonthCalendar } from "@/components/progress/MonthCalendar";
 import { PeriodCard } from "@/components/progress/PeriodCard";
 import { WeeklyGoalsCard } from "@/components/goals/WeeklyGoalsCard";
+import { CardioGoalCard } from "@/components/goals/CardioGoalCard";
 import { PlateauCard } from "@/components/progress/PlateauCard";
 import { ExercisesTab } from "@/components/progress/ExercisesTab";
 import { MeasurementsTab } from "@/components/progress/MeasurementsTab";
@@ -53,6 +54,7 @@ function ProgressInner() {
           <VolumeChart workouts={workouts} unit={unit} weekStart={weekStart} />
           <MonthCalendar workouts={workouts} unit={unit} weekStart={weekStart} />
           <PeriodCard workouts={workouts} unit={unit} weekStart={weekStart} />
+          <CardioGoalCard workouts={workouts} />
           <WeeklyGoalsCard workouts={workouts} />
           <PlateauCard />
         </div>

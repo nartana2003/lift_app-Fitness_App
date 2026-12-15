@@ -6,6 +6,7 @@ import type { Exercise } from "./exercises";
 import type { Equipment, MuscleGroup } from "./muscles";
 import { creditSets } from "./muscleCredit";
 import { suggestForMuscle } from "./suggest";
+import { isCardio } from "./cardio";
 import { addDays, startOfWeek } from "./stats";
 
 /** At most this many exercises on one day, counting those already in the day's routine. Extra sets on an exercise already there are always fine. */
@@ -130,7 +131,8 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const byId = new Map(input.catalogue.map((e) => [e.id, e]));
   const disliked = new Set(input.dislikedIds ?? []);
   const allowed = input.equipment?.length ? new Set<Equipment>([...input.equipment, "Bodyweight"]) : null;
-  const usable = (e: Exercise | undefined): e is Exercise => !!e && !disliked.has(e.id) && (!allowed || allowed.has(e.equipment));
+  // Cardio is never a candidate: its routine target is minutes, so it takes no extra sets.
+  const usable = (e: Exercise | undefined): e is Exercise => !!e && !isCardio(e.id) && !disliked.has(e.id) && (!allowed || allowed.has(e.equipment));
   const trains = (e: Exercise | undefined, m: MuscleGroup) => !!e && e.muscle_groups.includes(m);
 
   const dayRoutine = new Map(trainingDays.map((d) => [d, input.routines.get(input.planned.find((p) => p.date === d)?.routine_id ?? "")]));

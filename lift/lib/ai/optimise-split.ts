@@ -183,7 +183,7 @@ export function validateInput(raw: unknown, byId: ReadonlyMap<string, Exercise>)
       if (!isObj(e) || !onlyKeys(e, ["exercise_id", "target_sets", "target_reps"])) return bad("routines.exercises");
       if (typeof e.exercise_id !== "string" || e.exercise_id.length > MAX_ID * 2 || !byId.has(e.exercise_id)) return bad("routines.exercises.exercise_id");
       if (!isInt(e.target_sets, 1, 20)) return bad("routines.exercises.target_sets");
-      if (typeof e.target_reps !== "string" || !/^[0-9]{1,3}([-–][0-9]{1,3})?s?$/.test(e.target_reps) || e.target_reps.length > MAX_REPS) return bad("routines.exercises.target_reps");
+      if (typeof e.target_reps !== "string" || !/^([0-9]{1,3}([-–][0-9]{1,3})?s?|[0-9]{1,3} min)$/.test(e.target_reps) || e.target_reps.length > MAX_REPS) return bad("routines.exercises.target_reps");
       exercises.push({ exercise_id: e.exercise_id, target_sets: e.target_sets, target_reps: e.target_reps });
     }
     routines.push({ id: r.id, name: "", split_day_id: r.split_day_id, exercises });

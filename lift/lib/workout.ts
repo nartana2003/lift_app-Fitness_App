@@ -6,7 +6,7 @@ import { enqueue } from "./offline/sync";
 import { dayKey, markDone } from "./planner";
 import { exerciseBests, lastSession } from "./history";
 import { applySet, cardioSetPrs, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
-import { elapsedSec, isCardio, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
+import { cardioMinutes, elapsedSec, isCardio, minutesText, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
 
 const KEY = "active";
 
@@ -38,7 +38,8 @@ const cardioExercise = async (exerciseId: string): Promise<boolean> =>
 async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string): Promise<ActiveExercise> {
   // Cardio starts with one empty set: last time shows in Previous, and a pre-filled
   // time would make the stopwatch carry on from it.
-  if (await cardioExercise(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: targetReps } : {}) };
+  // A routine's target is minutes, shown as the time box's placeholder, never pre-logged.
+  if (await cardioExercise(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: minutesText(cardioMinutes(targetReps)) } : {}) };
   const last = await lastSession(exerciseId);
   const work = last?.sets.filter((s) => !s.is_warmup) ?? [];
   const n = targetSets ?? (work.length || 3);
@@ -314,7 +315,9 @@ export async function swapExercise(exId: string, newExerciseId: string) {
   const ex = w?.exercises.find((e) => e.id === exId);
   if (!ex) return;
   const keep = ex.sets.filter((s) => s.done);
-  const fresh = await exerciseFromHistory(newExerciseId, Math.max(1, ex.sets.length - keep.length), ex.target_reps);
+  // Minutes and a rep range do not carry over between cardio and strength.
+  const target = isCardio(ex.exercise_id) === isCardio(newExerciseId) ? ex.target_reps : undefined;
+  const fresh = await exerciseFromHistory(newExerciseId, Math.max(1, ex.sets.length - keep.length), target);
   await mutate((cur) => {
     const i = cur.exercises.findIndex((e) => e.id === exId);
     if (i < 0) return;

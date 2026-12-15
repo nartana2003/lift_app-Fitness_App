@@ -86,6 +86,13 @@ test("a custom cardio exercise made in the workout logs time and km, after a rel
   const card = page.getByRole("region", { name: "E2E Rowing machine" });
   await expect(card.getByText("Time & distance")).toBeVisible();
   await expect(card.getByText("20:00 · 5 km")).toBeVisible();
+
+  // It counts toward the weekly cardio goal on Progress, like built-in cardio.
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const goal = page.locator("section").filter({ has: page.getByRole("heading", { name: "Cardio goal" }) });
+  await expect(goal.locator("span").filter({ hasText: /^20 \/ 150 min$/ })).toBeVisible();
+  await expect(goal.locator("span").filter({ hasText: /^5 km$/ })).toBeVisible();
 });
 
 test("new exercise page: rows open and close, own choices are kept, Use suggestion, primary leaves secondary, photo saved", async ({ page }) => {

@@ -2,6 +2,7 @@
 // then the outbox pushes them to Supabase when online (see sync.ts).
 import Dexie, { type Table } from "dexie";
 import { LEGACY_RENAME_TIME, legacyRenames } from "./remote";
+import { markCustomCardio, resetCustomCardio } from "../cardio";
 
 export type WorkoutRow = {
   id: string;
@@ -265,6 +266,29 @@ class LiftDB extends Dexie {
 }
 
 export const db = new LiftDB();
+
+// Keep lib/cardio.ts's list of the user's own cardio exercises in step with this
+// table: loaded every time the database opens, before any other query runs,
+// then on every write here (sync pulls included) once its transaction commits.
+db.on(
+  "ready",
+  (vip) =>
+    vip
+      .table<CustomExerciseRow, string>("custom_exercises")
+      .toArray()
+      .then((rows) => resetCustomCardio(rows.filter((r) => r.category === "cardio").map((r) => r.id))),
+  true,
+);
+db.custom_exercises.hook("creating", (id, row, tx) => {
+  tx.on("complete", () => markCustomCardio(row.id, row.category === "cardio"));
+});
+db.custom_exercises.hook("updating", (mods, id, row, tx) => {
+  const category = "category" in mods ? (mods as Partial<CustomExerciseRow>).category : row.category;
+  tx.on("complete", () => markCustomCardio(id, category === "cardio"));
+});
+db.custom_exercises.hook("deleting", (id, row, tx) => {
+  tx.on("complete", () => markCustomCardio(id, false));
+});
 
 /** crypto.randomUUID only exists on https/localhost; fall back for testing over LAN http. */
 export const uuid = (): string =>

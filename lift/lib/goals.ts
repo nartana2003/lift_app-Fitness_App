@@ -7,6 +7,7 @@ import { db } from "./offline/db";
 import { MUSCLE_GROUPS, type MuscleGroup } from "./muscles";
 import type { Limitation } from "./limitations";
 import type { Split } from "./splits";
+import { cleanCardioMinutes, DEFAULT_CARDIO_MINUTES } from "./cardioGoal";
 
 export type GoalType = "build_muscle" | "strength" | "general" | "fat_loss";
 export type Experience = "beginner" | "intermediate" | "advanced";
@@ -38,6 +39,8 @@ export type Goals = {
   limitations: Limitation[];
   /** Exercise ids the user never wants suggested. */
   dislikedIds: string[];
+  /** Weekly cardio minutes goal (lib/cardioGoal.ts). */
+  cardioMinutes: number;
 };
 
 export const GOAL_LABELS: Record<GoalType, string> = {
@@ -64,6 +67,7 @@ export const DEFAULT_GOALS: Goals = {
   rankedGoals: [],
   limitations: [],
   dislikedIds: [],
+  cardioMinutes: DEFAULT_CARDIO_MINUTES,
 };
 
 /** Muscles that rarely need direct work; they get less by default. */
@@ -104,6 +108,7 @@ export function normalizeGoals(raw: Partial<Goals> | undefined): Goals {
   if (!Array.isArray(g.rankedGoals) || g.rankedGoals.length === 0) g.rankedGoals = g.note.trim() ? [g.note.trim()] : [];
   if (!Array.isArray(g.limitations)) g.limitations = [];
   if (!Array.isArray(g.dislikedIds)) g.dislikedIds = [];
+  g.cardioMinutes = cleanCardioMinutes(g.cardioMinutes);
   return g;
 }
 
@@ -173,6 +178,14 @@ export async function setTarget(muscle: MuscleGroup, sets: number | null) {
     if (sets === null) delete targets[muscle];
     else targets[muscle] = Math.max(0, Math.min(40, Math.round(sets)));
     await db.meta.put({ key: KEY, value: { ...cur, targets } });
+  });
+}
+
+/** Set the weekly cardio minutes goal; a value out of range keeps the default (cleanCardioMinutes). */
+export async function setCardioMinutes(minutes: number) {
+  await db.transaction("rw", db.meta, async () => {
+    const cur = normalizeGoals((await db.meta.get(KEY))?.value as Partial<Goals> | undefined);
+    await db.meta.put({ key: KEY, value: { ...cur, cardioMinutes: cleanCardioMinutes(minutes) } });
   });
 }
 

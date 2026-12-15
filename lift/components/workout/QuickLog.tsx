@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { db, uuid, type ActiveExercise, type ActiveSet, type ActiveWorkout } from "@/lib/offline/db";
 import { exerciseBests } from "@/lib/history";
-import { applySet, prsForNewSets, type Bests, type PrType } from "@/lib/prs";
+import { applySet, prsForNewSets, type AnyPrType, type Bests } from "@/lib/prs";
+import { fmtDuration, isCardio, isCardioSet, parseDuration } from "@/lib/cardio";
+import { clampDistanceKm, clampDurationSec, parseCardioLog } from "@/lib/cardioParse";
 import { dispNum, type Unit } from "@/lib/units";
 import { appendSpoken, finalText, getRecognition, speechError, type Recognition } from "@/lib/speech";
 
@@ -25,7 +27,8 @@ export const MSG_FAILED = "Could not read that. You can still add exercises by h
 export const MSG_EMPTY = "Nothing to log was found. Try something like bench 3x8 at 60.";
 export const MSG_SAVE_FAILED = "Could not add those sets. Try again.";
 
-export type QuickLogSet = { reps: number; weight_kg: number | null };
+/** A strength set, or a cardio one (reps 0, no weight, time and/or distance). */
+export type QuickLogSet = { reps: number; weight_kg: number | null; duration_sec?: number | null; distance_km?: number | null };
 
 /** One parsed exercise, as shown in the preview. */
 export type QuickLogItem = {
@@ -59,10 +62,23 @@ function cleanSet(v: unknown): QuickLogSet | null {
   return { reps, weight_kg };
 }
 
+const blankCardio = (): QuickLogSet => ({ reps: 0, weight_kg: null, duration_sec: null, distance_km: null });
+
+/** Time and distance only; with neither, one empty set so the preview asks for the time. */
+function cleanCardioSets(raw: unknown[]): QuickLogSet[] {
+  const sets = raw
+    .filter(isObj)
+    .map((v): QuickLogSet => ({ ...blankCardio(), duration_sec: clampDurationSec(v.duration_sec), distance_km: clampDistanceKm(v.distance_km) }))
+    .filter(isCardioSet)
+    .slice(0, MAX_SETS);
+  return sets.length ? sets : [blankCardio()];
+}
+
 /**
  * Checks the route's 200 body on the client. Ids the app does not know
  * (`known`) are dropped (an unknown best id becomes null, so the user picks).
- * Exercises with no usable sets are dropped. Null when the shape is unusable.
+ * Exercises with no usable sets are dropped (a cardio exercise is kept, with no
+ * reps sets). Null when the shape is unusable.
  */
 export function parseQuickLog(body: unknown, known: (id: string) => boolean): QuickLogItem[] | null {
   if (!isObj(body) || !Array.isArray(body.exercises)) return null;
@@ -70,12 +86,16 @@ export function parseQuickLog(body: unknown, known: (id: string) => boolean): Qu
   for (const raw of body.exercises as unknown[]) {
     if (out.length >= MAX_EXERCISES) break;
     if (!isObj(raw)) continue;
-    const sets = (Array.isArray(raw.sets) ? (raw.sets as unknown[]) : [])
-      .map(cleanSet)
-      .filter((s): s is QuickLogSet => s !== null)
-      .slice(0, MAX_SETS);
-    if (sets.length === 0) continue;
     const id = typeof raw.exercise_id === "string" && known(raw.exercise_id) ? raw.exercise_id : null;
+    const rawSets = Array.isArray(raw.sets) ? (raw.sets as unknown[]) : [];
+    const sets =
+      id !== null && isCardio(id)
+        ? cleanCardioSets(rawSets)
+        : rawSets
+            .map(cleanSet)
+            .filter((s): s is QuickLogSet => s !== null)
+            .slice(0, MAX_SETS);
+    if (sets.length === 0) continue;
     const alternates: string[] = [];
     if (Array.isArray(raw.alternates)) {
       for (const a of raw.alternates as unknown[]) {
@@ -97,12 +117,29 @@ export function toActiveExercises(items: { exercise_id: string; sets: QuickLogSe
     id: makeId(),
     exercise_id: it.exercise_id,
     sets: it.sets.map(
-      (s): ActiveSet => ({ id: makeId(), reps: s.reps, weight: s.weight_kg ?? 0, is_warmup: false, rir: null, done: true }),
+      (s): ActiveSet => ({
+        id: makeId(),
+        reps: s.reps,
+        weight: s.weight_kg ?? 0,
+        is_warmup: false,
+        rir: null,
+        done: true,
+        ...(isCardioSet(s) ? { duration_sec: s.duration_sec || "", distance_km: s.distance_km || "" } : {}),
+      }),
     ),
   }));
 }
 
-const PR_ORDER: readonly PrType[] = ["weight", "reps", "e1rm", "volume"];
+const PR_ORDER: readonly AnyPrType[] = ["weight", "reps", "e1rm", "volume", "duration", "distance", "pace"];
+
+/** An active-workout set as lib/prs reads it. */
+const toSetLike = (s: ActiveSet) => ({
+  reps: Number(s.reps) || 0,
+  weight: Number(s.weight) || 0,
+  is_warmup: s.is_warmup,
+  duration_sec: Number(s.duration_sec) || 0,
+  distance_km: Number(s.distance_km) || 0,
+});
 
 /**
  * Quick-logged rows with their PRs marked, the same way ticking each set by
@@ -124,21 +161,17 @@ export async function markQuickLogPrs(
     for (const prior of [...workout.exercises, ...out]) {
       if (prior.exercise_id !== row.exercise_id) continue;
       for (const s of prior.sets) {
-        if (s.done) bests = applySet(bests, { reps: Number(s.reps) || 0, weight: Number(s.weight) || 0, is_warmup: s.is_warmup });
+        if (s.done) bests = applySet(bests, toSetLike(s));
       }
     }
-    const prs = prsForNewSets(
-      row.sets.map((s) => ({ reps: Number(s.reps) || 0, weight: Number(s.weight) || 0, is_warmup: s.is_warmup })),
-      bests,
-      hadHistory,
-    );
+    const prs = prsForNewSets(row.sets.map(toSetLike), bests, hadHistory);
     out.push({ ...row, sets: row.sets.map((s, i) => (prs[i].length ? { ...s, pr: prs[i] } : { ...s })) });
   }
   return out;
 }
 
 /** Every PR type on a row's sets, in label order (for the PR toast). */
-export function rowPrs(row: ActiveExercise): PrType[] {
+export function rowPrs(row: ActiveExercise): AnyPrType[] {
   const seen = new Set(row.sets.flatMap((s) => s.pr ?? []));
   return PR_ORDER.filter((p) => seen.has(p));
 }
@@ -150,7 +183,7 @@ export function rowPrs(row: ActiveExercise): PrType[] {
  */
 export async function logToWorkout(
   items: { exercise_id: string; sets: QuickLogSet[] }[],
-  onPr?: (exerciseId: string, prs: PrType[]) => void,
+  onPr?: (exerciseId: string, prs: AnyPrType[]) => void,
 ): Promise<boolean> {
   let rows = toActiveExercises(items);
   const current = await db.active.get("active");
@@ -177,8 +210,25 @@ export async function logToWorkout(
   return ok;
 }
 
-/** "3 x 8 @ 60kg", "8, 8, 6 @ 60kg" or "3 x 10" for bodyweight. */
+/** "6.0", "0.75": at least one decimal. */
+const kmText = (km: number) => (Number.isInteger(Math.round(km * 1000) / 100) ? km.toFixed(1) : km.toFixed(2));
+
+/** "Time 20:00, Km 6.0", "2 x Time 5:00", or "No time given". */
+function cardioSetsSummary(sets: QuickLogSet[]): string {
+  const groups: { text: string; n: number }[] = [];
+  for (const s of sets) {
+    const parts = [s.duration_sec ? `Time ${fmtDuration(s.duration_sec)}` : "", s.distance_km ? `Km ${kmText(s.distance_km)}` : ""];
+    const text = parts.filter(Boolean).join(", ") || "No time given";
+    const last = groups[groups.length - 1];
+    if (last && last.text === text) last.n++;
+    else groups.push({ text, n: 1 });
+  }
+  return groups.map((g) => (g.n > 1 ? `${g.n} x ${g.text}` : g.text)).join("; ");
+}
+
+/** "3 x 8 @ 60kg", "8, 8, 6 @ 60kg", "3 x 10" for bodyweight, or a cardio time and distance. */
 export function setsSummary(sets: QuickLogSet[], unit: Unit): string {
+  if (sets.every((s) => s.reps === 0)) return cardioSetsSummary(sets);
   const groups: { reps: number; w: number | null; n: number }[] = [];
   for (const s of sets) {
     const w = s.weight_kg === null ? null : dispNum(s.weight_kg, unit);
@@ -189,7 +239,25 @@ export function setsSummary(sets: QuickLogSet[], unit: Unit): string {
   return groups.map((g) => `${g.n} x ${g.reps}${g.w === null ? "" : ` @ ${g.w}${unit}`}`).join(", ");
 }
 
-type Row = QuickLogItem & { pick: string | null; keep: boolean };
+type Row = QuickLogItem & { pick: string | null; keep: boolean; time: string };
+
+const isCardioRow = (r: Row) => (r.pick === null ? r.sets.every((s) => s.reps === 0) : isCardio(r.pick));
+
+/** The sets as they would be logged for the picked exercise; a typed time fills the sets with none. */
+function rowSets(r: Row): QuickLogSet[] {
+  if (!isCardioRow(r)) return r.sets.filter((s) => s.reps > 0);
+  const typed = parseDuration(r.time) || null;
+  const timed = r.sets.filter(isCardioSet);
+  return (timed.length ? timed : [blankCardio()]).map((s) => ({ ...s, duration_sec: s.duration_sec ?? typed }));
+}
+
+/** A row needs a picked exercise, and reps (strength) or a time or distance (cardio). */
+function canLog(r: Row): boolean {
+  const sets = rowSets(r);
+  if (r.pick === null || sets.length === 0) return false;
+  if (!isCardioRow(r)) return true;
+  return parseDuration(r.time) !== null && sets.every(isCardioSet);
+}
 
 type State =
   | { kind: "idle" }
@@ -215,7 +283,7 @@ export function QuickLog({
   /** Catalogue name for an id, or undefined when the app does not know it. */
   nameOf: (id: string) => string | undefined;
   /** Called per logged exercise that set a PR (used by the default onLog only). */
-  onPr?: (exerciseId: string, prs: PrType[]) => void;
+  onPr?: (exerciseId: string, prs: AnyPrType[]) => void;
   onLog?: (items: { exercise_id: string; sets: QuickLogSet[] }[]) => Promise<boolean | void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -280,15 +348,23 @@ export function QuickLog({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: t.slice(0, MAX_TEXT), unit }),
       });
+      const known = (id: string) => nameOf(id) !== undefined;
+      let body: unknown;
       if (res.status === 503) {
-        setState({ kind: "error", message: MSG_UNAVAILABLE });
-        return;
-      }
-      if (!res.ok) {
+        // No AI: cardio is simple enough to read here. Anything else needs the model.
+        const cardio = parseCardioLog(t, nameOf);
+        if (!cardio) {
+          setState({ kind: "error", message: MSG_UNAVAILABLE });
+          return;
+        }
+        body = { exercises: cardio };
+      } else if (!res.ok) {
         setState({ kind: "error", message: MSG_FAILED });
         return;
+      } else {
+        body = await res.json();
       }
-      const items = parseQuickLog(await res.json(), (id) => nameOf(id) !== undefined);
+      const items = parseQuickLog(body, known);
       if (!items) {
         setState({ kind: "error", message: MSG_FAILED });
         return;
@@ -301,7 +377,7 @@ export function QuickLog({
         kind: "preview",
         saving: false,
         // Only confident matches are ticked; the rest wait for the user's pick.
-        rows: items.map((it) => ({ ...it, pick: it.exercise_id, keep: it.exercise_id !== null && it.confidence === "high" })),
+        rows: items.map((it) => ({ ...it, pick: it.exercise_id, keep: it.exercise_id !== null && it.confidence === "high", time: "" })),
       });
     } catch {
       setState({ kind: "error", message: offline() ? MSG_OFFLINE : MSG_FAILED });
@@ -312,7 +388,7 @@ export function QuickLog({
     setState((s) => (s.kind === "preview" ? { ...s, rows: s.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) } : s));
 
   const confirm = async (rows: Row[]) => {
-    const chosen = rows.filter((r) => r.keep && r.pick).map((r) => ({ exercise_id: r.pick as string, sets: r.sets }));
+    const chosen = rows.filter((r) => r.keep && canLog(r)).map((r) => ({ exercise_id: r.pick as string, sets: rowSets(r) }));
     if (chosen.length === 0) return;
     setState({ kind: "preview", rows, saving: true });
     try {
@@ -336,7 +412,7 @@ export function QuickLog({
   }
 
   const rows = state.kind === "preview" ? state.rows : null;
-  const kept = rows ? rows.filter((r) => r.keep && r.pick).length : 0;
+  const kept = rows ? rows.filter((r) => r.keep && canLog(r)).length : 0;
 
   return (
     <section className="card p-3 mt-3 space-y-2" aria-label="Quick log">
@@ -408,22 +484,45 @@ export function QuickLog({
               const options = [r.exercise_id, ...r.alternates].filter((id): id is string => id !== null);
               const label = r.pick ? nameOf(r.pick) ?? r.name : r.name;
               const unsure = r.confidence !== "high" || r.pick === null;
+              const cardio = isCardioRow(r);
+              const sets = rowSets(r);
+              const askTime = cardio && r.pick !== null && (!r.sets.some(isCardioSet) || r.sets.some((s) => isCardioSet(s) && !s.duration_sec));
               return (
                 <li key={i} className="rounded-xl border border-border p-2">
                   <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
                       className="mt-1 accent-current"
-                      checked={r.keep && r.pick !== null}
-                      disabled={r.pick === null || state.saving}
+                      checked={r.keep && canLog(r)}
+                      disabled={!canLog(r) || state.saving}
                       onChange={(e) => update(i, { keep: e.target.checked })}
                       aria-label={`Log ${label}`}
                     />
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm font-semibold truncate">{label}</span>
-                      <span className="block text-xs text-muted">{setsSummary(r.sets, unit)}</span>
+                      <span className="block text-xs text-muted">
+                        {sets.length ? setsSummary(sets, unit) : "No reps were given."}
+                      </span>
                     </span>
                   </label>
+                  {askTime && (
+                    <label className="mt-2 block text-xs text-muted">
+                      {r.sets.some(isCardioSet) ? "Time (mm:ss), optional" : "Add the time (mm:ss)"}
+                      <input
+                        className="field mt-1"
+                        inputMode="numeric"
+                        placeholder="20:00"
+                        value={r.time}
+                        disabled={state.saving}
+                        onChange={(e) => {
+                          if (/^[\d:]*$/.test(e.target.value)) update(i, { time: e.target.value });
+                        }}
+                        aria-label={`Time for ${label}`}
+                        aria-invalid={parseDuration(r.time) === null}
+                      />
+                      {parseDuration(r.time) === null && <span className="mt-1 block">Type the time like 20:00.</span>}
+                    </label>
+                  )}
                   {unsure && (
                     <div className="mt-2">
                       {options.length > 0 ? (

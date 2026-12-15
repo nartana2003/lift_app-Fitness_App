@@ -39,11 +39,12 @@ describe("Weekly goals info popover", () => {
     fireEvent.click(btn);
     const note = screen.getByText(TEXT);
     expect(note).toHaveAttribute("role", "note");
-    const source = screen.getByRole("link", { name: "Link, source: American College of Sports Medicine, 2026" });
+    const source = screen.getByRole("link", { name: "American College of Sports Medicine, 2026" });
     expect(note).toContainElement(source);
-    expect(source).toHaveTextContent(/^Link$/);
+    expect(source).toHaveTextContent(/^American College of Sports Medicine, 2026$/);
+    expect(source).not.toHaveAttribute("aria-label");
     expect(source).toHaveClass("underline");
-    expect(source.parentElement).toHaveTextContent(/^Source: Link$/);
+    expect(source.parentElement).toHaveTextContent(/^Source: American College of Sports Medicine, 2026$/);
     expect(source.parentElement).toHaveClass("text-xs", "text-muted");
     expect(source.parentElement).not.toHaveClass("underline");
     expect(source).toHaveAttribute("href", "https://doi.org/10.1249/MSS.0000000000003897");
@@ -63,6 +64,15 @@ describe("Weekly goals info popover", () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByText(TEXT)).not.toBeInTheDocument();
     expect(btn).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("has an Edit pill that still goes to the goals on Profile", () => {
+    renderCard();
+    const edit = screen.getByRole("link", { name: "Edit weekly goals" });
+    expect(edit).toHaveTextContent(/^Edit$/);
+    expect(edit).toHaveAttribute("href", "/profile");
+    expect(edit).toHaveClass("rounded-full", "bg-surface-2");
+    expect(screen.queryByText("Edit goals")).not.toBeInTheDocument();
   });
 
   it("closes on Escape and returns focus to the icon; other keys do nothing", () => {

@@ -27,6 +27,7 @@ import type { AiRequest } from "./client";
 import type { Exercise } from "../exercises";
 import { EQUIPMENT, MUSCLE_GROUPS, type Equipment, type MuscleGroup } from "../muscles";
 import { suggestForMuscle } from "../suggest";
+import { isCardio, routineTarget } from "../cardio";
 // parse-log imports cleanNote from this file; the cycle is safe because neither
 // module calls the other's functions at load time.
 import { isTagLike, normaliseText } from "./parse-log";
@@ -669,7 +670,9 @@ export function parseResponse(json: unknown, ctx: PlanContext): GeneratedPlan | 
         adjusted++;
         continue;
       }
-      picked.push({ exercise_id: e.id, target_sets: cleanSets(item.sets), target_reps: cleanReps(item.reps) });
+      // Cardio takes minutes, which cleanReps would drop; routineTarget reads them below.
+      const reps = isCardio(e.id) && typeof item.reps === "string" ? item.reps : cleanReps(item.reps);
+      picked.push({ exercise_id: e.id, target_sets: cleanSets(item.sets), target_reps: reps });
     }
     if (favs.length > 0) {
       // Favourites first, in the app's rotated order, keeping the model's sets
@@ -685,7 +688,7 @@ export function parseResponse(json: unknown, ctx: PlanContext): GeneratedPlan | 
       picked = all.slice(0, MAX_PER_DAY);
     }
     adjusted += topUp(day, picked, ctx.candidates[i], ctx.byId);
-    return { name: day.name, muscles: day.muscles, notes: isObj(raw) ? cleanNote(raw.note) : null, exercises: picked };
+    return { name: day.name, muscles: day.muscles, notes: isObj(raw) ? cleanNote(raw.note) : null, exercises: picked.map(routineTarget) };
   });
   return { days, adjusted };
 }

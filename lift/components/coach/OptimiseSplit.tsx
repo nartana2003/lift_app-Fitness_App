@@ -12,6 +12,7 @@ import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/offline/db";
 import { listRoutines } from "@/lib/routines";
+import { isCardio, swapTarget, targetLabel } from "@/lib/cardio";
 import { ensureSplitDayIds, useSplit, type Split } from "@/lib/splits";
 import { goalsFingerprint, useGoals, type Goals } from "@/lib/goals";
 import { useCatalogue } from "@/lib/catalogue";
@@ -123,10 +124,14 @@ export function changeTitle(c: Change, nameOf: (id: string | null) => string, da
   return `Add a set to ${nameOf(c.exerciseId)}`;
 }
 
-function changeDetail(c: Change, dayName: string): string {
+export function changeDetail(c: Change, dayName: string): string {
   if (c.kind === "add_muscle") return "Split day";
-  if (c.kind === "add_exercise") return `${dayName} · ${c.sets ?? 3} x ${c.reps ?? "8-12"}`;
-  if (c.kind === "swap_exercise") return `${dayName} · same sets and reps`;
+  if (c.kind === "add_exercise") return `${dayName} · ${targetLabel(c.exerciseId ?? "", c.sets ?? 3, c.reps ?? "8-12")}`;
+  if (c.kind === "swap_exercise") {
+    // Across cardio and strength the new exercise starts from its own default.
+    const across = isCardio(c.replaceExerciseId ?? "") !== isCardio(c.exerciseId ?? "");
+    return `${dayName} · ${across ? targetLabel(c.exerciseId ?? "", 3, "8-12") : "same sets and reps"}`;
+  }
   return `${dayName} · ${c.sets} sets`;
 }
 
@@ -171,7 +176,12 @@ export function OptimiseSplit() {
   /** The change as it will be applied: with the user's swapped-in exercise. */
   const finalChange = (c: Change): Change => {
     const e = picked[c.id];
-    return e ? { ...c, exerciseId: e.id, why: `${e.name} is the replacement you chose for ${nameOf(c.kind === "swap_exercise" ? c.replaceExerciseId : c.exerciseId)}.` } : c;
+    if (!e) return c;
+    const next = { ...c, exerciseId: e.id, why: `${e.name} is the replacement you chose for ${nameOf(c.kind === "swap_exercise" ? c.replaceExerciseId : c.exerciseId)}.` };
+    if (c.kind !== "add_exercise") return next;
+    // A replacement across cardio and strength takes its own kind of target.
+    const t = swapTarget({ exercise_id: c.exerciseId!, target_sets: c.sets!, target_reps: c.reps! }, e.id);
+    return { ...next, sets: t.target_sets, reps: t.target_reps };
   };
 
   async function run() {

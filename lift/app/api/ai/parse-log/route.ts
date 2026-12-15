@@ -14,9 +14,10 @@ const catalogue = catalogueJson as unknown as Exercise[];
  * dictated workout text parsed into exercises (catalogue ids, or null when
  * nothing matched) with sets of { reps, weight_kg }. unit is "kg" | "lb"
  * (default "kg") and is only used to read weights the text gives without a
- * unit; weights always come back in kg.
- * 503 {unavailable:true} with no key (manual logging is unchanged; ruleParse
- * in lib/ai/parse-log.ts gives the same shape without the model), 400/413 for
+ * unit; weights always come back in kg. A cardio exercise's sets are
+ * { reps: 0, weight_kg: null, duration_sec, distance_km }.
+ * 503 {unavailable:true} with no key (manual logging is unchanged, and Quick
+ * log reads an all-cardio line itself with lib/cardioParse.ts), 400/413 for
  * a bad, tag-like or over-long body, and the shared AI failure codes otherwise.
  */
 export async function POST(req: Request): Promise<Response> {
