@@ -2,6 +2,7 @@
 
 import type { Equipment } from "./muscles";
 import { fmtWeight, type Unit } from "./units";
+import { e1rm } from "./prs";
 
 export type LoggedSet = { reps: number; weight: number; rir?: number | null; is_warmup?: boolean };
 
@@ -27,6 +28,7 @@ export function increment(equipment: Equipment | string): number {
     case "Barbell":
       return 2.5;
     case "Dumbbell":
+      return 1;
     case "Kettlebell":
       return 2;
     case "Machine/Cable":
@@ -37,61 +39,80 @@ export function increment(equipment: Equipment | string): number {
 }
 
 const roundTo = (x: number, step: number) => (step > 0 ? Math.round(x / step) * step : x);
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Primary muscles that make a lift lower body (bigger weight steps). Anything else, or unknown, is upper body. */
+const LOWER_BODY: readonly string[] = ["Quads", "Hamstrings", "Glutes", "Hips/Adductors/Abductors", "Calves", "Lower back"];
+
+/** Reps left in the tank the capacity rule aims for. */
+const TARGET_RIR = 2;
+
+/** Working sets at the session's top weight, or null when there are none. */
+function topSets(sets: LoggedSet[] | undefined) {
+  const work = (sets ?? []).filter((s) => !s.is_warmup && s.reps > 0);
+  if (work.length === 0) return null;
+  const weight = Math.max(...work.map((s) => s.weight));
+  const atTop = work.filter((s) => s.weight === weight);
+  return { weight, atTop, minReps: Math.min(...atTop.map((s) => s.reps)) };
+}
 
 /**
- * Decide today's target from the last session's working sets.
- * RIR: 0=failure, 1=hard, 2=good, 3=easy+.
+ * Decide today's target from the last sessions of this exercise (up to 3,
+ * most recent last). The most recent session decides, from its sets at the
+ * top weight (double progression). With RIR logged on the first top set,
+ * capacity = reps + RIR: 2+ reps past the top of the range adds weight, and
+ * inside the range the rep target rises by the reps to spare above RIR 2.
+ * Weight goes up by about 2.5% (upper body) or 5% (lower body, from
+ * `muscles`), never less than one equipment step. Missed reps hold the weight;
+ * a second miss in a row at the same weight drops about 5%.
+ * Bodyweight and bands (no weight step) progress reps only.
  */
-export function suggest(last: LoggedSet[], range: RepRange, equipment: Equipment | string): Suggestion | null {
-  const work = last.filter((s) => !s.is_warmup && s.reps > 0);
-  if (work.length === 0) return null;
-
-  const topWeight = Math.max(...work.map((s) => s.weight));
-  const atTop = work.filter((s) => s.weight === topWeight);
+export function suggest(
+  sessions: LoggedSet[][],
+  range: RepRange,
+  equipment: Equipment | string,
+  muscles: readonly string[] = [],
+): Suggestion | null {
+  const last = topSets(sessions[sessions.length - 1]);
+  if (!last) return null;
+  const { weight: top, atTop, minReps } = last;
   const sets = atTop.length;
-  const minReps = Math.min(...atTop.map((s) => s.reps));
-  const rirs = atTop.map((s) => s.rir).filter((r): r is number => r != null);
-  const allEasy = rirs.length > 0 && rirs.every((r) => r >= 3);
-  const anyFailure = rirs.some((r) => r === 0);
   const step = increment(equipment);
+  const rir = atTop[0].rir;
 
-  // Missed the bottom of the range, or hit failure early → hold or back off.
+  // Missed the bottom of the range: hold, or drop after two misses in a row at this same weight
+  // (after a drop, the new weight gets its own first try).
   if (minReps < range.min) {
-    if (anyFailure && step > 0) {
-      const w = roundTo(topWeight * 0.95, step);
-      return { sets, reps: range.min, weight: w, reason: `Missed reps at failure last time — drop ~5% to ${w} and rebuild.` };
+    const prev = topSets(sessions[sessions.length - 2]);
+    const w = round2(Math.min(roundTo(top * 0.95, step), top - step));
+    if (step > 0 && prev && prev.weight === top && prev.minReps < range.min && w > 0) {
+      return { sets, reps: range.min, weight: w, reason: `Missed ${range.min} reps twice in a row. Drop to ${w} and rebuild.` };
     }
-    return { sets, reps: range.min, weight: topWeight, reason: `Stay at ${topWeight} and aim for ${range.min}+ reps on every set.` };
+    return { sets, reps: range.min, weight: top, reason: `Stay at ${top} and aim for ${range.min}+ reps on every set.` };
   }
 
-  // Hit the top of the range on all sets → add weight.
-  if (minReps >= range.max) {
-    if (step === 0) {
-      return { sets, reps: range.max + 1, weight: topWeight, reason: `Hit ${range.max} on every set — add a rep.` };
-    }
-    const jump = allEasy ? step * 2 : step;
-    const w = topWeight + jump;
-    return {
-      sets,
-      reps: range.min,
-      weight: w,
-      reason: allEasy
-        ? `All sets felt easy at ${topWeight} — jump to ${w}.`
-        : `Hit ${range.max} on every set — go up to ${w}.`,
-    };
+  // Bodyweight and bands: reps only.
+  if (step === 0 && minReps >= range.max) {
+    return { sets, reps: minReps + 1, weight: top, reason: `Hit ${minReps} on every set. Add a rep.` };
   }
 
-  // Inside the range.
-  if (allEasy && step > 0) {
-    const w = topWeight + step;
-    return { sets, reps: Math.max(range.min, minReps - 2), weight: w, reason: `Felt easy — try ${w} for slightly fewer reps.` };
+  const capacity = rir != null ? atTop[0].reps + rir : null;
+  if (step > 0 && (minReps >= range.max || (capacity !== null && capacity >= range.max + TARGET_RIR))) {
+    const pct = muscles.some((m) => LOWER_BODY.includes(m)) ? 0.05 : 0.025;
+    let w = round2(top + Math.max(step, roundTo(top * pct, step)));
+    if (capacity !== null) {
+      // Heaviest step at which the estimate still predicts range.min + 2 reps, at least one step.
+      const most = e1rm(top, atTop[0].reps, rir) / (1 + (range.min + TARGET_RIR) / 30);
+      const steps = Math.max(1, Math.floor((most - top) / step + 1e-9));
+      w = Math.min(w, round2(top + steps * step));
+    }
+    const reason = minReps >= range.max ? `Hit ${range.max} on every set. Go up to ${w}.` : `Reps to spare at ${top}. Go up to ${w}.`;
+    return { sets, reps: range.min, weight: w, reason };
   }
-  return {
-    sets,
-    reps: Math.min(range.max, minReps + 1),
-    weight: topWeight,
-    reason: `Same weight, add a rep to every set (target ${Math.min(range.max, minReps + 1)}).`,
-  };
+
+  // Inside the range: add a rep, more with reps to spare.
+  const reps = Math.min(range.max, minReps + 1 + Math.max(0, (rir ?? TARGET_RIR) - TARGET_RIR));
+  return { sets, reps, weight: top, reason: `Same weight, add a rep to every set (target ${reps}).` };
 }
 
 /** True when the suggestion is just last session's top sets again (same weight, reps and set count). */

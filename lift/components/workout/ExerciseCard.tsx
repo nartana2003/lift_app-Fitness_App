@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, type ActiveExercise } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
-import { lastSession } from "@/lib/history";
+import { exerciseSessions } from "@/lib/history";
 import { formatSets, parseRepRange, repeatsLast, suggest, type Suggestion } from "@/lib/overload";
 import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
@@ -47,7 +47,9 @@ export function ExerciseCard({
   /** Just added on this screen: open it so sets can be logged straight away. */
   startOpen?: boolean;
 }) {
-  const last = useLiveQuery(() => lastSession(ex.exercise_id), [ex.exercise_id]);
+  // The last 3 sessions, newest first: the suggestion looks back over them.
+  const recent = useLiveQuery(() => exerciseSessions(ex.exercise_id, 3), [ex.exercise_id]);
+  const last = recent?.[0];
   const rest = useLiveQuery(() => getRestSec(ex.exercise_id), [ex.exercise_id], 90);
   const { unit, suggestions, rirPrompt } = useSettings();
   const [menu, setMenu] = useState(false);
@@ -93,12 +95,13 @@ export function ExerciseCard({
   const lw = activeLighterWeek(applied?.value, ex.exercise_id, new Date());
   const lighter = last && lw ? lighterWeekSuggestion(last.sets, range, info?.equipment ?? "Other", lw) : null;
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
-  const sug = cardio ? null : lighter ?? (last && suggestions ? suggest(last.sets, range, info?.equipment ?? "Other") : null);
+  const sug =
+    cardio ? null : lighter ?? (last && suggestions ? suggest(recent!.map((s) => s.sets).reverse(), range, info?.equipment ?? "Other", info?.muscle_groups) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
-  const pick = sug && !allDone ? sug : null;
-  // Say nothing when the advice is "repeat last time": the Last time line already shows it.
-  const shown = pick && last && repeatsLast(pick, last.sets) ? null : pick;
+  const shown = sug && !allDone ? sug : null;
+  // Advice that is last session again is labelled as such, still tappable to fill the sets.
+  const repeat = !!shown && !!last && repeatsLast(shown, last.sets);
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
@@ -221,14 +224,14 @@ export function ExerciseCard({
       {shown && !allDone && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2">
           <div className="flex-1 min-w-0">
-            <p className="text-[11px] uppercase tracking-wide text-muted">Suggestion</p>
+            <p className="text-[11px] uppercase tracking-wide text-muted">{repeat ? "Repeat last session" : "Suggestion"}</p>
             <p className="font-semibold tabular-nums">
               {shown.sets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
             </p>
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
-            aria-label={`Use suggestion: ${shown.sets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
+            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${shown.sets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
             onClick={() => applySuggestion(shown)}
           >
             Use

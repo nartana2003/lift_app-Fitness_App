@@ -166,6 +166,12 @@ describe("record gains per set", () => {
     expect(r.get("b1")).toEqual([[{ type: "weight", by: 2 }, { type: "e1rm", by: 2.4 }, { type: "volume", by: 10 }]]);
   });
 
+  it("counts a logged RIR in the est. 1RM gain", () => {
+    // 10 x 5 @ RIR 2 is 7 effective reps (12.3) over 8 x 5 (9.3).
+    const r = recordGainsBySet([wk("a", 1, [ex("a1", "situp", [one(5, 8)])]), wk("b", 8, [ex("b1", "situp", [{ reps: 5, weight: 10, rir: 2 }])])]);
+    expect(r.get("b1")![0]).toContainEqual({ type: "e1rm", by: 3 });
+  });
+
   it("gives a reps record the extra reps at that weight", () => {
     // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 11 is one more rep at 140.
     const r = recordGainsBySet([

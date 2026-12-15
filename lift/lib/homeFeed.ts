@@ -74,7 +74,7 @@ export function recordGainsBySet(workouts: (FeedWorkout & { exercises: { id: str
           const by: Record<AnyPrType, number> = {
             weight: s.weight - b.weight,
             reps: s.reps - (b.repsAtWeight[String(s.weight)] ?? 0),
-            e1rm: e1rm(s.weight, s.reps) - b.e1rm,
+            e1rm: e1rm(s.weight, s.reps, s.rir) - b.e1rm,
             volume: vol - b.volume,
             duration: (s.duration_sec ?? 0) - (b.duration ?? 0),
             distance: (s.distance_km ?? 0) - (b.distance ?? 0),

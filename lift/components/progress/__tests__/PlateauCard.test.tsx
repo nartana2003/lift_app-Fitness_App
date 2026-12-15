@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import catalogueJson from "@/data/exercises.json";
 import { db } from "@/lib/offline/db";
+import { FATIGUE_ADVICE } from "@/lib/plateau";
 import { createRoutine, getRoutine } from "@/lib/routines";
 import type { Exercise } from "@/lib/exercises";
 import {
@@ -55,9 +56,11 @@ const DAY = 864e5;
 const ago = (d: number) => new Date(Date.now() - d * DAY).toISOString();
 const sets = (n: number, reps: number, weight: number) => Array.from({ length: n }, () => ({ reps, weight }));
 
-/** Best at 35 days ago, nothing better since: a 4-week stall. */
+/** Best 3-session stretch ending 35 days ago, nothing better since: a 4-week stall. */
 const HISTORY = [
-  { started_at: ago(35), sets: [{ reps: 10, weight: 40, is_warmup: true }, ...sets(3, 5, 100)] },
+  { started_at: ago(42), sets: [{ reps: 10, weight: 40, is_warmup: true }, ...sets(3, 5, 100)] },
+  { started_at: ago(38), sets: sets(3, 5, 100) },
+  { started_at: ago(35), sets: sets(3, 5, 100) },
   { started_at: ago(28), sets: sets(3, 5, 95) },
   { started_at: ago(21), sets: sets(3, 5, 95) },
   { started_at: ago(14), sets: sets(3, 5, 95) },
@@ -127,7 +130,7 @@ describe("buildFixBody", () => {
     const body = buildFixBody(BENCH, [...HISTORY].reverse(), ["Barbell", "Dumbbell"], "strength")!;
     expect(body.sessions.map((s) => s.date)).toEqual(HISTORY.map((h) => dateKey(h.started_at)));
     expect(body.sessions[0].sets[0]).toEqual({ reps: 10, weight: 40, is_warmup: true });
-    expect(body.sessions[1].sets[0]).toEqual({ reps: 5, weight: 95 });
+    expect(body.sessions[3].sets[0]).toEqual({ reps: 5, weight: 95 });
     expect(Object.keys(body).sort()).toEqual(["equipment", "exercise_id", "goal_type", "sessions"]);
     const byId = new Map((catalogueJson as unknown as Exercise[]).map((e) => [e.id, e]));
     const checked = validateInput(JSON.parse(JSON.stringify(body)), byId);
@@ -257,7 +260,7 @@ describe("applyFix / loadFixBody (local store)", () => {
     await db.meta.put({ key: "equipment", value: ["Barbell"] });
     await db.meta.put({ key: "goals", value: { goalType: "strength" } });
     const body = (await loadFixBody(BENCH))!;
-    expect(body.sessions).toHaveLength(5);
+    expect(body.sessions).toHaveLength(HISTORY.length);
     expect(body.equipment).toEqual(["Barbell"]);
     expect(body.goal_type).toBe("strength");
   });
@@ -347,8 +350,8 @@ describe("PlateauFix", () => {
 
 // ---------- PlateauCard with the local store ----------
 
-async function seedHistory() {
-  for (const [i, h] of HISTORY.entries()) {
+async function seedHistory(history: { started_at: string; sets: { reps: number; weight: number; is_warmup?: boolean; rir?: number }[] }[] = HISTORY) {
+  for (const [i, h] of history.entries()) {
     const w = `w${i}`;
     await db.workouts.put({ id: w, started_at: h.started_at, ended_at: h.started_at, notes: null, routine_id: null });
     await db.workout_exercises.put({ id: `we${i}`, workout_id: w, exercise_id: BENCH, position: 0 });
@@ -360,7 +363,7 @@ async function seedHistory() {
         reps: s.reps,
         weight: s.weight,
         is_warmup: "is_warmup" in s ? Boolean(s.is_warmup) : false,
-        rir: null,
+        rir: "rir" in s ? (s.rir ?? null) : null,
         completed_at: h.started_at,
       });
     }
@@ -368,6 +371,27 @@ async function seedHistory() {
 }
 
 describe("PlateauCard", () => {
+  it("shows the stall length in weeks and the recommended fix button", async () => {
+    await seedHistory();
+    mockFetch(() => json({ unavailable: true }, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText(/^4 weeks · best .* est\. 1RM · 5 sessions$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Get recommended fix" })).toBeInTheDocument();
+  });
+
+  it("a fatigue plateau (same weight getting harder by RIR) says Getting harder and has no recommended fix button", async () => {
+    const rated = (d: number, rir: number) => ({ started_at: ago(d), sets: [{ reps: 10, weight: 80, rir }, { reps: 9, weight: 80, rir }] });
+    await seedHistory([rated(14, 3), rated(7, 2), rated(1, 1)]);
+    const fn = mockFetch(() => json({ unavailable: true }, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText(FATIGUE_ADVICE)).toBeInTheDocument();
+    expect(screen.getByText(/^Getting harder · best .* est\. 1RM · 3 sessions$/)).toBeInTheDocument();
+    expect(screen.queryByText(/\d+ weeks? ·/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Get recommended fix" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show variations to try" })).toBeInTheDocument();
+    expect(routeCalls(fn)).toHaveLength(0);
+  });
+
   it("keeps the rule-based card unchanged when the fix is unavailable", async () => {
     await seedHistory();
     mockFetch(() => json({ unavailable: true }, 503));

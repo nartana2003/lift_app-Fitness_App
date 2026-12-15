@@ -10,7 +10,8 @@ test("every preference changes and survives a reload", async ({ page }) => {
   await page.getByRole("radio", { name: "Pounds (lb)" }).click();
   await page.getByRole("radio", { name: "Sunday" }).click();
   await page.getByRole("radio", { name: "Dark" }).click();
-  await expect(page.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "true");
+  // Effort rating is off by default.
+  await expect(page.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "false");
   await page.getByRole("switch", { name: "Workout suggestions" }).click();
   await page.getByRole("switch", { name: "Rate effort after each set" }).click();
   await page.getByRole("combobox").selectOption("150");
@@ -40,7 +41,7 @@ test("every preference changes and survives a reload", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("switch", { name: "Workout suggestions" })).toHaveAttribute("aria-checked", "false");
-  await expect(page.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("combobox")).toHaveValue("150");
 
   // Targets stay at least 44px tall even though the visual control is small.

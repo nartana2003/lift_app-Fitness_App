@@ -6,7 +6,7 @@ export type PrType = "weight" | "reps" | "e1rm" | "volume";
 export type CardioPrType = "duration" | "distance" | "pace";
 export type AnyPrType = PrType | CardioPrType;
 
-export type SetLike = { reps: number; weight: number; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
+export type SetLike = { reps: number; weight: number; rir?: number | null; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
 
 export type Bests = {
   weight: number; // heaviest weight lifted for >=1 rep
@@ -21,11 +21,18 @@ export type Bests = {
 
 export const emptyBests = (): Bests => ({ weight: 0, e1rm: 0, volume: 0, repsAtWeight: {} });
 
-/** Epley estimated one-rep max. */
-export function e1rm(weight: number, reps: number): number {
+/** Most effective reps the estimate counts: Epley overestimates past this. */
+export const E1RM_MAX_REPS = 12;
+
+/**
+ * Epley estimated one-rep max. A logged RIR (reps left in the tank) counts as
+ * extra reps; no RIR adds nothing. Effective reps are capped at E1RM_MAX_REPS.
+ */
+export function e1rm(weight: number, reps: number, rir?: number | null): number {
   if (reps <= 0 || weight <= 0) return 0;
-  if (reps === 1) return weight;
-  return Math.round(weight * (1 + reps / 30) * 10) / 10;
+  const eff = Math.min(E1RM_MAX_REPS, reps + (rir ?? 0));
+  if (eff === 1) return weight;
+  return Math.round(weight * (1 + eff / 30) * 10) / 10;
 }
 
 /** Bests with one cardio set added (the set must be a cardio set). */
@@ -53,7 +60,7 @@ export function bestsFromHistory(sessions: SetLike[][]): Bests {
       if (s.reps <= 0) continue;
       vol += s.reps * s.weight;
       b.weight = Math.max(b.weight, s.weight);
-      b.e1rm = Math.max(b.e1rm, e1rm(s.weight, s.reps));
+      b.e1rm = Math.max(b.e1rm, e1rm(s.weight, s.reps, s.rir));
       const k = String(s.weight);
       b.repsAtWeight[k] = Math.max(b.repsAtWeight[k] ?? 0, s.reps);
     }
@@ -69,7 +76,7 @@ export function setPrs(set: SetLike, bests: Bests): PrType[] {
   if (set.weight > bests.weight) out.push("weight");
   const prevReps = bests.repsAtWeight[String(set.weight)];
   if (prevReps !== undefined && set.reps > prevReps) out.push("reps");
-  if (e1rm(set.weight, set.reps) > bests.e1rm) out.push("e1rm");
+  if (e1rm(set.weight, set.reps, set.rir) > bests.e1rm) out.push("e1rm");
   return out;
 }
 
@@ -105,7 +112,7 @@ export function applySet(bests: Bests, set: SetLike): Bests {
   return {
     ...bests,
     weight: Math.max(bests.weight, set.weight),
-    e1rm: Math.max(bests.e1rm, e1rm(set.weight, set.reps)),
+    e1rm: Math.max(bests.e1rm, e1rm(set.weight, set.reps, set.rir)),
     repsAtWeight: { ...bests.repsAtWeight, [k]: Math.max(bests.repsAtWeight[k] ?? 0, set.reps) },
   };
 }

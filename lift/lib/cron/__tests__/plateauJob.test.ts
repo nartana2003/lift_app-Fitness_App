@@ -29,8 +29,8 @@ const CAT: Exercise[] = [ex("bench", ["Chest"]), ex("db_press", ["Chest"], "Dumb
 const NOW = new Date("2026-11-02T05:00:00Z");
 const day = (d: number) => new Date(NOW.getTime() - d * 864e5).toISOString().slice(0, 10);
 const sess = (date: string, weight: number, reps = 5): HistorySession => ({ date, sets: [{ reps, weight }, { reps, weight }, { reps, weight }] });
-/** Best 5 weeks ago, flat since, last session 2 days ago. */
-const stalled = () => [sess(day(35), 100), sess(day(21), 100), sess(day(10), 100), sess(day(2), 100)];
+/** Best 3-session stretch ending 4 weeks ago, flat since, last session 2 days ago. */
+const stalled = () => [sess(day(44), 100), sess(day(37), 100), sess(day(30), 100), sess(day(21), 100), sess(day(10), 100), sess(day(2), 100)];
 /** Climbing every session. */
 const rising = () => [sess(day(35), 90), sess(day(21), 95), sess(day(10), 100), sess(day(2), 105)];
 
@@ -152,7 +152,7 @@ describe("sessionsFromFacts", () => {
 
 describe("supabasePlateauStore", () => {
   const facts = (userId: string, exerciseId: string) =>
-    [35, 21, 10, 2].flatMap((d, i) =>
+    [44, 37, 30, 21, 10, 2].flatMap((d, i) =>
       [0, 1, 2].map((s) => ({ set_id: `${userId}-${exerciseId}-${i}-${s}`, user_id: userId, workout_id: `${userId}-w${i}`, started_at: new Date(NOW.getTime() - d * 864e5).toISOString(), exercise_id: exerciseId, reps: 5, weight: 100, is_warmup: false, muscle_groups: ["Chest"] })),
     );
 
@@ -169,7 +169,7 @@ describe("supabasePlateauStore", () => {
       ["u1", "strength", ["Dumbbell", "Barbell"], []],
       ["u2", null, [], ["bench"]],
     ]);
-    expect(users[0].histories.get("bench")).toHaveLength(4);
+    expect(users[0].histories.get("bench")).toHaveLength(6);
 
     const out = await runPlateauJob(store, null, CAT, NOW);
     expect(out).toMatchObject({ users: 2, saved: 1, skipped: 1 });

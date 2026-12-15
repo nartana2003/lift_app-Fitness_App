@@ -44,6 +44,32 @@ describe("PRs", () => {
     expect(e1rm(0, 5)).toBe(0);
   });
 
+  it("Epley 1RM counts a logged RIR as extra reps", () => {
+    expect(e1rm(60, 8, 2)).toBe(80); // 8 + 2 = 10 effective reps
+    expect(e1rm(100, 1, 0)).toBe(100);
+    expect(e1rm(100, 1, 2)).toBe(110); // 3 effective reps
+    expect(e1rm(60, 10, null)).toBe(80); // no RIR adds nothing
+    expect(e1rm(60, 10, undefined)).toBe(80);
+    expect(e1rm(0, 5, 3)).toBe(0);
+    expect(e1rm(60, 0, 3)).toBe(0);
+  });
+
+  it("Epley 1RM caps effective reps at 12", () => {
+    expect(e1rm(60, 12)).toBe(84);
+    expect(e1rm(60, 20)).toBe(84);
+    expect(e1rm(60, 10, 4)).toBe(84);
+    expect(e1rm(60, 11, 1)).toBe(84);
+  });
+
+  it("PR detection uses the logged RIR", () => {
+    // 60x10 @ RIR 2 is 12 effective reps (84); 60x10 with no RIR is 80.
+    const b = bestsFromHistory([[{ reps: 10, weight: 60, rir: 2 }]]);
+    expect(b.e1rm).toBe(84);
+    expect(setPrs({ reps: 10, weight: 62 }, b)).toEqual(["weight"]);
+    expect(setPrs({ reps: 10, weight: 62, rir: 2 }, b)).toEqual(["weight", "e1rm"]);
+    expect(applySet(emptyBests(), { reps: 8, weight: 60, rir: 2 }).e1rm).toBe(80);
+  });
+
   it("detects weight, reps and e1rm PRs; ignores warmups", () => {
     const b = bestsFromHistory([[{ reps: 10, weight: 60 }, { reps: 8, weight: 60 }, { reps: 15, weight: 100, is_warmup: true }]]);
     expect(b.weight).toBe(60);
@@ -75,36 +101,37 @@ describe("overload suggestions", () => {
   const range = { min: 8, max: 10 };
 
   it("adds weight when top of range hit", () => {
-    const s = suggest([{ reps: 10, weight: 60 }, { reps: 10, weight: 60 }, { reps: 10, weight: 60 }], range, "Barbell");
+    const s = suggest([[{ reps: 10, weight: 60 }, { reps: 10, weight: 60 }, { reps: 10, weight: 60 }]], range, "Barbell");
     expect(s).toMatchObject({ sets: 3, reps: 8, weight: 62.5 });
   });
 
-  it("bigger jump when all sets were easy (RIR 3)", () => {
-    const easy = suggest([{ reps: 10, weight: 60, rir: 3 }, { reps: 10, weight: 60, rir: 3 }], range, "Barbell");
-    const hard = suggest([{ reps: 10, weight: 60, rir: 1 }, { reps: 10, weight: 60, rir: 1 }], range, "Barbell");
-    expect(easy!.weight).toBe(65);
+  it("no double jump for easy sets: reps to spare add one capped step", () => {
+    const easy = suggest([[{ reps: 10, weight: 60, rir: 3 }, { reps: 10, weight: 60, rir: 3 }]], range, "Barbell");
+    const hard = suggest([[{ reps: 10, weight: 60, rir: 1 }, { reps: 10, weight: 60, rir: 1 }]], range, "Barbell");
+    expect(easy!.weight).toBe(62.5);
     expect(hard!.weight).toBe(62.5);
   });
 
-  it("drops ~5% after failure with missed reps", () => {
-    const s = suggest([{ reps: 8, weight: 100, rir: 0 }, { reps: 6, weight: 100, rir: 0 }], range, "Barbell");
-    expect(s).toMatchObject({ weight: 95, reps: 8 });
+  it("holds the weight after one miss at failure (no drop)", () => {
+    const s = suggest([[{ reps: 8, weight: 100, rir: 0 }, { reps: 6, weight: 100, rir: 0 }]], range, "Barbell");
+    expect(s).toMatchObject({ weight: 100, reps: 8 });
   });
 
   it("holds weight when reps missed without failure data", () => {
-    expect(suggest([{ reps: 6, weight: 50 }], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 8 });
+    expect(suggest([[{ reps: 6, weight: 50 }]], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 8 });
   });
 
   it("adds a rep inside the range", () => {
-    expect(suggest([{ reps: 8, weight: 50 }, { reps: 9, weight: 50 }], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 9 });
+    expect(suggest([[{ reps: 8, weight: 50 }, { reps: 9, weight: 50 }]], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 9 });
   });
 
   it("bodyweight progresses reps", () => {
-    expect(suggest([{ reps: 10, weight: 0 }], range, "Bodyweight")).toMatchObject({ reps: 11, weight: 0 });
+    expect(suggest([[{ reps: 10, weight: 0 }]], range, "Bodyweight")).toMatchObject({ reps: 11, weight: 0 });
   });
 
   it("ignores warmups and handles empty", () => {
-    expect(suggest([{ reps: 10, weight: 20, is_warmup: true }], range, "Barbell")).toBeNull();
+    expect(suggest([[{ reps: 10, weight: 20, is_warmup: true }]], range, "Barbell")).toBeNull();
+    expect(suggest([], range, "Barbell")).toBeNull();
   });
 
   it("repeatsLast is true only for the same weight, reps and set count", () => {
