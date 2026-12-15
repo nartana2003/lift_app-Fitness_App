@@ -5,6 +5,7 @@
 import { db, uuid, type ActiveWorkout, type RoutineExerciseRow, type RoutineRow } from "./offline/db";
 import { enqueue } from "./offline/sync";
 import { addFavorites } from "./favorites";
+import { cardioMinutes, elapsedSec, isCardio, minutesText, routineTarget } from "./cardio";
 
 export type RoutineExerciseInput = { exercise_id: string; target_sets?: number; target_reps?: string };
 export type Routine = RoutineRow & { exercises: RoutineExerciseRow[] };
@@ -21,11 +22,33 @@ export function repRangeFrom(reps: number[]): string {
   return lo === hi ? String(lo) : `${lo}-${hi}`;
 }
 
+/** Cardio saved from a workout: the minutes done, else the target it was started with, else the default. */
+const doneCardio = (exerciseId: string, seconds: number, target?: string): RoutineExerciseInput => ({
+  exercise_id: exerciseId,
+  target_sets: 1,
+  target_reps: minutesText(seconds > 0 ? seconds / 60 : cardioMinutes(target)),
+});
+
+/** One exercise of a finished workout as a routine exercise. */
+export function routineExerciseFromLogged(
+  exerciseId: string,
+  sets: readonly { is_warmup: boolean; reps: number; duration_sec?: number | null }[],
+): RoutineExerciseInput {
+  const work = sets.filter((x) => !x.is_warmup);
+  if (isCardio(exerciseId)) return doneCardio(exerciseId, work.reduce((a, x) => a + (x.duration_sec ?? 0), 0));
+  return { exercise_id: exerciseId, target_sets: Math.max(1, work.length), target_reps: repRangeFrom(work.map((x) => x.reps)) };
+}
+
 /** The exercises of an in-progress workout as routine exercises (working sets only, in order). */
-export function routineExercisesFromActive(w: Pick<ActiveWorkout, "exercises">): RoutineExerciseInput[] {
+export function routineExercisesFromActive(w: Pick<ActiveWorkout, "exercises">, now = Date.now()): RoutineExerciseInput[] {
   return w.exercises
     .map((e) => {
       const work = e.sets.filter((s) => !s.is_warmup);
+      if (isCardio(e.exercise_id)) {
+        // Only time that Finish saves: ticked sets and a running stopwatch.
+        const sec = work.reduce((a, s) => a + (s.timer_from != null ? elapsedSec(s.timer_from, now) : s.done ? Number(s.duration_sec) || 0 : 0), 0);
+        return doneCardio(e.exercise_id, sec, e.target_reps);
+      }
       const reps = work.map((s) => Number(s.reps) || 0);
       return {
         exercise_id: e.exercise_id,
@@ -37,7 +60,7 @@ export function routineExercisesFromActive(w: Pick<ActiveWorkout, "exercises">):
 }
 
 const toRows = (routineId: string, list: RoutineExerciseInput[]): RoutineExerciseRow[] =>
-  list.map((e, position) => ({
+  list.map(routineTarget).map((e, position) => ({
     id: uuid(),
     routine_id: routineId,
     exercise_id: e.exercise_id,

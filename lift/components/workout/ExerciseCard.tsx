@@ -11,7 +11,7 @@ import type { Goals } from "@/lib/goals";
 import { EQUIPMENT, MUSCLE_GROUPS } from "@/lib/muscles";
 import { dayKey } from "@/lib/planner";
 import { prLabel, type AnyPrType } from "@/lib/prs";
-import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet } from "@/lib/cardio";
+import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
 import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion } from "@/lib/lighterWeek";
 import { restTimer } from "@/lib/restTimer";
 import {
@@ -69,6 +69,8 @@ export function ExerciseCard({
   const name = info?.name ?? ex.exercise_id;
   // Cardio logs time and distance: no suggestion, AI refinement, effort prompt or rest timer.
   const cardio = isCardio(ex.exercise_id);
+  // Minutes a routine set as the target, shown in the empty time box.
+  const targetMin = cardio ? minutesOf(ex.target_reps) : null;
 
   // The options popover closes on a tap outside it or Escape.
   useEffect(() => {
@@ -274,7 +276,7 @@ export function ExerciseCard({
                     sec={s.duration_sec ?? ""}
                     timerFrom={s.timer_from}
                     done={s.done}
-                    placeholderSec={prev?.duration_sec ?? undefined}
+                    placeholderSec={targetMin ? targetMin * 60 : (prev?.duration_sec ?? undefined)}
                     setLabel={`set ${i + 1}`}
                     onStart={() => startStopwatch(ex.id, s.id)}
                     onStop={() => stopStopwatch(ex.id, s.id)}

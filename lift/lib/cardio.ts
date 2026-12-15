@@ -26,6 +26,48 @@ const CARDIO = new Set(CARDIO_IDS);
 
 export const isCardio = (exerciseId: string): boolean => CARDIO.has(exerciseId);
 
+/** The routine target of a cardio exercise with no minutes saved. */
+export const DEFAULT_CARDIO_MIN = 20;
+export const MAX_CARDIO_MIN = 999;
+
+// A cardio routine target is kept in the target_reps text as "20 min", with target_sets 1.
+export const minutesText = (min: number): string => `${Math.min(MAX_CARDIO_MIN, Math.max(1, Math.round(min)))} min`;
+
+/** Minutes in a saved or imported target ("20 min", "20 minutes", "600s"), or null ("8-12", "45s"). */
+export function minutesOf(reps: string | null | undefined): number | null {
+  const t = (reps ?? "").trim();
+  const min = /^(\d{1,3}) ?min(?:s|utes?)?$/i.exec(t);
+  if (min) return Number(min[1]) || null;
+  const sec = /^(\d{2,4})s$/.exec(t);
+  return sec && Number(sec[1]) >= 60 ? Math.min(MAX_CARDIO_MIN, Math.round(Number(sec[1]) / 60)) : null;
+}
+
+/** Minutes to show for a cardio target: older "3 x 8-12" entries get the default. */
+export const cardioMinutes = (reps: string | null | undefined): number => minutesOf(reps) ?? DEFAULT_CARDIO_MIN;
+
+/** A routine entry with a cardio target as one set of minutes. Strength entries are returned as they are. */
+export function routineTarget<T extends { exercise_id: string; target_sets?: number; target_reps?: string }>(e: T): T {
+  if (isCardio(e.exercise_id)) return { ...e, target_sets: 1, target_reps: minutesText(cardioMinutes(e.target_reps)) };
+  return e;
+}
+
+/**
+ * The entry with its exercise replaced. Cardio to cardio keeps the minutes and
+ * strength to strength the sets and reps; across the two the new one starts
+ * from its default.
+ */
+export function swapTarget<T extends { exercise_id: string; target_sets?: number; target_reps?: string }>(e: T, exerciseId: string): T {
+  const next = { ...e, exercise_id: exerciseId };
+  if (isCardio(e.exercise_id) && !isCardio(exerciseId)) return { ...next, target_sets: 3, target_reps: "8-12" };
+  return routineTarget(next);
+}
+
+/** "20 min" for cardio, else sets x reps. */
+export function targetLabel(exerciseId: string, sets: number, reps: string): string {
+  const t = routineTarget({ exercise_id: exerciseId, target_sets: sets, target_reps: reps });
+  return isCardio(exerciseId) ? t.target_reps : `${t.target_sets} x ${t.target_reps}`;
+}
+
 /** Longest time one set can hold (23:59:59): a stopwatch left running overnight stops here. */
 export const MAX_DURATION_SEC = 86_399;
 /** Longest distance one set can hold, in km. */

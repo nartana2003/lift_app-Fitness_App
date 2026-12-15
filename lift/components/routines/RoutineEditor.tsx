@@ -9,6 +9,7 @@ import { ReplaceSheet } from "@/components/coach/ReplaceSheet";
 import { useCatalogue } from "@/lib/catalogue";
 import { createRoutine, deleteRoutine, getRoutine, updateRoutine, DEFAULT_REPS, DEFAULT_SETS, type RoutineExerciseInput } from "@/lib/routines";
 import { useSplit } from "@/lib/splits";
+import { isCardio, routineTarget, swapTarget } from "@/lib/cardio";
 import { ROUTINES_HREF } from "./LibrarySwitch";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { DELETE_ROUTINE } from "./RoutineMenu";
@@ -16,11 +17,13 @@ import { DELETE_ROUTINE } from "./RoutineMenu";
 type Row = Required<RoutineExerciseInput>;
 
 const toRows = (list: RoutineExerciseInput[]): Row[] =>
-  list.map((e) => ({
-    exercise_id: e.exercise_id,
-    target_sets: e.target_sets ?? DEFAULT_SETS,
-    target_reps: e.target_reps ?? DEFAULT_REPS,
-  }));
+  list.map((e) =>
+    routineTarget({
+      exercise_id: e.exercise_id,
+      target_sets: e.target_sets ?? DEFAULT_SETS,
+      target_reps: e.target_reps ?? DEFAULT_REPS,
+    }),
+  );
 
 /** The `?day=<split day id>` a new routine was opened with (from Profile > My split), or null. */
 export function dayFromSearch(search: string): string | null {
@@ -162,20 +165,38 @@ export function RoutineEditor({
                 </div>
               </div>
               <div className="grid grid-cols-[auto_4rem_auto_6rem_1fr] items-center gap-2 mt-2 text-sm">
-                <span className="text-muted text-xs">Sets</span>
-                <input
-                  className="field py-1.5 px-2 text-center"
-                  inputMode="numeric"
-                  value={r.target_sets}
-                  onChange={(e) => patch(i, { target_sets: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })}
-                />
-                <span className="text-muted text-xs">Reps</span>
-                <input
-                  className="field py-1.5 px-2 text-center"
-                  value={r.target_reps}
-                  placeholder="8-12"
-                  onChange={(e) => patch(i, { target_reps: e.target.value })}
-                />
+                {isCardio(r.exercise_id) ? (
+                  <>
+                    <span className="text-muted text-xs">Time</span>
+                    <input
+                      className="field py-1.5 px-2 text-center"
+                      inputMode="numeric"
+                      aria-label={`Minutes for ${ex?.name ?? r.exercise_id}`}
+                      // Digits are kept as typed; an empty box is saved as the default.
+                      value={r.target_reps.replace(/ ?min$/, "")}
+                      placeholder="20"
+                      onChange={(e) => patch(i, { target_reps: `${e.target.value.replace(/\D/g, "").slice(0, 3)} min` })}
+                    />
+                    <span className="text-muted text-xs col-span-2">min</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-muted text-xs">Sets</span>
+                    <input
+                      className="field py-1.5 px-2 text-center"
+                      inputMode="numeric"
+                      value={r.target_sets}
+                      onChange={(e) => patch(i, { target_sets: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })}
+                    />
+                    <span className="text-muted text-xs">Reps</span>
+                    <input
+                      className="field py-1.5 px-2 text-center"
+                      value={r.target_reps}
+                      placeholder="8-12"
+                      onChange={(e) => patch(i, { target_reps: e.target.value })}
+                    />
+                  </>
+                )}
                 <button className="text-xs text-bad justify-self-end" onClick={() => setRows((x) => x.filter((_, idx) => idx !== i))}>
                   Remove
                 </button>
@@ -213,7 +234,7 @@ export function RoutineEditor({
           exclude={rows.map((r) => r.exercise_id)}
           onClose={() => setMenuAt(null)}
           onPick={(e) => {
-            patch(menuAt, { exercise_id: e.id });
+            setRows((r) => r.map((x, idx) => (idx === menuAt ? swapTarget(x, e.id) : x)));
             setMenuAt(null);
           }}
         />
@@ -223,7 +244,7 @@ export function RoutineEditor({
         <ExercisePicker
           onClose={() => setPicker(false)}
           onAdd={(ids) => {
-            setRows((r) => [...r, ...ids.map((id) => ({ exercise_id: id, target_sets: DEFAULT_SETS, target_reps: DEFAULT_REPS }))]);
+            setRows((r) => [...r, ...toRows(ids.map((id) => ({ exercise_id: id })))]);
             setPicker(false);
           }}
         />

@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { EQUIPMENT, MUSCLE_GROUPS, type Equipment, type MuscleGroup } from "@/lib/muscles";
 import { loadCatalogue, useCatalogue } from "@/lib/catalogue";
 import { createRoutine } from "@/lib/routines";
+import { isCardio, routineTarget } from "@/lib/cardio";
 import { useSplit, type Split } from "@/lib/splits";
 import { ensureCustomExercise } from "@/lib/customExercises";
 import { db, type RoutineRow } from "@/lib/offline/db";
@@ -152,8 +153,13 @@ export function parseImport(json: unknown, known: (id: string) => boolean): Impo
   for (const e of json.exercises) {
     if (exercises.length >= MAX_EXERCISES) break;
     if (!isObj(e)) continue;
-    const target_sets = clampSets(e.target_sets);
-    const target_reps = clampReps(e.target_reps);
+    let target_sets = clampSets(e.target_sets);
+    let target_reps = clampReps(e.target_reps);
+    // Cardio takes minutes ("20 min"), read from the raw value: they are not a rep range.
+    if (typeof e.exercise_id === "string" && isCardio(e.exercise_id)) {
+      const raw = typeof e.target_reps === "string" ? e.target_reps : undefined;
+      ({ target_sets, target_reps } = routineTarget({ exercise_id: e.exercise_id, target_sets, target_reps: raw ?? "" }));
+    }
     const muscle_groups = Array.isArray(e.muscle_groups) ? [...new Set(e.muscle_groups.filter(isMuscle))].slice(0, 3) : [];
     const equipment: Equipment = isEquipment(e.equipment) ? e.equipment : "Other";
     if (typeof e.exercise_id === "string") {
@@ -362,7 +368,8 @@ async function saveSocialRoutine(input: SocialRoutineInput, kind: "mini" | "rout
       id = c.id;
     }
     if (exercises.some((x) => x.exercise_id === id)) continue;
-    exercises.push({ exercise_id: id, target_sets: clampSets(e.target_sets), target_reps: clampReps(e.target_reps) });
+    const reps = isCardio(id) ? e.target_reps : clampReps(e.target_reps);
+    exercises.push(routineTarget({ exercise_id: id, target_sets: clampSets(e.target_sets), target_reps: reps }));
   }
   const id = await createRoutine({
     name: plainText(input.name, MAX_NAME) ?? DEFAULT_NAME,
@@ -828,7 +835,21 @@ export function SaveFromLink({ initialUrl }: { initialUrl?: string } = {}) {
                       })}
                     </div>
                   )}
-                  {!asExercise && (
+                  {!asExercise && e.exercise_id && isCardio(e.exercise_id) && (
+                    <div className="flex items-center gap-2 mt-1 text-xs">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className="w-20 rounded-lg border border-border px-2 py-1 bg-white tabular-nums"
+                        value={e.target_reps.replace(/ ?min$/, "")}
+                        disabled={state.kind === "saving"}
+                        aria-label={`Minutes for ${name}`}
+                        onChange={(ev) => editItem(i, { target_reps: `${ev.target.value.replace(/\D/g, "").slice(0, 3)} min` })}
+                      />
+                      <span className="text-muted">min</span>
+                    </div>
+                  )}
+                  {!asExercise && !(e.exercise_id && isCardio(e.exercise_id)) && (
                     <div className="flex items-center gap-2 mt-1 text-xs">
                       <input
                         type="number"

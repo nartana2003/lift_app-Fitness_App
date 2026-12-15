@@ -11,6 +11,7 @@ import { allowedFor, type Limitation } from "./limitations";
 import { evidenceFor, knownEvidenceIds } from "./evidence/library";
 import type { MusclePool } from "./pool";
 import { suggestForMuscle } from "./suggest";
+import { routineTarget } from "./cardio";
 
 export type PlanItem = {
   exercise_id: string;
@@ -89,10 +90,8 @@ export function buildDayRoutines(input: BuildInput): DayPlan[] {
         items.push({
           compound: e.mechanic === "compound",
           item: {
-            exercise_id: e.id,
+            ...routineTarget({ exercise_id: e.id, target_sets: BUILD_SETS, target_reps: repsFor(input.goalType) }),
             muscle,
-            target_sets: BUILD_SETS,
-            target_reps: repsFor(input.goalType),
             why: favIds.has(e.id)
               ? `${name} is one of your favourites for ${muscle.toLowerCase()}.`
               : `${name} is a top-ranked ${e.mechanic === "compound" ? "compound " : ""}exercise for ${muscle.toLowerCase()}.`,

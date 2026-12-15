@@ -29,6 +29,7 @@ import type { Exercise } from "@/lib/exercises";
 import { workoutsBetween } from "@/lib/history";
 import { addDays } from "@/lib/stats";
 import { createRoutine } from "@/lib/routines";
+import { isCardio, routineTarget, targetLabel } from "@/lib/cardio";
 
 export const ROUTE = "/api/ai/generate-routines";
 /** History window sent to the route. */
@@ -363,7 +364,9 @@ export function parsePlanIndexed(
       if (exercises.some((x) => x.exercise_id === e.exercise_id)) continue;
       const sets = typeof e.target_sets === "number" && Number.isFinite(e.target_sets) ? Math.round(e.target_sets) : 3;
       const reps = typeof e.target_reps === "string" && REPS_RE.test(e.target_reps.trim()) ? e.target_reps.trim() : DEFAULT_REPS;
-      exercises.push({ exercise_id: e.exercise_id, target_sets: Math.min(MAX_SETS, Math.max(1, sets)), target_reps: reps });
+      // Cardio minutes ("20 min") are not a rep range, so they are read from the raw value.
+      const target = isCardio(e.exercise_id) && typeof e.target_reps === "string" ? e.target_reps : reps;
+      exercises.push(routineTarget({ exercise_id: e.exercise_id, target_sets: Math.min(MAX_SETS, Math.max(1, sets)), target_reps: target }));
     }
     if (exercises.length === 0) continue;
     out.push({
@@ -900,7 +903,7 @@ export function GeneratePlan({
                     <li key={e.exercise_id} className="flex justify-between gap-2 text-xs">
                       <span className="truncate">{get(e.exercise_id)?.name ?? e.exercise_id}</span>
                       <span className="text-muted tabular-nums shrink-0">
-                        {e.target_sets} x {e.target_reps}
+                        {targetLabel(e.exercise_id, e.target_sets, e.target_reps)}
                       </span>
                     </li>
                   ))}

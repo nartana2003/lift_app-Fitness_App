@@ -13,7 +13,7 @@ import { WeightInput } from "@/components/WeightInput";
 import { useSettings } from "@/lib/settings";
 import { dispNum, fmtVolume, fmtWeight, type Unit } from "@/lib/units";
 import { SaveRoutineSheet } from "@/components/routines/SaveRoutineSheet";
-import { repRangeFrom } from "@/lib/routines";
+import { routineExerciseFromLogged } from "@/lib/routines";
 import { exerciseThumb, recordGainsBySet, type RecordGain } from "@/lib/homeFeed";
 import type { AnyPrType } from "@/lib/prs";
 import { fmtDuration, fmtKm, isCardio, isCardioSet } from "@/lib/cardio";
@@ -96,9 +96,12 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   }
 
   async function saveSet(s: SetRow, patch: Partial<SetRow>) {
-    const row = { ...s, ...patch };
     // Write and queue in one transaction, so a pull cannot land in between.
     await db.transaction("rw", db.sets, db.outbox, async () => {
+      // The stored row, not the rendered one: a second quick edit would undo the first.
+      const cur = await db.sets.get(s.id);
+      if (!cur) return;
+      const row = { ...cur, ...patch };
       await db.sets.put(row);
       await enqueue([{ table: "sets", op: "upsert", row }]);
     });
@@ -245,13 +248,13 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                                 className="field w-24 py-1 text-center"
                                 label={`Time, set ${i + 1}`}
                                 sec={s.duration_sec ?? ""}
-                                onChangeSec={(sec) => void saveSet(s, { duration_sec: sec || null, distance_km: s.distance_km ?? null })}
+                                onChangeSec={(sec) => void saveSet(s, { duration_sec: sec || null })}
                               />
                               <DistanceInput
                                 className="field w-20 py-1 text-center"
                                 label={`Km, set ${i + 1}`}
                                 km={s.distance_km ?? ""}
-                                onChangeKm={(km) => void saveSet(s, { distance_km: km || null, duration_sec: s.duration_sec ?? null })}
+                                onChangeKm={(km) => void saveSet(s, { distance_km: km || null })}
                               />
                               <span className="text-sm text-muted">km</span>
                             </div>
@@ -301,14 +304,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
       {saveRoutine && (
         <SaveRoutineSheet
           defaultName={w.notes ?? undefined}
-          exercises={w.exercises.map((e) => {
-            const work = e.sets.filter((x) => !x.is_warmup);
-            return {
-              exercise_id: e.exercise_id,
-              target_sets: Math.max(1, work.length),
-              target_reps: repRangeFrom(work.map((x) => x.reps)),
-            };
-          })}
+          exercises={w.exercises.map((e) => routineExerciseFromLogged(e.exercise_id, e.sets))}
           onClose={() => setSaveRoutine(false)}
         />
       )}

@@ -90,6 +90,44 @@ describe("workout detail with cardio", () => {
   });
 });
 
+describe("workout detail quick edits", () => {
+  const edit = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  };
+  const typeTime = (value: string) => {
+    const time = screen.getByLabelText("Time, set 1");
+    fireEvent.focus(time);
+    fireEvent.change(time, { target: { value } });
+    fireEvent.blur(time);
+  };
+
+  it("keeps both edits when the time and the distance change back to back", async () => {
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }]);
+    await openDetail();
+    await edit();
+    await screen.findByLabelText("Time, set 1");
+    typeTime("30:00");
+    fireEvent.change(screen.getByLabelText("Km, set 1"), { target: { value: "7" } });
+    await waitFor(async () => expect(await db.sets.get("w2-s0")).toMatchObject({ duration_sec: 1800, distance_km: 7 }));
+    const queued = (await db.outbox.toArray()).filter((o) => o.table === "sets").map((o) => o.row);
+    expect(queued.at(-1)).toMatchObject({ duration_sec: 1800, distance_km: 7 });
+  });
+
+  it("does not bring back a set that was removed elsewhere", async () => {
+    await session("w2", 3, [{ duration_sec: 1500, distance_km: 5.5 }]);
+    await openDetail();
+    await edit();
+    await screen.findByLabelText("Time, set 1");
+    await db.sets.delete("w2-s0");
+    // The screen has not re-rendered yet, so the box is still there to edit.
+    typeTime("30:00");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await db.sets.get("w2-s0")).toBeUndefined();
+    expect((await db.outbox.toArray()).filter((o) => o.table === "sets")).toEqual([]);
+  });
+});
+
 describe("exercise page with cardio", () => {
   it("Records shows longest time, longest distance and best pace", async () => {
     await session("w1", 9, [{ duration_sec: 2400, distance_km: 0.8 }]);

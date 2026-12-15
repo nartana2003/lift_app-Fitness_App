@@ -209,3 +209,17 @@ describe("cardio card", () => {
     await waitFor(() => expect(screen.getByRole("timer")).toHaveTextContent(/0:0[3-4]/));
   });
 });
+
+describe("cardio target from a routine", () => {
+  it("shows the minutes as the empty time box's placeholder, ahead of last time", async () => {
+    await seedHistory();
+    await seedActive([set("a")]);
+    const w = (await db.active.get("active"))!;
+    w.exercises[0].target_reps = "35 min";
+    await db.active.put(w);
+    renderCard();
+    const time = await screen.findByLabelText("Time, set 1");
+    expect(time).toHaveAttribute("placeholder", "35:00");
+    expect(time).toHaveValue("");
+  });
+});

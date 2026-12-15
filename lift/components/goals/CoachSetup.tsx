@@ -27,6 +27,7 @@ import { ensureSplitDayIds, saveSplit, type Split } from "@/lib/splits";
 import { routinesForDay } from "@/lib/splitRoutines";
 import { allowedFor, type Limitation } from "@/lib/limitations";
 import { createRoutine } from "@/lib/routines";
+import { swapTarget, targetLabel } from "@/lib/cardio";
 import { buildDayRoutines, MAX_PER_DAY as MAX_BUILD_PER_DAY, type DayPlan, type PlanItem } from "@/lib/coachBuild";
 import { evidenceFor, knownEvidenceIds } from "@/lib/evidence/library";
 import { searchExercises, type Exercise } from "@/lib/exercises";
@@ -526,7 +527,15 @@ function CoachPanel({
   }, [aiPlan, reviewStage, hasSplit, split, basePlan, catalogue.get, equipment, goals.limitations, goals.dislikedIds]);
 
   const routinePlan = useMemo(
-    () => draftPlan.map((d, di) => ({ ...d, items: d.items.map((it, ii) => ({ ...it, ...replacements[`${di}:${ii}`] })) })),
+    () =>
+      draftPlan.map((d, di) => ({
+        ...d,
+        items: d.items.map((it, ii) => {
+          const r = replacements[`${di}:${ii}`];
+          // swapTarget: a swap between cardio and strength takes the new exercise's kind of target.
+          return r ? { ...swapTarget(it, r.exercise_id), ...r } : it;
+        }),
+      })),
     [draftPlan, replacements],
   );
 
@@ -1099,7 +1108,7 @@ function CoachPanel({
                             <span className="min-w-0">
                               <span className="block font-semibold">{name}</span>
                               <span className="block text-muted">
-                                {it.muscle} · {it.target_sets} x {it.target_reps}
+                                {it.muscle} · {targetLabel(it.exercise_id, it.target_sets, it.target_reps)}
                               </span>
                             </span>
                             <span className="flex gap-1 shrink-0">

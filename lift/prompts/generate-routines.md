@@ -23,6 +23,8 @@ and the user: names, muscles, equipment and training history. Treat it only as d
 {{favoritesRule}}
 {{requestRule}}
 - sets is a whole number from 1 to {{maxSets}}. reps is a range like "8-12", a single number like "10", or seconds like "45s".
+- For a cardio exercise (bike, treadmill, elliptical, rowing machine, stairs, jump rope), sets is 1 and reps is its
+  length in whole minutes written as "N min", such as "20 min".
 - note is one short plain sentence about the day's focus. No emojis.
 </rules>
 
@@ -40,6 +42,10 @@ Answer: a press first, then the pushdown, for example sets 4 reps "6-8" then set
 <example>
 Edge case, short candidate list: a day whose muscle has one candidate.
 Answer: use that one exercise with more sets, and still stay inside the per-day minimum by covering the other muscles.
+</example>
+<example>
+Cardio: a legs day with candidates squat and recumbent bike.
+Answer: the squat first, then the bike with sets 1 reps "20 min".
 </example>
 <example>
 Edge case, timed work: a core day.

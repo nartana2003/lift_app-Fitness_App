@@ -452,7 +452,7 @@ describe("POST /api/ai/generate-routines", () => {
 // GEN-01: plan_days, favourites and a typed request
 // =============================================================================
 
-/** The default system prompt (frozen copy; reworded when the prompt files were restructured). */
+/** The default system prompt (frozen copy; reworded when the prompt files were restructured, and for cardio minutes). */
 const OLD_SYSTEM_PROMPT = [
   "<description>",
   "You are the programming engine of a strength-training app. You design a 3-day training plan.",
@@ -474,6 +474,8 @@ const OLD_SYSTEM_PROMPT = [
   "- Cover every muscle listed for the day. Put compound lifts before isolation work.",
   "- Prefer exercises the user already does (listed in history) unless variety is clearly needed.",
   "- sets is a whole number from 1 to 6. reps is a range like \"8-12\", a single number like \"10\", or seconds like \"45s\".",
+  "- For a cardio exercise (bike, treadmill, elliptical, rowing machine, stairs, jump rope), sets is 1 and reps is its",
+  "  length in whole minutes written as \"N min\", such as \"20 min\".",
   "- note is one short plain sentence about the day's focus. No emojis.",
   "</rules>",
   "<guardrails>",
@@ -489,6 +491,10 @@ const OLD_SYSTEM_PROMPT = [
   "<example>",
   "Edge case, short candidate list: a day whose muscle has one candidate.",
   "Answer: use that one exercise with more sets, and still stay inside the per-day minimum by covering the other muscles.",
+  "</example>",
+  "<example>",
+  "Cardio: a legs day with candidates squat and recumbent bike.",
+  "Answer: the squat first, then the bike with sets 1 reps \"20 min\".",
   "</example>",
   "<example>",
   "Edge case, timed work: a core day.",
