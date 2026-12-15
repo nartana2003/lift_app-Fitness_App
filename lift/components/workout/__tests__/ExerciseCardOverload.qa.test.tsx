@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+// QA: the per-exercise overload suggestion is rule-based only (lib/overload.ts suggest()).
+// Probes the card cases the builder's tests do not reach: the exact-repeat hide on a real
+// card, the lighter week that equals last time, cardio and first-time with a lighter week,
+// lb display, and that no /api/ai/ request is ever made from the card.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { db, type ActiveSet, type SetRow } from "@/lib/offline/db";
+import type { Exercise } from "@/lib/exercises";
+import { restTimer } from "@/lib/restTimer";
+import { saveSettings } from "@/lib/settings";
+import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
+import { ExerciseCard } from "@/components/workout/ExerciseCard";
+
+const info = (id: string, equipment: string, category = "strength"): Exercise => ({
+  id,
+  name: id,
+  muscle_groups: ["Chest"],
+  secondary_groups: [],
+  equipment: equipment as Exercise["equipment"],
+  category: category as Exercise["category"],
+  mechanic: null,
+  force: null,
+  level: "beginner",
+  instructions: [],
+  image_urls: [],
+  tiktok_url: "",
+});
+
+const set = (id: string, over: Partial<ActiveSet> = {}): ActiveSet => ({
+  id,
+  reps: "",
+  weight: "",
+  is_warmup: false,
+  rir: null,
+  done: false,
+  ...over,
+});
+
+async function seedActive(exerciseId: string, sets: ActiveSet[], target_reps = "8-12") {
+  await db.active.put({
+    key: "active",
+    id: "w-live",
+    started_at: new Date().toISOString(),
+    routine_id: null,
+    name: null,
+    exercises: [{ id: "card-1", exercise_id: exerciseId, sets, target_reps }],
+  });
+}
+
+async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
+  await db.workouts.put({ id: "w-old", started_at: "2026-10-10T09:00:00.000Z", ended_at: "2026-10-10T10:00:00.000Z", notes: null, routine_id: null });
+  await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: exerciseId, position: 0 });
+  await db.sets.bulkPut(
+    rows.map((r, i) => ({
+      id: `s-old-${i}`,
+      workout_exercise_id: "we-old",
+      set_no: i + 1,
+      reps: 0,
+      weight: 0,
+      is_warmup: false,
+      rir: null,
+      completed_at: "2026-10-10T10:00:00.000Z",
+      ...r,
+    })),
+  );
+}
+
+async function startLighterWeek(exerciseId: string, deload_weight: number | null) {
+  await db.meta.put({
+    key: PLATEAU_APPLIED_KEY,
+    value: {
+      [exerciseId]: {
+        kind: "deload",
+        headline: "Take a lighter week",
+        applied_at: new Date(Date.now() - 864e5).toISOString(),
+        until: new Date(Date.now() + 6 * 864e5).toISOString(),
+        deload_percent: 60,
+        deload_weight,
+      },
+    },
+  });
+}
+
+function Harness({ ex }: { ex: Exercise }) {
+  const w = useLiveQuery(() => db.active.get("active"), []);
+  const card = w?.exercises[0];
+  return card ? <ExerciseCard ex={card} info={ex} onPr={() => {}} startOpen /> : null;
+}
+
+const liveSets = async () => (await db.active.get("active"))!.exercises[0].sets;
+const settle = () => new Promise((r) => setTimeout(r, 30));
+const aiCalls = (f: ReturnType<typeof vi.fn>) =>
+  f.mock.calls.filter(([u]) => String(u instanceof Request ? u.url : u).includes("/api/ai/"));
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()));
+  localStorage.clear();
+  restTimer.stop();
+  fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("QA overload: the removed AI route is gone and not referenced by the card", () => {
+  it("has no route folder, lib file or prompt, and the card source names no /api/ai/ path", () => {
+    const root = resolve(__dirname, "../../..");
+    expect(existsSync(resolve(root, "app/api/ai/overload-suggestion"))).toBe(false);
+    expect(existsSync(resolve(root, "lib/ai/overload-suggestion.ts"))).toBe(false);
+    expect(existsSync(resolve(root, "prompts/overload-suggestion.md"))).toBe(false);
+    const src = readFileSync(resolve(root, "components/workout/ExerciseCard.tsx"), "utf8");
+    expect(src).not.toMatch(/\/api\/ai\//);
+  });
+});
+
+describe("QA overload: hide when the advice repeats last session exactly", () => {
+  const PUSHUP = info("Pushups", "Body Only");
+
+  it("bodyweight 3x13 over an 8-12 range: suggest() gives 3x13 again, so the card shows no suggestion but keeps Last time", async () => {
+    await seedLast("Pushups", [{ reps: 13 }, { reps: 13 }, { reps: 13 }]);
+    await seedActive("Pushups", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={PUSHUP} />);
+    expect(await screen.findByText(/^Last time: 3×13/)).toBeInTheDocument();
+    await settle();
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+    expect(screen.queryByText("Suggestion")).toBeNull();
+    expect(aiCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("bodyweight 3x10 in range: shows add-a-rep 3x11 and tapping fills reps", async () => {
+    await seedLast("Pushups", [{ reps: 10 }, { reps: 10 }, { reps: 10 }]);
+    await seedActive("Pushups", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={PUSHUP} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×11 @ 0kg/ }));
+    await waitFor(async () => expect((await liveSets()).every((s) => s.reps === 11)).toBe(true));
+    expect(aiCalls(fetchMock)).toHaveLength(0);
+  });
+});
+
+describe("QA overload: lighter week", () => {
+  const BENCH = info("bench", "Barbell");
+
+  it("a lighter-week target equal to last session (3x8 @ 60) is hidden like any repeat", async () => {
+    await seedLast("bench", [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }, { reps: 8, weight: 60 }]);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    await startLighterWeek("bench", 60);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByText("Last time: 3×8 @ 60kg")).toBeInTheDocument();
+    await settle();
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+  });
+
+  it("a lighter week on a first-time exercise shows nothing (no last session to scale)", async () => {
+    await seedActive("bench", [set("a")]);
+    await startLighterWeek("bench", 60);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByText("First time — set a baseline")).toBeInTheDocument();
+    await settle();
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+  });
+
+  it("a lighter week for another exercise leaves this card on the normal suggestion", async () => {
+    await seedLast("bench", [{ reps: 12, weight: 100 }, { reps: 12, weight: 100 }, { reps: 12, weight: 100 }]);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    await startLighterWeek("squat", 60);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 102\.5kg/ })).toBeInTheDocument();
+  });
+});
+
+describe("QA overload: cardio", () => {
+  it("cardio with history and Suggestions on shows no suggestion and makes no AI request", async () => {
+    await saveSettings({ suggestions: true });
+    await seedLast("Recumbent_Bike", [{ duration_sec: 1200, distance_km: 6.2 }]);
+    await seedActive("Recumbent_Bike", [set("a")], "20 min");
+    render(<Harness ex={info("Recumbent_Bike", "Machine/Cable", "cardio")} />);
+    await screen.findByText(/Last time/);
+    await settle();
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+    expect(screen.queryByText("Suggestion")).toBeNull();
+    expect(aiCalls(fetchMock)).toHaveLength(0);
+  });
+});
+
+describe("QA overload: units, offline and setting", () => {
+  const BENCH = info("bench", "Barbell");
+  const last3x12 = [{ reps: 12, weight: 60 }, { reps: 12, weight: 60 }, { reps: 12, weight: 60 }];
+
+  it("in lb the suggestion is shown in lb and tapping stores the kg target", async () => {
+    await saveSettings({ unit: "lb" });
+    await seedLast("bench", last3x12);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    const btn = await screen.findByRole("button", { name: /Use suggestion: 3×8 @ .*lb/ });
+    fireEvent.click(btn);
+    await waitFor(async () => expect((await liveSets()).every((s) => s.weight === 62.5 && s.reps === 8)).toBe(true));
+  });
+
+  it("with the network throwing, the suggestion still shows and applies, and no request is tried", async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await seedLast("bench", last3x12);
+    await seedActive("bench", [set("a", { is_warmup: true, weight: 40, reps: 10 }), set("b"), set("c", { done: true, weight: 60, reps: 12 })]);
+    render(<Harness ex={BENCH} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ }));
+    await waitFor(async () => expect((await liveSets())[1]).toMatchObject({ weight: 62.5, reps: 8 }));
+    const s = await liveSets();
+    expect(s[0]).toMatchObject({ weight: 40, reps: 10 }); // warm-up untouched
+    expect(s[2]).toMatchObject({ weight: 60, reps: 12 }); // done set untouched
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("turning Suggestions off while the card is open hides it live, with no request either way", async () => {
+    await seedLast("bench", last3x12);
+    await seedActive("bench", [set("a")]);
+    render(<Harness ex={BENCH} />);
+    await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
+    await saveSettings({ suggestions: false });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
+    expect(screen.getByText("Last time: 3×12 @ 60kg")).toBeInTheDocument();
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

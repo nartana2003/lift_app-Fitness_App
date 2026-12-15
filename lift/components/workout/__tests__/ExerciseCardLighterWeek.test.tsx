@@ -7,7 +7,7 @@ import { db, type ActiveSet, type SetRow } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
 import { restTimer } from "@/lib/restTimer";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
-import { ExerciseCard, resetOverloadAi } from "@/components/workout/ExerciseCard";
+import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
 const EX_ID = "bench";
 
@@ -84,9 +84,8 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
   localStorage.clear();
   restTimer.stop();
-  resetOverloadAi();
   vi.unstubAllGlobals();
-  // The AI refinement is not part of this test; fail its request quietly.
+  // Spy on fetch so a test can check that no request is made.
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
 });
 
@@ -107,7 +106,7 @@ describe("ExerciseCard: plateau lighter week", () => {
     expect((await liveSets()).every((s) => s.weight === "")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /Use suggestion: 3×8 @ 60kg/ }));
     await waitFor(async () => expect((await liveSets()).every((s) => s.weight === 60 && s.reps === 8)).toBe(true));
-    // No AI refinement is asked for during a lighter week.
+    // No network request during a lighter week.
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -282,7 +282,7 @@ describe("every /api/ai/* route", () => {
   });
 
   it("finds the routes", () => {
-    expect(ROUTES.length).toBeGreaterThanOrEqual(13);
+    expect(ROUTES.length).toBeGreaterThanOrEqual(12);
   });
 
   it.each(ROUTES)("%s: 401 JSON when signed out, model never called", async (name) => {
