@@ -324,3 +324,119 @@ describe("QuickLog", () => {
     expect(screen.getByRole("button", { name: "Quick log" })).toBeInTheDocument();
   });
 });
+
+// ---------- cardio ----------
+
+describe("QuickLog: cardio", () => {
+  const BIKE = "Recumbent_Bike";
+  const CNAMES: Record<string, string> = { ...NAMES, [BIKE]: "Recumbent Bike", Bicycling_Stationary: "Bicycling, Stationary" };
+  const cName = (id: string) => CNAMES[id];
+  const cknown = (id: string) => id in CNAMES;
+  const cs = (duration_sec: number | null, distance_km: number | null) => ({ reps: 0, weight_kg: null, duration_sec, distance_km });
+  const item = (sets: unknown[], over: Record<string, unknown> = {}) => ({ name: "bike", exercise_id: BIKE, confidence: "high", alternates: [], sets, ...over });
+
+  function start(text: string, onLog = vi.fn(async () => true)) {
+    render(<QuickLog unit="kg" nameOf={cName} onLog={onLog} />);
+    fireEvent.click(screen.getByRole("button", { name: "Quick log" }));
+    fireEvent.change(screen.getByLabelText("Quick log text"), { target: { value: text } });
+    preview();
+    return onLog;
+  }
+
+  it("no AI key: bike 20 minutes 6 km previews Time and Km and logs a cardio set", async () => {
+    mockFetch(() => json({ unavailable: true }, 503));
+    const onLog = start("bike 20 minutes 6 km");
+    const list = await screen.findByRole("list", { name: "Parsed sets" });
+    expect(within(list).getByText("Recumbent Bike")).toBeInTheDocument();
+    expect(within(list).getByText("Time 20:00, Km 6.0")).toBeInTheDocument();
+    expect(within(list).queryByLabelText("Time for Recumbent Bike")).toBeNull();
+    expect(onLog).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Log 1 exercise" }));
+    await waitFor(() => expect(onLog).toHaveBeenCalledWith([{ exercise_id: BIKE, sets: [cs(1200, 6)] }]));
+  });
+
+  it("sets x reps only: asks for the time before it can be logged", async () => {
+    mockFetch(() => json({ unavailable: true }, 503));
+    const onLog = start("bike 3x10");
+    const list = await screen.findByRole("list", { name: "Parsed sets" });
+    expect(within(list).getByText("No time given")).toBeInTheDocument();
+    const box = within(list).getByLabelText("Log Recumbent Bike");
+    expect(box).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Log 0 exercises" })).toBeDisabled();
+    const time = within(list).getByLabelText("Time for Recumbent Bike");
+    fireEvent.change(time, { target: { value: "abc" } });
+    expect(time).toHaveValue("");
+    fireEvent.change(time, { target: { value: "1:99" } });
+    expect(within(list).getByText("Type the time like 20:00.")).toBeInTheDocument();
+    expect(box).toBeDisabled();
+    fireEvent.change(time, { target: { value: "2000" } });
+    expect(within(list).getByText("Time 20:00")).toBeInTheDocument();
+    expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Log 1 exercise" }));
+    await waitFor(() => expect(onLog).toHaveBeenCalledWith([{ exercise_id: BIKE, sets: [cs(1200, null)] }]));
+  });
+
+  it("km only: can be logged, and the time is optional", async () => {
+    mockFetch(() => json({ exercises: [item([cs(null, 4.83), cs(null, 4.83)])] }));
+    const onLog = start("bike 2x3 miles");
+    const list = await screen.findByRole("list", { name: "Parsed sets" });
+    expect(within(list).getByText("2 x Km 4.83")).toBeInTheDocument();
+    expect(within(list).getByText("Time (mm:ss), optional")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Log 1 exercise" }));
+    await waitFor(() => expect(onLog).toHaveBeenCalledWith([{ exercise_id: BIKE, sets: [cs(null, 4.83), cs(null, 4.83)] }]));
+  });
+
+  it("picking a cardio exercise for a reps row asks for the time; a strength pick for a cardio row has no reps", async () => {
+    mockFetch(() => json({ exercises: [item([set(10)], { exercise_id: null, confidence: "none", alternates: [BIKE] }), item([cs(60, null)], { confidence: "low", alternates: ["row"] })] }));
+    start("x");
+    const list = await screen.findByRole("list", { name: "Parsed sets" });
+    const [first, second] = within(list).getAllByRole("combobox");
+    fireEvent.change(first, { target: { value: BIKE } });
+    expect(within(list).getByLabelText("Time for Recumbent Bike")).toBeInTheDocument();
+    fireEvent.change(second, { target: { value: "row" } });
+    expect(within(list).getByText("No reps were given.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log 0 exercises" })).toBeDisabled();
+  });
+
+  it("parseQuickLog keeps a cardio exercise with no reps sets", () => {
+    const [a, b, c] = parseQuickLog(
+      {
+        exercises: [
+          item([set(10), set(10)]),
+          item([{ reps: 5, duration_sec: 1e9, distance_km: -1 }, "x", cs(null, 2.345)]),
+          item([], { sets: "nope" }),
+        ],
+      },
+      cknown,
+    )!;
+    expect(a.sets).toEqual([cs(null, null)]);
+    expect(b.sets).toEqual([cs(86_399, null), cs(null, 2.35)]);
+    expect(c.sets).toEqual([cs(null, null)]);
+  });
+
+  it("setsSummary shows cardio time and km", () => {
+    expect(setsSummary([cs(1200, 6)], "kg")).toBe("Time 20:00, Km 6.0");
+    expect(setsSummary([cs(300, null), cs(300, null), cs(60, 0.75)], "lb")).toBe("2 x Time 5:00; Time 1:00, Km 0.75");
+  });
+
+  it("logToWorkout saves duration and distance with reps and weight 0, and marks cardio records", async () => {
+    await db.active.clear();
+    await db.active.put({
+      key: "active",
+      id: "w",
+      started_at: new Date().toISOString(),
+      routine_id: null,
+      name: null,
+      exercises: [{ id: "e0", exercise_id: BIKE, sets: [] }],
+    });
+    await db.workouts.put({ id: "old", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T11:00:00Z", notes: null, routine_id: null });
+    await db.workout_exercises.put({ id: "we", workout_id: "old", exercise_id: BIKE, position: 0 });
+    await db.sets.put({ id: "s", workout_exercise_id: "we", set_no: 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: "2026-01-01T11:00:00Z", duration_sec: 600, distance_km: 2 });
+    const onPr = vi.fn();
+    expect(await logToWorkout([{ exercise_id: BIKE, sets: [cs(1200, 6)] }], onPr)).toBe(true);
+    const w = await db.active.get("active");
+    expect(w!.exercises[1].sets[0]).toMatchObject({ reps: 0, weight: 0, duration_sec: 1200, distance_km: 6, done: true });
+    expect(onPr).toHaveBeenCalledWith(BIKE, ["duration", "distance", "pace"]);
+    expect(toActiveExercises([{ exercise_id: BIKE, sets: [cs(null, 3)] }])[0].sets[0]).toMatchObject({ duration_sec: "", distance_km: 3 });
+  });
+});

@@ -720,3 +720,119 @@ describe("POST /api/ai/parse-log", () => {
     expect(await refused.json()).toEqual({ error: "refused" });
   });
 });
+
+// --- cardio -----------------------------------------------------------------
+
+const BIKE = "Recumbent_Bike";
+const cardioSet = (duration_sec: number | null, distance_km: number | null) => ({ reps: 0, weight_kg: null, duration_sec, distance_km });
+const cset = (over: Record<string, unknown> = {}) => ({ reps: 0, weight: null, duration_sec: null, distance: null, distance_unit: null, ...over });
+
+describe("cardio: rules", () => {
+  const rule = (text: string) => ruleParse(ctxOf({ text })).exercises;
+
+  it("reads bike 20 minutes 6 km as time and km", () => {
+    expect(rule("bike 20 minutes 6 km")).toEqual([
+      expect.objectContaining({ name: "bike", exercise_id: BIKE, confidence: "high", sets: [cardioSet(1200, 6)] }),
+    ]);
+  });
+
+  it("converts miles, matches catalogue names and repeats intervals", () => {
+    expect(rule("ran 3 miles")[0]).toMatchObject({ exercise_id: "Running_Treadmill", sets: [cardioSet(null, 4.83)] });
+    expect(rule("elliptical trainer 15 min")[0]).toMatchObject({ exercise_id: "Elliptical_Trainer", sets: [cardioSet(900, null)] });
+    expect(rule("row 2 km")[0]).toMatchObject({ exercise_id: "Rowing_Stationary", sets: [cardioSet(null, 2)] });
+    expect(rule("bike 3x5 min")[0].sets).toEqual([cardioSet(300, null), cardioSet(300, null), cardioSet(300, null)]);
+  });
+
+  it("gives no reps set for sets x reps: one empty set so the time is asked for", () => {
+    for (const text of ["bike 3x10", "bike 3x10 at 60", "bike", "treadmill 10 reps"]) {
+      expect(rule(text)[0].sets, text).toEqual([cardioSet(null, null)]);
+    }
+  });
+
+  it("joins a time or distance given apart from the exercise", () => {
+    expect(rule("bike\n20 minutes 6 km")).toHaveLength(1);
+    expect(rule("bike 20 min, distance 6 km")[0].sets).toEqual([cardioSet(1200, 6)]);
+  });
+
+  it("leaves strength parsing as it was, next to cardio", () => {
+    const [bench, bike, row] = rule("bench 3x8 at 60, bike 10 min, row 60x8");
+    expect(bench).toEqual({ ...rule("bench 3x8 at 60")[0] });
+    expect(bench.sets).toEqual([{ reps: 8, weight_kg: 60 }, { reps: 8, weight_kg: 60 }, { reps: 8, weight_kg: 60 }]);
+    expect(bike.exercise_id).toBe(BIKE);
+    expect(row).toMatchObject({ exercise_id: "Bent_Over_Barbell_Row", sets: [{ reps: 8, weight_kg: 60 }] });
+    expect(rule("walking lunge 3x10")[0].sets).toHaveLength(3);
+    expect(rule("plank 2 min")[0].sets).toEqual([]);
+  });
+
+  it("caps the number of exercises", () => {
+    expect(ruleSegments(Array.from({ length: MAX_EXERCISES + 3 }, () => "bike 5 min").join("\n"), "kg")).toHaveLength(MAX_EXERCISES);
+  });
+
+  it("offers the cardio candidates to the model, marked as cardio", () => {
+    const data = promptData(ctxOf({ text: "bike 20 min, bench 3x8" }));
+    expect(data.candidates.find((c) => c.id === BIKE)).toMatchObject({ cardio: true });
+    expect(data.candidates.find((c) => c.id === BENCH)).not.toHaveProperty("cardio");
+  });
+});
+
+describe("cardio: model answers", () => {
+  const ctx = () => ctxOf({ text: "bike 20 minutes 6 km" });
+  const answer = (sets: unknown[], id: string | null = BIKE) => parseResponse({ exercises: [item(id, sets, "bike")] }, ctx())!;
+
+  it("keeps time and distance with reps 0 and no weight", () => {
+    const r = answer([cset({ duration_sec: 1200, distance: 6, distance_unit: "km" })]);
+    expect(r.exercises[0].sets).toEqual([cardioSet(1200, 6)]);
+    expect(r.adjusted).toBe(0);
+    expect(answer([cset({ distance: 3, distance_unit: "mi" })]).exercises[0].sets).toEqual([cardioSet(null, 4.83)]);
+    expect(answer([cset({ distance: 2 })]).exercises[0].sets).toEqual([cardioSet(null, 2)]);
+  });
+
+  it("never gives a reps set for a cardio exercise", () => {
+    const r = answer([{ reps: 10, weight: 60 }, { reps: 10, weight: 60 }]);
+    expect(r.exercises[0].sets).toEqual([cardioSet(null, null)]);
+    expect(r.adjusted).toBe(2);
+    expect(answer([]).exercises[0].sets).toEqual([cardioSet(null, null)]);
+    const noSets = parseResponse({ exercises: [{ name: "bike", exercise_id: BIKE, unit: null }] }, ctx())!;
+    expect(noSets.exercises[0].sets).toEqual([cardioSet(null, null)]);
+  });
+
+  it("validates strictly: bad values are dropped and large ones capped", () => {
+    const r = answer([
+      cset({ duration_sec: "1200", distance: "6", distance_unit: "km" }),
+      cset({ duration_sec: -5, distance: 6, distance_unit: "yards" }),
+      cset({ duration_sec: 1e9, distance: 1e9, distance_unit: "km" }),
+      cset({ duration_sec: 60.4 }),
+      cset({ duration_sec: NaN, distance: Infinity }),
+      null,
+      "x",
+    ]);
+    expect(r.exercises[0].sets).toEqual([cardioSet(86_399, 1000), cardioSet(60, null)]);
+    expect(r.adjusted).toBeGreaterThanOrEqual(8);
+    const many = answer(Array.from({ length: MAX_SETS + 5 }, () => cset({ duration_sec: 60 })));
+    expect(many.exercises[0].sets).toHaveLength(MAX_SETS);
+  });
+
+  it("applies to the rule fallback id too", () => {
+    const r = answer([{ reps: 3, weight: null }], "Made_Up");
+    expect(r.exercises[0]).toMatchObject({ exercise_id: BIKE, source: "rule", sets: [cardioSet(null, null)] });
+  });
+
+  it("ignores time and distance on a strength exercise", () => {
+    const r = parseResponse({ exercises: [item(BENCH, [{ reps: 8, weight: 60, duration_sec: 90, distance: 2, distance_unit: "km" }])] }, ctxOf())!;
+    expect(r.exercises[0].sets).toEqual([{ reps: 8, weight_kg: 60 }]);
+  });
+
+  it("the route returns a cardio set for bike 20 minutes 6 km and drops a model's reps", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test-key");
+    try {
+      const calls = fakeFactory(msg(JSON.stringify({ exercises: [item(BIKE, [{ ...cset({ duration_sec: 1200, distance: 6, distance_unit: "km" }), reps: 20 }], "bike")] })));
+      const res = await post({ text: "bike 20 minutes 6 km", unit: "kg" });
+      expect(res.status).toBe(200);
+      expect((await res.json()).exercises[0].sets).toEqual([cardioSet(1200, 6)]);
+      expect(calls[0].system).toContain('marked "cardio"');
+    } finally {
+      vi.unstubAllEnvs();
+      setAiClientFactory(null);
+    }
+  });
+});

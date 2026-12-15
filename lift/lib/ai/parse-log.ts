@@ -19,6 +19,9 @@
  * - Every number is clamped: sets per exercise, exercises per log, reps and
  *   weight all have hard limits.
  *
+ * A cardio exercise (lib/cardio.ts) is logged as time and distance: its sets
+ * carry duration_sec and distance_km with reps 0 and no weight, never reps.
+ *
  * The rule-based parser (ruleParse) needs no model: it reads the common
  * "3x8 at 60", "60kg x 8", "3 sets of 10", "8/8/6" shapes and matches names
  * with the existing lib/lyfta/match.ts matcher plus a short gym-shorthand
@@ -29,6 +32,20 @@ import type { AiRequest } from "./client";
 import type { Exercise } from "../exercises";
 import { matchExercise, tokens } from "../lyfta/match";
 import { fromDisplay, type Unit } from "../units";
+import { isCardio } from "../cardio";
+import {
+  addCardio,
+  cardioName,
+  cardioSets,
+  cardioShorthand,
+  clampDistanceKm,
+  clampDurationSec,
+  isTimed,
+  KM_PER_MILE,
+  parseCardioPhrase,
+  splitSegments,
+  type CardioValues,
+} from "../cardioParse";
 import { cleanNote } from "./generate-routines";
 import { escapeForTag, isObj, onlyKeys, parseJsonText } from "./validate";
 import { loadPrompt } from "../../prompts/load";
@@ -202,6 +219,9 @@ export type ParsedSet = {
   reps: number;
   /** Load in kg (the app stores kg). Null for bodyweight or when no weight was given. */
   weight_kg: number | null;
+  // Cardio only (reps is then 0 and weight_kg null). Both null: the time was not given.
+  duration_sec?: number | null;
+  distance_km?: number | null;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -274,6 +294,10 @@ export function matchName(name: string, catalogue: Exercise[], byId: ReadonlyMap
   if (!key) return { exercise_id: null, confidence: "none", candidates: [] };
   const r = matchExercise(name, catalogue, CANDIDATES_PER_PHRASE);
   const ranked = r.candidates.map((c) => c.exercise.id);
+  const cardio = (cardioShorthand(name) ?? []).filter((id) => byId.has(id));
+  if (cardio.length) {
+    return { exercise_id: cardio[0], confidence: "high", candidates: [...cardio, ...ranked.filter((id) => !cardio.includes(id))].slice(0, CANDIDATES_PER_PHRASE) };
+  }
   const short = SHORT_KEYS.get(key);
   if (short && byId.has(short)) {
     return { exercise_id: short, confidence: "high", candidates: [short, ...ranked.filter((id) => id !== short)].slice(0, CANDIDATES_PER_PHRASE) };
@@ -292,6 +316,8 @@ export type RuleSegment = {
   unit: Unit;
   /** Raw sets: reps and weight in `unit`. */
   sets: { reps: number; weight: number | null }[];
+  /** Set for a cardio phrase: its time and distance (sets is then unused). */
+  cardio?: CardioValues;
 };
 
 const NUM = String.raw`\d+(?:\.\d+)?`;
@@ -300,13 +326,7 @@ const UNIT_WORD = String.raw`(?:kgs?|kilos?|kilograms?|lbs?|pounds?)`;
 const LB_RE = /(?<![a-z])(?:lbs?|pounds?)\b/i;
 const KG_RE = /(?<![a-z])(?:kgs?|kilos?|kilograms?)\b/i;
 
-/** Split text into exercise phrases: new lines, ";", and ",", "and", "then", "." before a word. */
-export function splitSegments(text: string): string[] {
-  return text
-    .split(/\n|;|\s*,\s*(?=[a-z])|\s+(?:and|then)\s+(?=[a-z])|\.\s+(?=[a-z])/i)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
+export { splitSegments };
 
 /** Parse one phrase: "bench 3x8 at 60", "60kg x 8", "squat 3 sets of 5 @ 100", "curls 12/10/8". */
 export function parseSegment(seg: string, defaultUnit: Unit): RuleSegment {
@@ -367,12 +387,29 @@ export function parseSegment(seg: string, defaultUnit: Unit): RuleSegment {
  * Phrases with their sets. A phrase with no name (", 3x8" after "bench")
  * adds its sets to the phrase before it; a phrase with only a name and
  * nothing parsed is still kept, so "did some planks" lists the exercise.
+ * A phrase `isCardioName` accepts is read as time and distance instead.
  */
-export function ruleSegments(text: string, defaultUnit: Unit): RuleSegment[] {
+export function ruleSegments(
+  text: string,
+  defaultUnit: Unit,
+  isCardioName: (name: string) => boolean = (name) => cardioShorthand(name) !== undefined,
+): RuleSegment[] {
   const out: RuleSegment[] = [];
   for (const raw of splitSegments(text)) {
-    const seg = parseSegment(raw, defaultUnit);
     const prev = out[out.length - 1];
+    const c = parseCardioPhrase(raw);
+    if (prev?.cardio && !c.name && isTimed(c)) {
+      prev.cardio = addCardio(prev.cardio, c);
+      continue;
+    }
+    const cardio = cardioName(c);
+    if (cardio && isCardioName(cardio)) {
+      if (out.length >= MAX_EXERCISES) break;
+      const { count, duration_sec, distance_km } = c;
+      out.push({ name: cardio, unit: defaultUnit, sets: [], cardio: { count, duration_sec, distance_km } });
+      continue;
+    }
+    const seg = parseSegment(raw, defaultUnit);
     if (!seg.name) {
       if (prev && seg.sets.length) {
         for (const x of seg.sets) if (prev.sets.length < MAX_SETS) prev.sets.push(x);
@@ -402,7 +439,11 @@ export type ParseLogContext = {
 export function buildContext(input: ParseLogInput, catalogue: Exercise[]): ParseLogContext {
   const byId = new Map(catalogue.map((e) => [e.id, e]));
   const unit = isUnit(input.unit) ? input.unit : "kg";
-  const segments = ruleSegments(typeof input.text === "string" ? input.text : "", unit).map((s) => ({
+  const isCardioName = (name: string) => {
+    const id = matchName(name, catalogue, byId).exercise_id;
+    return id !== null && isCardio(id);
+  };
+  const segments = ruleSegments(typeof input.text === "string" ? input.text : "", unit, isCardioName).map((s) => ({
     ...s,
     match: matchName(s.name, catalogue, byId),
   }));
@@ -435,8 +476,14 @@ export const PARSE_SCHEMA = {
             type: "array",
             items: {
               type: "object",
-              properties: { reps: { type: "integer" }, weight: nullable("number") },
-              required: ["reps", "weight"],
+              properties: {
+                reps: { type: "integer" },
+                weight: nullable("number"),
+                duration_sec: nullable("integer"),
+                distance: nullable("number"),
+                distance_unit: { anyOf: [{ type: "string", enum: ["km", "mi"] }, { type: "null" }] },
+              },
+              required: ["reps", "weight", "duration_sec", "distance", "distance_unit"],
               additionalProperties: false,
             },
           },
@@ -457,7 +504,13 @@ export function promptData(ctx: ParseLogContext) {
     default_unit: ctx.input.unit,
     max_exercises: MAX_EXERCISES,
     max_sets_per_exercise: MAX_SETS,
-    candidates: ctx.candidates.map((e) => ({ id: e.id, name: e.name, equipment: e.equipment, primary: e.muscle_groups })),
+    candidates: ctx.candidates.map((e) => ({
+      id: e.id,
+      name: e.name,
+      equipment: e.equipment,
+      primary: e.muscle_groups,
+      ...(isCardio(e.id) ? { cardio: true } : {}),
+    })),
   };
 }
 
@@ -522,11 +575,41 @@ export function ruleParse(ctx: ParseLogContext): ParseLogResult {
       exercise_id: e?.id ?? null,
       confidence: e ? s.match.confidence : "none",
       alternates: s.match.candidates.filter((id) => id !== e?.id).slice(0, MAX_ALTERNATES),
-      sets: toSets(s.sets, s.unit),
+      // A cardio exercise never gets reps sets: with no time, the preview asks for it.
+      sets: e && isCardio(e.id) ? cardioSets(s.cardio ?? { count: 1, duration_sec: null, distance_km: null }) : toSets(s.sets, s.unit),
       source: "rule",
     };
   });
   return { exercises, unit: ctx.input.unit, adjusted: 0 };
+}
+
+/**
+ * The model's sets for a cardio exercise: time and distance only, clamped like
+ * the card's fields, miles to km. Any reps or weight are dropped. `adjusted`
+ * counts the values dropped or changed.
+ */
+function modelCardioSets(rawSets: unknown[]): { sets: ParsedSet[]; adjusted: number } {
+  const sets: ParsedSet[] = [];
+  let adjusted = 0;
+  for (const x of rawSets) {
+    if (!isObj(x) || sets.length >= MAX_SETS) {
+      adjusted++;
+      continue;
+    }
+    if ((typeof x.reps === "number" && x.reps !== 0) || (x.weight ?? null) !== null) adjusted++;
+    const duration = clampDurationSec(x.duration_sec);
+    if ((x.duration_sec ?? null) !== null && duration !== x.duration_sec) adjusted++;
+    const unit = x.distance_unit ?? "km";
+    let km: number | null = null;
+    if ((x.distance ?? null) !== null) {
+      const factor = unit === "km" ? 1 : unit === "mi" ? KM_PER_MILE : null;
+      const raw = factor !== null && typeof x.distance === "number" ? x.distance * factor : null;
+      km = clampDistanceKm(raw);
+      if (km === null || km !== Math.round(raw! * 100) / 100) adjusted++;
+    }
+    if (duration !== null || km !== null) sets.push({ reps: 0, weight_kg: null, duration_sec: duration, distance_km: km });
+  }
+  return { sets: sets.length ? sets : cardioSets({ count: 1, duration_sec: null, distance_km: null }), adjusted };
 }
 
 /**
@@ -537,6 +620,7 @@ export function ruleParse(ctx: ParseLogContext): ParseLogResult {
  *   alternates also come only from ctx.candidates,
  * - sets with unusable reps are dropped, reps and weights are clamped and
  *   weights converted to kg,
+ * - a cardio exercise gets time and distance sets only (modelCardioSets),
  * - items with neither a usable name nor an id are dropped, lists are capped.
  * An answer with no usable exercises gives the rule parse instead.
  */
@@ -584,8 +668,14 @@ export function parseResponse(json: unknown, ctx: ParseLogContext): ParseLogResu
     const unit: Unit = isUnit(item.unit) ? item.unit : ctx.input.unit;
     const rawSets = Array.isArray(item.sets) ? (item.sets as unknown[]) : [];
     if (!Array.isArray(item.sets)) adjusted++;
-    const sets: ParsedSet[] = [];
-    for (const x of rawSets) {
+    const cardio = id !== null && isCardio(id);
+    let sets: ParsedSet[] = [];
+    if (cardio) {
+      const read = modelCardioSets(rawSets);
+      sets = read.sets;
+      adjusted += read.adjusted;
+    }
+    for (const x of cardio ? [] : rawSets) {
       const reps = isObj(x) ? clampReps(x.reps) : null;
       if (reps === null || sets.length >= MAX_SETS) {
         adjusted++;
