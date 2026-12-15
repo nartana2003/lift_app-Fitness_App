@@ -158,7 +158,8 @@ export function TimeBox({
   const running = timerFrom != null;
   const live = useStopwatch(timerFrom);
   return (
-    <div className={`flex h-11 items-center overflow-hidden rounded-lg border ${running ? "border-accent bg-accent text-accent-ink" : "border-border bg-surface-2"}`}>
+    // The outline is an inset ring, not a border: a border would leave the play button 42px tall.
+    <div className={`flex h-11 items-center overflow-hidden rounded-lg ring-1 ring-inset ${running ? "ring-accent bg-accent text-accent-ink" : "ring-border bg-surface-2"}`}>
       <button
         type="button"
         className="grid h-full w-11 shrink-0 place-items-center disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-current"

@@ -115,6 +115,8 @@ describe("Day box with a planned routine", () => {
   it("tapping the Routine row opens the card, with the reminder row still there", async () => {
     await planDay(WED, pushId);
     await openDay(WED);
+    // It loads after the box does (reminders and push state): wait for it before opening the card.
+    await screen.findByRole("button", { name: /^Reminder/ });
     fireEvent.click(await screen.findByRole("button", { name: /^(Change routine|Routine)/ }));
     const card = screen.getByRole("dialog", { name: "Select a routine" });
     // Same reminder row, not a remount: it does not blink out while the card is open.
