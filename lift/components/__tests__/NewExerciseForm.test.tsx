@@ -298,6 +298,28 @@ describe("New exercise form: create", () => {
     save.mockRestore();
   });
 
+  it("a retry after the exercise was deleted meanwhile makes it again, with the photo", async () => {
+    const media = await import("@/lib/exerciseMedia");
+    const save = vi.spyOn(media, "saveExerciseMedia").mockRejectedValueOnce(new Error("disk full"));
+    const onCreated = renderForm();
+    fireEvent.change(nameBox(), { target: { value: "Zzz photo lift" } });
+    fireEvent.click(row("Primary muscles"));
+    fireEvent.click(screen.getByRole("button", { name: "Chest" }));
+    fireEvent.change(screen.getByLabelText("Photo file"), { target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] } });
+    await screen.findByRole("img", { name: "Your photo" });
+    fireEvent.click(screen.getByRole("button", { name: "Create exercise" }));
+    await screen.findByRole("alert");
+    const [first] = await db.custom_exercises.toArray();
+    await db.custom_exercises.delete(first.id);
+    fireEvent.click(screen.getByRole("button", { name: "Create exercise" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const id = onCreated.mock.calls[0][0] as string;
+    expect(id).not.toBe(first.id);
+    expect(await db.custom_exercises.get(id)).toMatchObject({ name: "Zzz photo lift", muscle_groups: ["Chest"] });
+    expect(await db.exercise_media.get(id)).toMatchObject({ photo: PHOTO });
+    save.mockRestore();
+  });
+
   it("after a failed photo save, removing the photo goes on without it", async () => {
     const media = await import("@/lib/exerciseMedia");
     const save = vi.spyOn(media, "saveExerciseMedia").mockRejectedValueOnce(new Error("disk full"));

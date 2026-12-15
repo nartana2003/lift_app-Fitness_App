@@ -106,6 +106,16 @@ describe("guessFromRules", () => {
     ["Landmine press", "strength", ["Shoulders"], "Barbell"],
     ["Hanging knee raises", "strength", ["Abs/Core"], "Bodyweight"],
     ["Wall sit", "strength", ["Quads"], "Bodyweight"],
+    ["Bench dips", "strength", ["Triceps"], "Bodyweight"],
+    ["Incline bench row", "strength", ["Back", "Lats"], "Machine/Cable"],
+    ["Upright row", "strength", ["Shoulders", "Traps"], "Machine/Cable"],
+    ["Neck curl", "strength", ["Neck"], "Other"],
+    ["Behind the neck press", "strength", ["Shoulders"], "Dumbbell"],
+    ["Pike push up", "strength", ["Shoulders"], "Bodyweight"],
+    ["Handstand push-ups", "strength", ["Shoulders"], "Bodyweight"],
+    ["Leg press calf raise", "strength", ["Calves"], "Machine/Cable"],
+    ["Wide grip bench press", "strength", ["Chest"], "Barbell"],
+    ["Diamond push-ups", "strength", ["Chest"], "Bodyweight"],
   ] as const)("%s", (name, category, primary, equipment) => {
     expect(guessFromRules(name)).toMatchObject({ category, primary, equipment });
   });

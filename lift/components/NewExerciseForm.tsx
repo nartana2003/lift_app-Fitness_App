@@ -72,7 +72,8 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
         instructions: [],
       };
       // A retry after a failed photo save updates the exercise already saved, with any edits since.
-      const id = (savedId ? await updateCustomExercise(savedId, input) : await createCustomExercise(input)).id;
+      // If it was deleted meanwhile (here or on another device), it is made again.
+      const id = ((savedId && (await updateCustomExercise(savedId, input))) || (await createCustomExercise(input))).id;
       // Kept as the exercise's own photo, so it can be changed or removed on its page.
       if (photo) {
         try {

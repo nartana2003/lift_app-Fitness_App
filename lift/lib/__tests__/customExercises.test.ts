@@ -72,6 +72,24 @@ describe("creating custom exercises", () => {
     ]);
   });
 
+  it("updateCustomExercise keeps what the caller leaves out (instructions, mechanic, force, level)", async () => {
+    const row = await createCustomExercise({ name: "Curl", instructions: ["Squeeze"] });
+    await db.custom_exercises.update(row.id, { mechanic: "isolation", force: "pull", level: "expert" });
+    const next = await updateCustomExercise(row.id, { name: "Curl 2" });
+    expect(next).toMatchObject({ name: "Curl 2", instructions: ["Squeeze"], mechanic: "isolation", force: "pull", level: "expert" });
+    expect((await updateCustomExercise(row.id, { name: "Curl 3", instructions: [] }))!.instructions).toEqual([]);
+  });
+
+  it("updateCustomExercise does nothing for a missing exercise or a catalogue id", async () => {
+    const row = await createCustomExercise({ name: "Gone" });
+    await deleteCustomExercise(row.id);
+    const before = await db.outbox.count();
+    expect(await updateCustomExercise(row.id, { name: "Back again" })).toBeNull();
+    expect(await updateCustomExercise("Barbell_Squat", { name: "Mine now" })).toBeNull();
+    expect(await db.custom_exercises.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(before);
+  });
+
   it("gives every exercise its own id", async () => {
     const a = await createCustomExercise({ name: "A" });
     const b = await createCustomExercise({ name: "A" });
