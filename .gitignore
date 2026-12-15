@@ -7,6 +7,7 @@
 PLAN.md
 lyfta-ref/
 .worktrees/
+.claude/worktrees/
 .playwright-mcp/
 
 # agent loop state and machine-local settings
