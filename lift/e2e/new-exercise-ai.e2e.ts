@@ -56,7 +56,8 @@ test("falls back to the keyword rules when the AI route fails, with no error sho
   await expect(page.getByText("Filled in from the name. Tap anything to change it.")).toBeVisible();
   await expect(row(page, "Primary muscles")).toContainText("Biceps");
   await expect(row(page, "Equipment")).toContainText("Machine/Cable");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // Next adds an empty route-announcer alert; only one with text is an error.
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Create exercise" })).toBeEnabled();
 });
 
