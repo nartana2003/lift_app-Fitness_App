@@ -51,6 +51,14 @@ describe("creating custom exercises", () => {
     expect(row.instructions).toEqual(["Squeeze at the top"]);
   });
 
+  it("keeps the type and the secondary muscles", async () => {
+    const row = await createCustomExercise({ name: "Rowing machine", category: "cardio", muscle_groups: ["Back"], secondary_groups: ["Biceps"] });
+    expect(row).toMatchObject({ category: "cardio", muscle_groups: ["Back"], secondary_groups: ["Biceps"] });
+    expect(await db.custom_exercises.get(row.id)).toMatchObject({ category: "cardio", secondary_groups: ["Biceps"] });
+    const [queued] = await db.outbox.toArray();
+    expect(queued.row).toMatchObject({ id: row.id, category: "cardio", secondary_groups: ["Biceps"] });
+  });
+
   it("gives every exercise its own id", async () => {
     const a = await createCustomExercise({ name: "A" });
     const b = await createCustomExercise({ name: "A" });

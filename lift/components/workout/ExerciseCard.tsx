@@ -68,7 +68,7 @@ export function ExerciseCard({
   }
   const name = info?.name ?? ex.exercise_id;
   // Cardio logs time and distance: no suggestion, AI refinement, effort prompt or rest timer.
-  const cardio = isCardio(ex.exercise_id);
+  const cardio = isCardio(ex.exercise_id, info?.category);
 
   // The options popover closes on a tap outside it or Escape.
   useEffect(() => {

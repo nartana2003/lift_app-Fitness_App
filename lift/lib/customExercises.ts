@@ -9,7 +9,10 @@ export const isCustomId = (id: string) => id.startsWith("custom-");
 export async function createCustomExercise(input: {
   name: string;
   muscle_groups?: MuscleGroup[];
+  secondary_groups?: MuscleGroup[];
   equipment?: Equipment;
+  /** "cardio" logs time and distance like the catalogue's cardio (lib/cardio.ts). */
+  category?: "strength" | "cardio";
   video_url?: string;
   /** The source video's thumbnail (https), shown as the exercise picture. */
   thumbnail_url?: string | null;
@@ -20,9 +23,9 @@ export async function createCustomExercise(input: {
     id: `custom-${uuid()}`,
     name,
     muscle_groups: input.muscle_groups ?? [],
-    secondary_groups: [],
+    secondary_groups: input.secondary_groups ?? [],
     equipment: input.equipment ?? "Other",
-    category: "strength",
+    category: input.category ?? "strength",
     mechanic: null,
     force: null,
     level: "beginner",

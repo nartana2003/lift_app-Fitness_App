@@ -24,7 +24,13 @@ export const CARDIO_IDS: readonly string[] = [
 
 const CARDIO = new Set(CARDIO_IDS);
 
-export const isCardio = (exerciseId: string): boolean => CARDIO.has(exerciseId);
+/**
+ * Logged as time and distance: a catalogue cardio exercise, or the user's own
+ * exercise (id "custom-...") saved with category "cardio". Built-ins go by id
+ * alone, so their category is never consulted.
+ */
+export const isCardio = (exerciseId: string, category?: string | null): boolean =>
+  CARDIO.has(exerciseId) || (exerciseId.startsWith("custom-") && category === "cardio");
 
 /** Longest time one set can hold (23:59:59): a stopwatch left running overnight stops here. */
 export const MAX_DURATION_SEC = 86_399;

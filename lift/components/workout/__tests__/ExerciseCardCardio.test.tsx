@@ -209,3 +209,42 @@ describe("cardio card", () => {
     await waitFor(() => expect(screen.getByRole("timer")).toHaveTextContent(/0:0[3-4]/));
   });
 });
+
+describe("the user's own exercise", () => {
+  const MINE = "custom-rower";
+  const mine = (category: string): Exercise => ({ ...bike, id: MINE, name: "My rower", category });
+
+  function MineHarness({ info, onPr }: { info: Exercise; onPr: (name: string, prs: AnyPrType[]) => void }) {
+    const w = useLiveQuery(() => db.active.get("active"), []);
+    const ex = w?.exercises[0];
+    return ex ? <ExerciseCard ex={ex} info={info} onPr={onPr} startOpen /> : null;
+  }
+
+  async function seedMine(category: string, sets: ActiveSet[]) {
+    await db.custom_exercises.put({ ...mine(category), muscle_groups: ["Quads"], custom: true });
+    await db.active.put({ key: "active", id: "w-live", started_at: "2026-12-01T09:00:00.000Z", routine_id: null, name: null, exercises: [{ id: CARD_ID, exercise_id: MINE, sets }] });
+  }
+
+  it("saved as cardio logs time and km, with no rest timer, suggestion or effort prompt", async () => {
+    await saveSettings({ rirPrompt: true, suggestions: true });
+    await seedMine("cardio", [set("a", { duration_sec: 900, distance_km: 3 })]);
+    render(<MineHarness info={mine("cardio")} onPr={vi.fn()} />);
+    expect(await screen.findByLabelText("Time, set 1")).toBeInTheDocument();
+    expect(screen.getByLabelText("Km, set 1")).toBeInTheDocument();
+    expect(screen.queryByText("Reps")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Complete set" }));
+    await waitFor(async () => expect((await liveSets())[0]).toMatchObject({ done: true, duration_sec: 900, distance_km: 3 }));
+    expect(restTimer.get()).toBeNull();
+    expect(screen.queryByText("How many more reps could you have done?")).not.toBeInTheDocument();
+  });
+
+  it("saved as strength still logs kg and reps and starts the rest timer (regression)", async () => {
+    await seedMine("strength", [set("a", { weight: 20, reps: 10 })]);
+    render(<MineHarness info={mine("strength")} onPr={vi.fn()} />);
+    expect(await screen.findByText("Reps")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Time, set 1")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Complete set" }));
+    await waitFor(async () => expect((await liveSets())[0].done).toBe(true));
+    expect(restTimer.get()).not.toBeNull();
+  });
+});

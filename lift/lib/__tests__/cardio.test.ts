@@ -30,6 +30,19 @@ describe("CARDIO_IDS", () => {
     expect(isCardio("Barbell_Squat")).toBe(false);
     expect(isCardio("custom-run")).toBe(false);
   });
+
+  it("isCardio counts the user's own exercise saved as cardio, by its category", () => {
+    expect(isCardio("custom-run", "cardio")).toBe(true);
+    expect(isCardio("custom-run", "strength")).toBe(false);
+    expect(isCardio("custom-run", null)).toBe(false);
+    expect(isCardio("custom-run", undefined)).toBe(false);
+  });
+
+  it("built-ins go by id alone: a category never changes them (regression)", () => {
+    expect(isCardio("Barbell_Squat", "cardio")).toBe(false);
+    expect(isCardio("Recumbent_Bike", "strength")).toBe(true);
+    expect(isCardio("my-custom-run", "cardio")).toBe(false);
+  });
 });
 
 describe("isCardioSet", () => {
