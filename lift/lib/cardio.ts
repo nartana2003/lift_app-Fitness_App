@@ -24,7 +24,37 @@ export const CARDIO_IDS: readonly string[] = [
 
 const CARDIO = new Set(CARDIO_IDS);
 
-export const isCardio = (exerciseId: string): boolean => CARDIO.has(exerciseId);
+/**
+ * The user's own exercises saved as cardio. lib/offline/db.ts keeps it in step
+ * with the custom_exercises table, so every isCardio caller sees them without
+ * passing a category. Empty on the server.
+ */
+const CUSTOM_CARDIO = new Set<string>();
+
+/** Mark one of the user's own exercises as cardio or not. */
+export function markCustomCardio(exerciseId: string, cardio: boolean): void {
+  if (cardio) CUSTOM_CARDIO.add(exerciseId);
+  else CUSTOM_CARDIO.delete(exerciseId);
+}
+
+/** Replace the whole list (the custom_exercises rows with category "cardio"). */
+export function resetCustomCardio(exerciseIds: Iterable<string>): void {
+  CUSTOM_CARDIO.clear();
+  for (const id of exerciseIds) CUSTOM_CARDIO.add(id);
+}
+
+/** Every cardio id: the catalogue's, then the user's own. */
+export const cardioIds = (): string[] => [...CARDIO_IDS, ...CUSTOM_CARDIO];
+
+/**
+ * Logged as time and distance: a catalogue cardio exercise, or the user's own
+ * exercise (id "custom-...") saved with category "cardio". A category given
+ * here wins; without one the device's list above is used. Built-ins go by id
+ * alone, so their category is never consulted.
+ */
+export const isCardio = (exerciseId: string, category?: string | null): boolean =>
+  CARDIO.has(exerciseId) ||
+  (exerciseId.startsWith("custom-") && (category != null ? category === "cardio" : CUSTOM_CARDIO.has(exerciseId)));
 
 /** The routine target of a cardio exercise with no minutes saved. */
 export const DEFAULT_CARDIO_MIN = 20;

@@ -208,7 +208,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
           const working = e.sets.filter((x) => !x.is_warmup).length || e.sets.length;
           const earned = records?.perSet.get(e.id);
           // Cardio logged as time and distance (older cardio logged as kg and reps shows as it was).
-          const asCardio = (s: SetRow) => isCardioSet(s) || (isCardio(e.exercise_id) && !(s.reps > 0));
+          const asCardio = (s: SetRow) => isCardioSet(s) || (isCardio(e.exercise_id, info?.category) && !(s.reps > 0));
           const cardio = e.sets.length > 0 && e.sets.every(asCardio);
           return (
             <section key={e.id} className="card px-3.5 pb-2 pt-3" aria-label={name}>

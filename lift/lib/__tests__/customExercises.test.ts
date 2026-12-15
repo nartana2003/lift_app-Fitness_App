@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
 import { tiktokUrl } from "../muscles";
-import { createCustomExercise, deleteCustomExercise, ensureCustomExercise, isCustomId } from "../customExercises";
+import { createCustomExercise, deleteCustomExercise, ensureCustomExercise, isCustomId, updateCustomExercise } from "../customExercises";
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
@@ -49,6 +49,45 @@ describe("creating custom exercises", () => {
     expect(row.equipment).toBe("Machine/Cable");
     expect(row.video_url).toBe("https://example.com/v");
     expect(row.instructions).toEqual(["Squeeze at the top"]);
+  });
+
+  it("keeps the type and the secondary muscles", async () => {
+    const row = await createCustomExercise({ name: "Rowing machine", category: "cardio", muscle_groups: ["Back"], secondary_groups: ["Biceps"] });
+    expect(row).toMatchObject({ category: "cardio", muscle_groups: ["Back"], secondary_groups: ["Biceps"] });
+    expect(await db.custom_exercises.get(row.id)).toMatchObject({ category: "cardio", secondary_groups: ["Biceps"] });
+    const [queued] = await db.outbox.toArray();
+    expect(queued.row).toMatchObject({ id: row.id, category: "cardio", secondary_groups: ["Biceps"] });
+  });
+
+  it("updateCustomExercise saves new details over the same id and queues them", async () => {
+    const row = await createCustomExercise({ name: "Curl", muscle_groups: ["Biceps"] });
+    const next = await updateCustomExercise(row.id, { name: " Renamed curl ", category: "cardio", muscle_groups: ["Forearms"], equipment: "Dumbbell" });
+    expect(next).toMatchObject({ id: row.id, name: "Renamed curl", category: "cardio", muscle_groups: ["Forearms"], equipment: "Dumbbell", tiktok_url: tiktokUrl("Renamed curl") });
+    expect(await db.custom_exercises.count()).toBe(1);
+    expect(await db.custom_exercises.get(row.id)).toEqual(next);
+    const queued = await db.outbox.orderBy("seq").toArray();
+    expect(queued.map((o) => [o.op, o.row.id, o.row.name])).toEqual([
+      ["upsert", row.id, "Curl"],
+      ["upsert", row.id, "Renamed curl"],
+    ]);
+  });
+
+  it("updateCustomExercise keeps what the caller leaves out (instructions, mechanic, force, level)", async () => {
+    const row = await createCustomExercise({ name: "Curl", instructions: ["Squeeze"] });
+    await db.custom_exercises.update(row.id, { mechanic: "isolation", force: "pull", level: "expert" });
+    const next = await updateCustomExercise(row.id, { name: "Curl 2" });
+    expect(next).toMatchObject({ name: "Curl 2", instructions: ["Squeeze"], mechanic: "isolation", force: "pull", level: "expert" });
+    expect((await updateCustomExercise(row.id, { name: "Curl 3", instructions: [] }))!.instructions).toEqual([]);
+  });
+
+  it("updateCustomExercise does nothing for a missing exercise or a catalogue id", async () => {
+    const row = await createCustomExercise({ name: "Gone" });
+    await deleteCustomExercise(row.id);
+    const before = await db.outbox.count();
+    expect(await updateCustomExercise(row.id, { name: "Back again" })).toBeNull();
+    expect(await updateCustomExercise("Barbell_Squat", { name: "Mine now" })).toBeNull();
+    expect(await db.custom_exercises.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(before);
   });
 
   it("gives every exercise its own id", async () => {

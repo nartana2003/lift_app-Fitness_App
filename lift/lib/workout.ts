@@ -30,12 +30,16 @@ const blankSet = (prev?: ActiveSet): ActiveSet => ({
   done: false,
 });
 
+/** Cardio by id, or the user's own exercise saved as cardio (looked up on this device). */
+const cardioExercise = async (exerciseId: string): Promise<boolean> =>
+  isCardio(exerciseId, exerciseId.startsWith("custom-") ? (await db.custom_exercises.get(exerciseId))?.category : null);
+
 /** Exercise row pre-filled from last time (same number of sets, same weights/reps). */
 async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string): Promise<ActiveExercise> {
   // Cardio starts with one empty set: last time shows in Previous, and a pre-filled
   // time would make the stopwatch carry on from it.
   // A routine's target is minutes, shown as the time box's placeholder, never pre-logged.
-  if (isCardio(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: minutesText(cardioMinutes(targetReps)) } : {}) };
+  if (await cardioExercise(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: minutesText(cardioMinutes(targetReps)) } : {}) };
   const last = await lastSession(exerciseId);
   const work = last?.sets.filter((s) => !s.is_warmup) ?? [];
   const n = targetSets ?? (work.length || 3);
@@ -143,7 +147,7 @@ export async function toggleSetDone(exId: string, setId: string, now = Date.now(
     return [];
   }
 
-  if (isCardio(ex.exercise_id)) {
+  if (await cardioExercise(ex.exercise_id)) {
     const duration = Math.min(MAX_DURATION_SEC, set.timer_from != null ? elapsedSec(set.timer_from, now) : num(set.duration_sec));
     const km = Math.min(MAX_DISTANCE_KM, num(set.distance_km));
     let prs: AnyPrType[] = [];
@@ -300,7 +304,7 @@ export async function swapExercise(exId: string, newExerciseId: string) {
   if (!before) return;
   // Cardio time is never lost to a swap: a running stopwatch or an unticked time is ticked
   // first (records included), as Finish does, so it is kept with the other finished sets.
-  if (isCardio(before.exercise_id)) {
+  if (await cardioExercise(before.exercise_id)) {
     const now = Date.now();
     for (const s of before.sets) {
       const timed = s.timer_from != null ? elapsedSec(s.timer_from, now) >= 1 : num(s.duration_sec) > 0;

@@ -106,6 +106,11 @@ describe("from remote", () => {
     expect(c).toMatchObject({ id: "custom-1", muscle_groups: ["Glutes"], custom: true, video_url: "https://youtu.be/x" });
     expect(customExerciseFromRemote({ id: "Bench_Press", name: "Bench" })).toBeNull();
   });
+
+  it("custom exercises keep their cardio type from another device, and an old row without one is strength", () => {
+    expect(customExerciseFromRemote({ id: "custom-2", name: "My rower", category: "cardio", secondary_groups: ["Biceps"] })).toMatchObject({ category: "cardio", secondary_groups: ["Biceps"] });
+    expect(customExerciseFromRemote({ id: "custom-3", name: "Old lift", category: null })?.category).toBe("strength");
+  });
 });
 
 describe("photos", () => {

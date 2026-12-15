@@ -1,5 +1,5 @@
 // Weekly cardio minutes goal on the Progress tab (pure helpers, no I/O).
-import { isCardio } from "./cardio";
+import { isCardio, isCardioSet } from "./cardio";
 
 /** WHO 2020: 150+ minutes of moderate activity a week. */
 export const DEFAULT_CARDIO_MINUTES = 150;
@@ -28,9 +28,13 @@ export function cardioWeek(workouts: WorkoutLite[], from: Date, to: Date): { min
     const t = Date.parse(w.started_at);
     if (t < from.getTime() || t >= to.getTime()) continue;
     for (const e of w.exercises) {
-      if (!isCardio(e.exercise_id)) continue;
+      // The user's own exercise counts by its logged time and distance too, so
+      // deleting it later keeps the minutes (only cardio cards log time).
+      const own = e.exercise_id.startsWith("custom-") && !isCardio(e.exercise_id);
+      if (!own && !isCardio(e.exercise_id)) continue;
       const factor = DOUBLE.has(e.exercise_id) ? 2 : 1;
       for (const s of e.sets) {
+        if (own && !isCardioSet(s)) continue;
         sec += Math.max(0, s.duration_sec ?? 0) * factor;
         km += Math.max(0, s.distance_km ?? 0);
       }

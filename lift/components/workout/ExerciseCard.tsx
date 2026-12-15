@@ -67,7 +67,7 @@ export function ExerciseCard({
   }
   const name = info?.name ?? ex.exercise_id;
   // Cardio logs time and distance: no suggestion, effort prompt or rest timer.
-  const cardio = isCardio(ex.exercise_id);
+  const cardio = isCardio(ex.exercise_id, info?.category);
   // Minutes a routine set as the target, shown in the empty time box.
   const targetMin = cardio ? minutesOf(ex.target_reps) : null;
 

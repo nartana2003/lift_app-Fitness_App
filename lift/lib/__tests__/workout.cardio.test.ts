@@ -293,3 +293,50 @@ describe("cardio PRs", () => {
     expect(await toggleSetDone(ex.id, ex.sets[0].id)).toEqual(["weight", "e1rm", "volume"]);
   });
 });
+
+describe("the user's own exercise saved as cardio", () => {
+  const MINE = "custom-rower";
+  const LIFT = "custom-lift";
+  const own = (id: string, category: string) =>
+    db.custom_exercises.put({ id, name: id, muscle_groups: ["Back"], secondary_groups: [], equipment: "Machine/Cable", category, mechanic: null, force: null, level: "beginner", instructions: [], image_urls: [], tiktok_url: "", custom: true });
+
+  beforeEach(async () => {
+    await own(MINE, "cardio");
+    await own(LIFT, "strength");
+  });
+
+  it("starts with one empty set, like built-in cardio, even after a session", async () => {
+    await logCardio([[1200, 5]], MINE);
+    await startWorkout({ exercises: [{ exercise_id: MINE, target_sets: 3 }] });
+    expect((await card()).sets).toHaveLength(1);
+  });
+
+  it("ticking saves time and distance, with time and distance records", async () => {
+    const first = await logCardio([[600, 2]], MINE);
+    expect(first.prs).toEqual([[]]);
+    const second = await logCardio([[1200, 5]], MINE);
+    expect(second.prs[0]).toEqual(expect.arrayContaining(["duration", "distance"]));
+    const last = await lastSession(MINE);
+    expect(last?.sets[0]).toMatchObject({ duration_sec: 1200, distance_km: 5 });
+  });
+
+  it("a running stopwatch is kept when it is swapped away", async () => {
+    await startWorkout({ exercises: [{ exercise_id: MINE }] });
+    const ex = await card();
+    await startStopwatch(ex.id, ex.sets[0].id, Date.now() - 60_000);
+    await swapExercise(ex.id, SQUAT);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual([MINE, SQUAT]);
+    expect(w.exercises[0].sets[0].duration_sec).toBeGreaterThanOrEqual(60);
+  });
+
+  it("an own exercise saved as strength still pre-fills three sets (regression)", async () => {
+    await startWorkout({ exercises: [{ exercise_id: LIFT }] });
+    expect((await card()).sets).toHaveLength(3);
+  });
+
+  it("an own exercise that is gone from this device is treated as strength", async () => {
+    await startWorkout({ exercises: [{ exercise_id: "custom-gone" }] });
+    expect((await card()).sets).toHaveLength(3);
+  });
+});

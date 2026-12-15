@@ -23,10 +23,10 @@ afterAll(() => vi.unstubAllGlobals());
 const BIKE = "Recumbent_Bike";
 const day = 864e5;
 
-async function session(id: string, daysAgo: number, sets: Partial<SetRow>[]) {
+async function session(id: string, daysAgo: number, sets: Partial<SetRow>[], exerciseId = BIKE) {
   const at = new Date(Date.now() - daysAgo * day);
   await db.workouts.put({ id, started_at: at.toISOString(), ended_at: new Date(at.getTime() + 40 * 60e3).toISOString(), notes: null, routine_id: null });
-  await db.workout_exercises.put({ id: `${id}-we`, workout_id: id, exercise_id: BIKE, position: 0 });
+  await db.workout_exercises.put({ id: `${id}-we`, workout_id: id, exercise_id: exerciseId, position: 0 });
   await db.sets.bulkPut(
     sets.map((s, i) => ({ id: `${id}-s${i}`, workout_exercise_id: `${id}-we`, set_no: i + 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: at.toISOString(), ...s })),
   );
@@ -36,7 +36,7 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
 });
 
-async function openDetail() {
+async function openDetail(name = BIKE) {
   await act(async () => {
     render(
       <Suspense fallback={null}>
@@ -45,7 +45,7 @@ async function openDetail() {
     );
   });
   await screen.findByRole("button", { name: "More options" });
-  return screen.findByRole("region", { name: BIKE });
+  return screen.findByRole("region", { name });
 }
 
 describe("workout detail with cardio", () => {
@@ -87,6 +87,18 @@ describe("workout detail with cardio", () => {
     await waitFor(async () => expect((await db.sets.get("w2-s0"))!.distance_km).toBeNull());
     const queued = (await db.outbox.toArray()).filter((o) => o.table === "sets").map((o) => o.row);
     expect(queued.at(-1)).toMatchObject({ id: "w2-s0", duration_sec: 1800, distance_km: null });
+  });
+
+  it("the user's own exercise saved as cardio shows as cardio, even a set with nothing on it yet", async () => {
+    const own = (id: string, name: string, category: string) =>
+      db.custom_exercises.put({ id, name, muscle_groups: ["Quads"], secondary_groups: [], equipment: "Machine/Cable", category, mechanic: null, force: null, level: "beginner", instructions: [], image_urls: [], tiktok_url: "", custom: true });
+    await own("custom-rower", "My rower", "cardio");
+    await session("w2", 3, [{ duration_sec: null, distance_km: null }], "custom-rower");
+    const card = await openDetail("My rower");
+    await waitFor(() => expect(within(card).getByText("Time & distance")).toBeInTheDocument());
+    // Saved as strength, the same empty set stays a weight and reps row (regression).
+    await db.custom_exercises.update("custom-rower", { category: "strength" });
+    await waitFor(() => expect(within(card).getByText("Weight & reps")).toBeInTheDocument());
   });
 });
 
