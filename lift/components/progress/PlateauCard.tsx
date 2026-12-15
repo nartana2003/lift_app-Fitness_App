@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import { exerciseSessions, loggedExercises } from "@/lib/history";
-import { detectPlateau, type Plateau } from "@/lib/plateau";
+import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "@/lib/plateau";
 import { swapOptions } from "@/lib/swap";
 import { useSettings } from "@/lib/settings";
 import { fmtWeight, type Unit } from "@/lib/units";
@@ -60,13 +60,15 @@ export function PlateauCard() {
           const ex = get(p.exerciseId);
           const alts = ex ? swapOptions(exercises, ex, "variety", 3) : [];
           const done = applied?.[p.exerciseId];
+          // Effort rising at the same weight (from logged RIR): the AI fix route can't see RIR, so no fix button.
+          const fatigue = p.advice === FATIGUE_ADVICE;
           return (
             <li key={p.exerciseId} className="rounded-xl bg-surface-2 p-3">
               <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-sm truncate">{ex?.name ?? p.exerciseId}</p>
                   <p className="text-xs text-muted">
-                    {p.weeks} weeks · best {fmtWeight(p.bestE1rm, unit)} est. 1RM · {p.sessions} sessions
+                    {fatigue ? "Getting harder" : weeksText(p.weeks)} · best {fmtWeight(p.bestE1rm, unit)} est. 1RM · {p.sessions} sessions
                   </p>
                 </div>
                 <button className="text-xs text-muted shrink-0" onClick={() => dismiss(p.exerciseId)}>
@@ -91,7 +93,7 @@ export function PlateauCard() {
                   Fix applied {fmtDay(done.applied_at)}: {done.headline}
                 </p>
               )}
-              <PlateauFix exerciseId={p.exerciseId} unit={unit} nameOf={(id) => get(id)?.name} />
+              {!fatigue && <PlateauFix exerciseId={p.exerciseId} unit={unit} nameOf={(id) => get(id)?.name} />}
             </li>
           );
         })}

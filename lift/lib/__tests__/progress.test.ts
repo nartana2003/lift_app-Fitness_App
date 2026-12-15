@@ -94,6 +94,11 @@ describe("exercise series", () => {
     expect(exerciseSeries(sessions, "e1rm").map((p) => p.value)).toEqual([66.7, 82.3]);
   });
 
+  it("the est. 1RM counts a logged RIR", () => {
+    const rated = [{ workout: { started_at: at(2026, 10, 8) }, sets: [{ reps: 8, weight: 60, rir: 2 }] }];
+    expect(exerciseSeries(rated, "e1rm").map((p) => p.value)).toEqual([80]);
+  });
+
   it("filters by range", () => {
     const pts = exerciseSeries(sessions, "weight");
     expect(filterByRange(pts, "1m", NOW)).toHaveLength(1);

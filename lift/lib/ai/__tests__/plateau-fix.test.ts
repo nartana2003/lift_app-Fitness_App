@@ -72,11 +72,11 @@ const sess = (date: string, weight: number, reps = 5, n = 3, warmup = false): Hi
   sets: [...(warmup ? [{ reps: 10, weight: 20, is_warmup: true }] : []), ...Array.from({ length: n }, () => ({ reps, weight }))],
 });
 
-/** Best on Sep 1, flat for `weeks` weeks after. */
+/** Best 3-session stretch ending Sep 1, flat for `weeks` weeks after (detectPlateau averages 3 sessions). */
 const flat = (weeks: number, weight = 100, reps = 5): HistorySession[] => {
   const start = Date.UTC(2026, 8, 1);
   const step = Math.floor((weeks * 7) / 3);
-  return [0, step, 2 * step, weeks * 7].map((d) => sess(new Date(start + d * 864e5).toISOString().slice(0, 10), weight, reps));
+  return [-4, -2, 0, step, 2 * step, weeks * 7].map((d) => sess(new Date(start + d * 864e5).toISOString().slice(0, 10), weight, reps));
 };
 
 const body = (p: Record<string, unknown> = {}) => ({ exercise_id: "bench", sessions: flat(4), equipment: [], goal_type: null, ...p });
@@ -138,7 +138,7 @@ describe("validateInput", () => {
 
   it("measures the stall exactly as detectPlateau does at the last session", () => {
     const sessions = flat(5);
-    const now = new Date(`${sessions[3].date}T12:00:00Z`);
+    const now = new Date(`${sessions[sessions.length - 1].date}T12:00:00Z`);
     expect(measureStall("bench", sessions)).toEqual(detectPlateau("bench", sessions, { now }));
     expect(measureStall("bench", [])).toBeNull();
   });
@@ -263,7 +263,7 @@ describe("rule-based fix", () => {
   it("rounds deload weights to the equipment step", () => {
     expect(deloadWeight(100, 60, "Barbell")).toBe(60);
     expect(deloadWeight(102.5, 60, "Barbell")).toBe(62.5);
-    expect(deloadWeight(31, 60, "Dumbbell")).toBe(18);
+    expect(deloadWeight(31, 60, "Dumbbell")).toBe(19); // 18.6 on the 1 kg dumbbell step
     expect(deloadWeight(25, 60, "Bodyweight")).toBe(15);
     expect(deloadWeight(0, 60, "Bodyweight")).toBeNull();
     expect(deloadWeight(2, 40, "Barbell")).toBe(2.5);
@@ -286,7 +286,7 @@ describe("buildPrompt", () => {
     expect(data).toEqual(JSON.parse(JSON.stringify(promptData(ctx))));
     expect(data.exercise).toEqual({ id: "bench", name: "bench", equipment: "Barbell", muscles: ["Chest"] });
     expect(data.stall).toEqual({ weeks_without_improvement: 4, best_e1rm_kg: 116.7, last_e1rm_kg: 116.7, sessions_since_best: 4 });
-    expect(data.sessions[0]).toEqual({ date: "2026-09-01", working_sets: Array(3).fill({ weight_kg: 100, reps: 5 }), top_e1rm_kg: 116.7 });
+    expect(data.sessions[0]).toEqual({ date: "2026-08-28", working_sets: Array(3).fill({ weight_kg: 100, reps: 5 }), top_e1rm_kg: 116.7 });
     expect(data.rule_fix).toMatchObject({ kind: "rep_range", rep_range: { min: 8, max: 12 } });
     expect(data.equipment).toBe("any");
     expect(data.swap_candidates.map((c: { id: string }) => c.id)).toEqual(ctx.candidates.map((e) => e.id));

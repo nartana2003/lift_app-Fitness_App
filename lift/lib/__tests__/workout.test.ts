@@ -72,6 +72,24 @@ describe("workout flow (offline)", () => {
     expect(await toggleSetDone(ex.id, ex.sets[1].id)).toEqual(["volume"]);
   });
 
+  it("counts logged RIR in e1RM PRs and stores the RIR-aware e1RM", async () => {
+    await logSets([[60, 10], [60, 10]]);
+
+    await startWorkout();
+    await addExercises([SQUAT]);
+    const w = (await getActive())!;
+    const ex = w.exercises[0];
+    // 60x10 with 2 reps left is 12 effective reps (84 kg), above last time's 80 kg.
+    await updateSet(ex.id, ex.sets[0].id, { weight: 60, reps: 10, rir: 2 });
+    expect(await toggleSetDone(ex.id, ex.sets[0].id)).toEqual(["e1rm"]);
+    // A set ticked before must count with its RIR too: 60x10 with no RIR is not a new best now.
+    await updateSet(ex.id, ex.sets[1].id, { weight: 60, reps: 10 });
+    expect(await toggleSetDone(ex.id, ex.sets[1].id)).not.toContain("e1rm");
+    await finishWorkout();
+    const rows = (await db.outbox.toArray()).filter((o) => o.table === "personal_records").map((o) => o.row as { type: string; value: number });
+    expect(rows.find((r) => r.type === "e1rm")?.value).toBe(84);
+  });
+
   it("drops unticked sets and saves nothing for an empty workout", async () => {
     const { id } = await logSets([[50, 8], [50, 8], [50, 8]], false);
     const last = await lastSession(SQUAT);

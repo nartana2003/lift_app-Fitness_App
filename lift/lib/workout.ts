@@ -5,7 +5,7 @@ import { db, uuid, type ActiveExercise, type ActiveSet, type ActiveWorkout, type
 import { enqueue } from "./offline/sync";
 import { dayKey, markDone } from "./planner";
 import { exerciseBests, lastSession } from "./history";
-import { applySet, cardioSetPrs, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
+import { applySet, cardioSetPrs, e1rm, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
 import { cardioMinutes, elapsedSec, isCardio, minutesText, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
 
 const KEY = "active";
@@ -171,10 +171,10 @@ export async function toggleSetDone(exId: string, setId: string, now = Date.now(
     let bests = await exerciseBests(ex.exercise_id, w.id);
     const hadHistory = bests.weight > 0 || Object.keys(bests.repsAtWeight).length > 0;
     for (const s of ex.sets) {
-      if (s.done && s.id !== setId) bests = applySet(bests, { reps: Number(s.reps) || 0, weight: Number(s.weight) || 0, is_warmup: s.is_warmup });
+      if (s.done && s.id !== setId) bests = applySet(bests, { reps: Number(s.reps) || 0, weight: Number(s.weight) || 0, rir: s.rir, is_warmup: s.is_warmup });
     }
     // No celebration for the very first time you log an exercise.
-    prs = hadHistory ? setPrs({ reps, weight }, bests) : [];
+    prs = hadHistory ? setPrs({ reps, weight, rir: set.rir }, bests) : [];
     const doneSets = ex.sets.filter((s) => s.done || s.id === setId).map((s) => ({ reps: Number(s.reps) || 0, weight: Number(s.weight) || 0, is_warmup: s.is_warmup }));
     if (hadHistory && isVolumePr(doneSets, bests) && !ex.sets.some((s) => s.pr?.includes("volume"))) prs.push("volume");
   }
@@ -247,7 +247,7 @@ export async function finishWorkout(notes?: string): Promise<string | null> {
           value:
             type === "weight" ? row.weight
             : type === "reps" ? row.reps
-            : type === "e1rm" ? Math.round(row.weight * (1 + row.reps / 30) * 10) / 10
+            : type === "e1rm" ? e1rm(row.weight, row.reps, row.rir)
             : type === "duration" ? duration
             : type === "distance" ? km
             : type === "pace" ? Math.round(pace(duration, km) * 10) / 10

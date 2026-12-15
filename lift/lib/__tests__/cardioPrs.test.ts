@@ -127,6 +127,7 @@ describe("history records for cardio", () => {
 
   it("older cardio logged as kg x reps keeps its strength records", () => {
     const list = [w("w1", 1, [s(20, 10)]), w("w2", 3, [s(25, 10)])];
-    expect(recordsBySet(list).get("w2-we")).toEqual([["reps", "e1rm", "volume"]]);
+    // 20 and 25 reps both count as 12 for the estimated 1RM (capped), so no e1RM record.
+    expect(recordsBySet(list).get("w2-we")).toEqual([["reps", "volume"]]);
   });
 });

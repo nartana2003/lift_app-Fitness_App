@@ -4,7 +4,7 @@ import { creditSets, type CreditMuscles } from "./muscleCredit";
 import { isCardioSet } from "./cardio";
 import { addDays, startOfWeek, type PeriodStats } from "./stats";
 
-type SetLite = { reps: number; weight: number; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
+type SetLite = { reps: number; weight: number; rir?: number | null; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
 
 /** Structural subset of WorkoutDetail that these helpers need. */
 export type WorkoutLite = {
@@ -144,7 +144,7 @@ export function exerciseSeries(
     if (!work.length) continue;
     const value =
       metric === "e1rm"
-        ? Math.max(...work.map((x) => e1rm(x.weight, x.reps)))
+        ? Math.max(...work.map((x) => e1rm(x.weight, x.reps, x.rir)))
         : metric === "weight"
           ? Math.max(...work.map((x) => x.weight))
           : metric === "volume"

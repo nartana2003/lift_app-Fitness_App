@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // QA: the per-exercise overload suggestion is rule-based only (lib/overload.ts suggest()).
-// Probes the card cases the builder's tests do not reach: the exact-repeat hide on a real
-// card, the lighter week that equals last time, cardio and first-time with a lighter week,
+// Probes the card cases the builder's tests do not reach: the "Repeat last session" label on a
+// real card, the lighter week that equals last time, cardio and first-time with a lighter week,
 // lb display, and that no /api/ai/ request is ever made from the card.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
@@ -69,6 +69,17 @@ async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
   );
 }
 
+/** One more finished session `daysAgo` days back, for history beyond the last session. */
+async function seedEarlier(exerciseId: string, daysAgo: number, rows: Partial<SetRow>[]) {
+  const at = new Date(Date.parse("2026-10-10T09:00:00.000Z") - daysAgo * 864e5).toISOString();
+  const w = `w-${daysAgo}`;
+  await db.workouts.put({ id: w, started_at: at, ended_at: at, notes: null, routine_id: null });
+  await db.workout_exercises.put({ id: `we-${daysAgo}`, workout_id: w, exercise_id: exerciseId, position: 0 });
+  await db.sets.bulkPut(
+    rows.map((r, i) => ({ id: `s-${daysAgo}-${i}`, workout_exercise_id: `we-${daysAgo}`, set_no: i + 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: at, ...r })),
+  );
+}
+
 async function startLighterWeek(exerciseId: string, deload_weight: number | null) {
   await db.meta.put({
     key: PLATEAU_APPLIED_KEY,
@@ -121,17 +132,18 @@ describe("QA overload: the removed AI route is gone and not referenced by the ca
   });
 });
 
-describe("QA overload: hide when the advice repeats last session exactly", () => {
+describe("QA overload: bodyweight past the top of the range", () => {
   const PUSHUP = info("Pushups", "Body Only");
 
-  it("bodyweight 3x13 over an 8-12 range: suggest() gives 3x13 again, so the card shows no suggestion but keeps Last time", async () => {
+  it("bodyweight 3x13 over an 8-12 range: always gets a target of 14, never a repeat of last time", async () => {
     await seedLast("Pushups", [{ reps: 13 }, { reps: 13 }, { reps: 13 }]);
     await seedActive("Pushups", [set("a"), set("b"), set("c")]);
     render(<Harness ex={PUSHUP} />);
     expect(await screen.findByText(/^Last time: 3×13/)).toBeInTheDocument();
-    await settle();
-    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
-    expect(screen.queryByText("Suggestion")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×14 @ 0kg/ }));
+    expect(screen.getByText("Suggestion")).toBeInTheDocument();
+    expect(screen.queryByText("Repeat last session")).toBeNull();
+    await waitFor(async () => expect((await liveSets()).every((s) => s.reps === 14)).toBe(true));
     expect(aiCalls(fetchMock)).toHaveLength(0);
   });
 
@@ -148,14 +160,30 @@ describe("QA overload: hide when the advice repeats last session exactly", () =>
 describe("QA overload: lighter week", () => {
   const BENCH = info("bench", "Barbell");
 
-  it("a lighter-week target equal to last session (3x8 @ 60) is hidden like any repeat", async () => {
+  it("a lighter-week target equal to last session (3x8 @ 60) shows as Repeat last session and still fills the sets", async () => {
     await seedLast("bench", [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }, { reps: 8, weight: 60 }]);
     await seedActive("bench", [set("a"), set("b"), set("c")]);
     await startLighterWeek("bench", 60);
     render(<Harness ex={BENCH} />);
     expect(await screen.findByText("Last time: 3×8 @ 60kg")).toBeInTheDocument();
-    await settle();
+    const btn = await screen.findByRole("button", { name: "Repeat last session: 3×8 @ 60kg" });
+    expect(btn).toHaveTextContent("Use");
+    expect(screen.getByText("Repeat last session")).toBeInTheDocument();
+    expect(screen.getByText("3×8 @ 60kg")).toBeInTheDocument();
+    expect(screen.queryByText("Suggestion")).toBeNull();
     expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+    fireEvent.click(btn);
+    await waitFor(async () => expect((await liveSets()).every((s) => s.weight === 60 && s.reps === 8)).toBe(true));
+  });
+
+  it("the repeat label goes away once every set is done", async () => {
+    await seedLast("bench", [{ reps: 8, weight: 60 }]);
+    await seedActive("bench", [set("a", { weight: 60, reps: 8, done: true })]);
+    await startLighterWeek("bench", 60);
+    render(<Harness ex={BENCH} />);
+    await screen.findByText("Last time: 1×8 @ 60kg");
+    await settle();
+    expect(screen.queryByText("Repeat last session")).toBeNull();
   });
 
   it("a lighter week on a first-time exercise shows nothing (no last session to scale)", async () => {
@@ -229,5 +257,33 @@ describe("QA overload: units, offline and setting", () => {
     expect(screen.getByText("Last time: 3×12 @ 60kg")).toBeInTheDocument();
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("QA overload: the card reads the last sessions, not only the last one", () => {
+  const BENCH = info("bench", "Barbell");
+  const missed = (weight: number) => [{ reps: 7, weight }, { reps: 7, weight }, { reps: 7, weight }];
+
+  it("one miss holds the weight", async () => {
+    await seedLast("bench", missed(80));
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeInTheDocument();
+  });
+
+  it("two misses in a row drop about 5%", async () => {
+    await seedEarlier("bench", 3, missed(80));
+    await seedLast("bench", missed(80));
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
+    expect(screen.getByText("Last time: 3×7 @ 80kg")).toBeInTheDocument();
+  });
+
+  it("a logged RIR with reps to spare adds weight from inside the range", async () => {
+    await seedLast("bench", [{ reps: 10, weight: 80, rir: 4 }, { reps: 10, weight: 80, rir: 3 }, { reps: 10, weight: 80, rir: 3 }]);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 82.5kg" })).toBeInTheDocument();
   });
 });

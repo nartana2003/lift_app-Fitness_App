@@ -24,8 +24,8 @@ test("stalled lifts card keeps its advice when the recommended fix is unavailabl
     const db = await open();
     const tx = db.transaction(["workouts", "workout_exercises", "sets"], "readwrite");
     const day = 864e5;
-    // Best at 35 days ago, lower every session since: a 4-week stall.
-    const plan: [number, number][] = [[35, 100], [28, 95], [21, 95], [14, 95], [3, 95]];
+    // Best 3-session stretch ending 35 days ago, lower every session since: a 4-week stall.
+    const plan: [number, number][] = [[42, 100], [38, 100], [35, 100], [28, 95], [21, 95], [14, 95], [3, 95]];
     plan.forEach(([daysAgo, weight], i) => {
       const at = new Date(Date.now() - daysAgo * day).toISOString();
       tx.objectStore("workouts").put({ id: `e2e-pw${i}`, started_at: at, ended_at: at, notes: null, routine_id: null });
