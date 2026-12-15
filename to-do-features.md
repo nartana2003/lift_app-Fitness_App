@@ -14,10 +14,6 @@ When a user replies to their feedback in the app, an AI writes a suggested answe
 - Decide where the developer sees the draft and the approve button (for example a small admin view or a notification action), since replies are posted with the owner token and the `User:` prefix marks the user's own replies.
 
 
-## AI detects muscles and equipment
-
-- When you add a new exercise to the Exercises list right now one needs to manually select muscles worked and Equipment but AI should auto detect this and highlight
--A human should be able to still manually change this
 
 ## Yearly check of the research behind the tooltips
 
