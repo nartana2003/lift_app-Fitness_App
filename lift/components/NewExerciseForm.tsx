@@ -5,7 +5,7 @@ import { fetchLinkDetails, fetchLinkThumbnail } from "@/components/routines/Save
 import { loadCatalogue } from "@/lib/catalogue";
 import { createCustomExercise, updateCustomExercise } from "@/lib/customExercises";
 import { saveExerciseMedia, shrinkPhoto } from "@/lib/exerciseMedia";
-import { guessExercise, type ExerciseGuess } from "@/lib/exerciseGuess";
+import { guessExerciseWithAi, type ExerciseGuess } from "@/lib/exerciseGuess";
 import { EQUIPMENT, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 
 type Details = ExerciseGuess & { touched: boolean };
@@ -26,6 +26,8 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   // The name the auto-fill last ran on, and what it found.
   const [checked, setChecked] = useState("");
   const [suggestion, setSuggestion] = useState<ExerciseGuess | null>(null);
+  // The name being looked up right now (catalogue, then AI), for the busy note.
+  const [guessing, setGuessing] = useState("");
   const [open, setOpen] = useState<Row | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
@@ -39,20 +41,33 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   const fileRef = useRef<HTMLInputElement>(null);
   // The name as typed right now, for the async steps below.
   const latestName = useRef("");
+  // Bumped by every change the user makes to type, muscles or equipment.
+  const edits = useRef(0);
 
-  // Fill type, muscles and equipment from the name, unless the user has changed any of them.
+  // Fill type, muscles and equipment from the name (catalogue, then AI, then
+  // keyword rules), unless the user has changed any of them. An answer that
+  // arrives after the name or a field changed is not applied.
   async function autofill(text: string) {
     const n = text.trim();
     if (n === checked) return;
-    const catalogue = n ? ((await loadCatalogue().catch(() => null))?.list ?? []) : [];
-    if (latestName.current.trim() !== n) return; // typed on while the catalogue loaded
-    const guess = n ? guessExercise(n, catalogue) : null;
+    const before = edits.current;
+    setGuessing(n);
+    let guess: ExerciseGuess | null = null;
+    if (n) {
+      const catalogue = (await loadCatalogue().catch(() => null))?.list ?? [];
+      if (latestName.current.trim() === n) guess = await guessExerciseWithAi(n, catalogue);
+    }
+    setGuessing((g) => (g === n ? "" : g));
+    if (latestName.current.trim() !== n) return; // typed on while it looked
     setChecked(n);
     setSuggestion(guess);
-    if (n) setDetails((d) => (d.touched ? d : { ...(guess ?? BLANK), touched: false }));
+    if (n && edits.current === before) setDetails((d) => (d.touched ? d : { ...(guess ?? BLANK), touched: false }));
   }
 
-  const edit = (change: Partial<ExerciseGuess>) => setDetails((d) => ({ ...d, ...change, touched: true }));
+  const edit = (change: Partial<ExerciseGuess>) => {
+    edits.current++;
+    setDetails((d) => ({ ...d, ...change, touched: true }));
+  };
 
   async function create() {
     if (creating.current) return; // a second tap before the first one is saved
@@ -185,7 +200,13 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
         />
       </label>
 
-      {checked && name.trim() && (touched ? suggestion : true) && (
+      {guessing && guessing === name.trim() && (
+        <p className="text-xs text-muted -mt-2 mb-4" role="status">
+          Checking the name…
+        </p>
+      )}
+
+      {!guessing && checked && name.trim() && (touched ? suggestion : true) && (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted -mt-2 mb-4" role="status">
           {touched ? (
             <>

@@ -1,6 +1,7 @@
-// Guess a new exercise's type, muscles and equipment from its name (pure, no I/O).
+// Guess a new exercise's type, muscles and equipment from its name. Everything
+// is pure except askAiForGuess, the one network call (POST /api/ai/classify-exercise).
 import type { Exercise } from "./exercises";
-import type { Equipment, MuscleGroup } from "./muscles";
+import { EQUIPMENT, MUSCLE_GROUPS, type Equipment, type MuscleGroup } from "./muscles";
 
 export type ExerciseGuess = {
   category: "strength" | "cardio";
@@ -93,9 +94,17 @@ const EQUIPMENT_WORDS: [RegExp, Equipment][] = [
   [/\b(bodyweight|body weight|push ?ups?|press ?ups?|pull ?ups?|chin ?ups?|dips?)\b/, "Bodyweight"],
 ];
 
+const ruleText = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+
+/** The equipment the name states ("dumbbell", "cable"), or null. */
+export function equipmentFromName(name: string): Equipment | null {
+  const s = ruleText(name);
+  return EQUIPMENT_WORDS.find(([re]) => re.test(s))?.[1] ?? null;
+}
+
 /** A guess from keywords in the name ("cable curl", "rowing machine"), or null when none is known. */
 export function guessFromRules(name: string): ExerciseGuess | null {
-  const s = name.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  const s = ruleText(name);
   const rule = RULES.find(([re]) => re.test(s));
   if (!rule) return null;
   const [, category, primary, secondary, equipment] = rule;
@@ -103,15 +112,149 @@ export function guessFromRules(name: string): ExerciseGuess | null {
     category,
     primary: [...primary],
     secondary: [...secondary],
-    equipment: EQUIPMENT_WORDS.find(([re]) => re.test(s))?.[1] ?? equipment,
+    equipment: equipmentFromName(name) ?? equipment,
   };
 }
 
 /**
- * The New exercise form's auto-fill: the built-in catalogue first, then the
- * keyword rules; null when neither knows the name. A later AI step goes
- * between the two.
+ * The New exercise form's auto-fill without the network: the built-in
+ * catalogue first, then the keyword rules; null when neither knows the name.
+ * guessExerciseWithAi puts the AI between the two.
  */
 export function guessExercise(name: string, catalogue: readonly Exercise[]): ExerciseGuess | null {
   return guessFromCatalogue(name, catalogue) ?? guessFromRules(name);
+}
+
+// ---------------------------------------------------------------------------
+// AI step (POST /api/ai/classify-exercise). The server cleans the model's
+// answer with cleanClassification and the client cleans the route's answer
+// again with the same function. Any failure means "no answer", and the
+// keyword rules decide instead.
+// ---------------------------------------------------------------------------
+
+export const CLASSIFY_ROUTE = "/api/ai/classify-exercise";
+/** Longest name sent to the AI (the route rejects longer ones). */
+export const AI_NAME_MAX = 80;
+/** Most primary and most secondary muscles kept from an AI answer. */
+export const AI_MAX_MUSCLES = 3;
+/** How long the form waits for the AI before using the rules. */
+export const AI_TIMEOUT_MS = 8_000;
+
+export type AiClassification = {
+  type: "Strength" | "Cardio" | null;
+  primary: MuscleGroup[];
+  secondary: MuscleGroup[];
+  equipment: Equipment | null;
+};
+
+/** The answer for a name the AI does not recognise. */
+export const NO_CLASSIFICATION: AiClassification = { type: null, primary: [], secondary: [], equipment: null };
+
+const muscles = (v: unknown, skip: readonly MuscleGroup[]): MuscleGroup[] => {
+  const out: MuscleGroup[] = [];
+  if (!Array.isArray(v)) return out;
+  for (const m of v as unknown[]) {
+    if (out.length >= AI_MAX_MUSCLES) break;
+    if (typeof m !== "string" || !(MUSCLE_GROUPS as readonly string[]).includes(m)) continue;
+    const g = m as MuscleGroup;
+    if (!out.includes(g) && !skip.includes(g)) out.push(g);
+  }
+  return out;
+};
+
+/**
+ * Clamps an AI answer to the app's values: unknown types, muscles and
+ * equipment are dropped, a muscle in primary is taken out of secondary, each
+ * list keeps at most AI_MAX_MUSCLES. With no valid primary muscle left it is
+ * NO_CLASSIFICATION. Null when the value is not an object at all.
+ */
+export function cleanClassification(json: unknown): AiClassification | null {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
+  const o = json as Record<string, unknown>;
+  const primary = muscles(o.primary, []);
+  if (primary.length === 0) return { type: null, primary: [], secondary: [], equipment: null };
+  return {
+    type: o.type === "Strength" || o.type === "Cardio" ? o.type : null,
+    primary,
+    secondary: muscles(o.secondary, primary),
+    equipment: typeof o.equipment === "string" && (EQUIPMENT as readonly string[]).includes(o.equipment) ? (o.equipment as Equipment) : null,
+  };
+}
+
+/**
+ * The form's guess from a route answer, or null when it holds nothing usable.
+ * Missing equipment comes from the name ("dumbbell ..."), else Other.
+ */
+export function guessFromAi(json: unknown, name: string): ExerciseGuess | null {
+  const c = cleanClassification(json);
+  if (!c || c.primary.length === 0) return null;
+  return {
+    category: c.type === "Cardio" ? "cardio" : "strength",
+    primary: c.primary,
+    secondary: c.secondary,
+    equipment: c.equipment ?? equipmentFromName(name) ?? "Other",
+  };
+}
+
+/** Answers per name for this page session (a pending request is shared). */
+const aiCache = new Map<string, Promise<ExerciseGuess | null>>();
+/** Set once the route says AI is unavailable; no more requests this page session. */
+let aiOff = false;
+
+/** Clears the AI answers and the unavailable flag (tests). */
+export function resetExerciseAi() {
+  aiCache.clear();
+  aiOff = false;
+}
+
+/**
+ * Asks the AI about one name; only the name is sent. Null when offline, when
+ * the AI is unavailable, refuses, fails, is too slow or does not know the
+ * name. A server answer is kept for the session; a network error or timeout
+ * is not, so a later blur may try again.
+ */
+export function askAiForGuess(name: string): Promise<ExerciseGuess | null> {
+  const n = name.trim();
+  if (!n || n.length > AI_NAME_MAX || aiOff) return Promise.resolve(null);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.resolve(null);
+  const key = n.toLowerCase();
+  const cached = aiCache.get(key);
+  if (cached) return cached;
+  const ask = (async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
+    try {
+      const res = await fetch(CLASSIFY_ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: n }),
+        signal: ctrl.signal,
+      });
+      if (res.status === 503) aiOff = true;
+      return res.ok ? guessFromAi(await res.json(), n) : null;
+    } catch {
+      aiCache.delete(key);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  aiCache.set(key, ask);
+  return ask;
+}
+
+/**
+ * The New exercise form's auto-fill: the catalogue first, then the AI (only
+ * for names the catalogue does not know), then the keyword rules. Never
+ * rejects; with no AI it gives the same answer as guessExercise.
+ */
+export async function guessExerciseWithAi(
+  name: string,
+  catalogue: readonly Exercise[],
+  askAi: (name: string) => Promise<ExerciseGuess | null> = askAiForGuess,
+): Promise<ExerciseGuess | null> {
+  const known = guessFromCatalogue(name, catalogue);
+  if (known) return known;
+  const ai = await askAi(name).catch(() => null);
+  return ai ?? guessFromRules(name);
 }

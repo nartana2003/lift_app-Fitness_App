@@ -18,6 +18,7 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 | `generate-routines.md` | Generate plan | Routines: `components/routines/GeneratePlan.tsx` |
 | `evidence-picks.md` | Evidence-backed exercise picks | Goals: `components/goals/EvidencePicks.tsx` |
 | `optimise-split.md` | Order and word the Coach's proposed split changes | Coach: Optimise |
+| `classify-exercise.md` | Auto-fill a new exercise's type, muscles and equipment from its name | Exercises, New exercise: `components/NewExerciseForm.tsx` |
 | `target-recheck.md` | Monthly re-check of weekly set targets | None yet: `GET /api/cron/target-recheck` stores suggestions in `target_suggestions` |
 
 ## goal-gaps
@@ -85,6 +86,12 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 - Interaction: none on screen yet. Once a month the cron job stores suggested raises or cuts to the weekly set targets for the user to approve.
 - How the prompt helps: it reads four weeks of sets per muscle against each target and the goals, and suggests only the changes the numbers support, each with a plain reason.
 - Why a prompt: a fixed rule only sees "met every week" or "never met". The model can weigh an improving trend, focus muscles and mixed weeks. The app clamps every number to a small step and to muscles that have a target, and falls back to the rule changes.
+
+## classify-exercise
+
+- Interaction: the user types a name the catalogue does not know on the New exercise form; when they leave the name field, the type, muscles and equipment are filled in for them to check.
+- How the prompt helps: it names the movement's type, main and assisting muscles and equipment, using only the app's values, and answers "unrecognised" rather than guessing.
+- Why a prompt: the keyword rules only know a fixed list of words. The model recognises many more movements. Only the name is sent, the app clamps every value to its own lists, and the keyword rules answer when the AI cannot.
 
 ## Editing a prompt
 

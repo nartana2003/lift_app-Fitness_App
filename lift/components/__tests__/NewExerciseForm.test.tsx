@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
 import { NewExerciseForm } from "@/components/NewExerciseForm";
+import { resetExerciseAi } from "@/lib/exerciseGuess";
 
 const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==";
 
@@ -51,7 +52,14 @@ function renderForm() {
   return onCreated;
 }
 
+// The AI route (POST /api/ai/classify-exercise). Unavailable unless a test says otherwise.
+const aiReply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const aiFetch = vi.fn(async (_url: string, _init?: RequestInit) => aiReply(503, { unavailable: true }));
+
 beforeEach(async () => {
+  resetExerciseAi();
+  aiFetch.mockReset().mockImplementation(async () => aiReply(503, { unavailable: true }));
+  vi.stubGlobal("fetch", aiFetch);
   await Promise.all(db.tables.map((t) => t.clear()));
   catalogue.mockClear();
   linkDetails.mockReset().mockResolvedValue(null);
@@ -345,5 +353,136 @@ describe("New exercise form: create", () => {
     fireEvent.change(screen.getByLabelText("Photo file"), { target: { files: [new File(["x"], "p.heic")] } });
     expect(await screen.findByRole("alert")).toHaveTextContent("That photo could not be used. Try another one.");
     expect(screen.queryByRole("img", { name: "Your photo" })).toBeNull();
+  });
+});
+
+describe("New exercise form: AI auto-fill", () => {
+  const SWING = { type: "Strength", primary: ["Glutes", "Hamstrings"], secondary: ["Lower back"], equipment: "Kettlebell" };
+
+  /** A route answer the test releases by hand. */
+  function heldAnswer() {
+    let release!: (r: Response) => void;
+    aiFetch.mockImplementationOnce(() => new Promise<Response>((r) => (release = r)));
+    return (body: unknown) => release(aiReply(200, body));
+  }
+
+  it("fills from the AI for a name the catalogue does not know, sending only the name", async () => {
+    aiFetch.mockResolvedValueOnce(aiReply(200, SWING));
+    const onCreated = renderForm();
+    await typeName("Kettlebell swing");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Glutes, Hamstrings"));
+    expect(row("Secondary muscles")).toHaveTextContent("Lower back");
+    expect(row("Equipment")).toHaveTextContent("Kettlebell");
+    expect(screen.getByText("Filled in from the name. Tap anything to change it.")).toBeInTheDocument();
+    expect(aiFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = aiFetch.mock.calls[0];
+    expect(url).toBe("/api/ai/classify-exercise");
+    expect(JSON.parse(init!.body as string)).toEqual({ name: "Kettlebell swing" });
+    fireEvent.click(screen.getByRole("button", { name: "Create exercise" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(await db.custom_exercises.get(onCreated.mock.calls[0][0])).toMatchObject({ muscle_groups: ["Glutes", "Hamstrings"], secondary_groups: ["Lower back"], equipment: "Kettlebell" });
+  });
+
+  it("never asks the AI for a catalogue name", async () => {
+    renderForm();
+    await typeName("Barbell hip thrust");
+    await screen.findByText("Filled in from the name. Tap anything to change it.");
+    expect(aiFetch).not.toHaveBeenCalled();
+  });
+
+  it("drops values the app does not know from the AI answer", async () => {
+    aiFetch.mockResolvedValueOnce(aiReply(200, { type: "Cardio", primary: ["Quads", "Legs"], secondary: ["Quads", "Calves"], equipment: "Sled" }));
+    renderForm();
+    await typeName("Sled push");
+    await waitFor(() => expect(row("Type")).toHaveTextContent("Cardio"));
+    expect(row("Primary muscles")).toHaveTextContent("Primary musclesQuads");
+    expect(row("Secondary muscles")).toHaveTextContent("Secondary musclesCalves");
+    expect(row("Equipment")).toHaveTextContent("Other");
+  });
+
+  it.each([
+    ["unavailable", () => aiReply(503, { unavailable: true })],
+    ["signed out", () => aiReply(401, { error: "unauthorized" })],
+    ["rate limited", () => aiReply(429, { error: "rate_limited" })],
+    ["refused", () => aiReply(422, { error: "refused" })],
+    ["no answer", () => aiReply(200, { type: null, primary: [], secondary: [], equipment: null })],
+  ])("falls back to the keyword rules when the AI is %s", async (_label, answer) => {
+    aiFetch.mockResolvedValueOnce(answer());
+    renderForm();
+    await typeName("Cable curl");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Biceps"));
+    expect(row("Equipment")).toHaveTextContent("Machine/Cable");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("falls back to the rules on a network error", async () => {
+    aiFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    renderForm();
+    await typeName("Cable curl");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Biceps"));
+  });
+
+  it("offline: no request, the rules fill in", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderForm();
+    await typeName("Cable curl");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Biceps"));
+    expect(aiFetch).not.toHaveBeenCalled();
+    online.mockRestore();
+  });
+
+  it("shows a quiet busy note while it waits, and Create still works", async () => {
+    const answer = heldAnswer();
+    const onCreated = renderForm();
+    await typeName("Kettlebell swing");
+    expect(await screen.findByText("Checking the name…")).toBeInTheDocument();
+    fireEvent.click(row("Primary muscles"));
+    fireEvent.click(screen.getByRole("button", { name: "Chest" }));
+    expect(screen.getByRole("button", { name: "Create exercise" })).toBeEnabled();
+    answer(SWING);
+    await waitFor(() => expect(screen.queryByText("Checking the name…")).toBeNull());
+    // The user picked a muscle while it waited: their choice wins, the answer is offered.
+    expect(row("Primary muscles")).toHaveTextContent("Primary musclesChest");
+    expect(screen.getByText("Edited by you.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use suggestion" }));
+    expect(row("Primary muscles")).toHaveTextContent("Glutes, Hamstrings");
+    fireEvent.click(screen.getByRole("button", { name: "Create exercise" }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  });
+
+  it("never overwrites a choice made before the name", async () => {
+    aiFetch.mockResolvedValueOnce(aiReply(200, SWING));
+    renderForm();
+    fireEvent.click(row("Equipment"));
+    fireEvent.click(screen.getByRole("button", { name: "Dumbbell" }));
+    await typeName("Kettlebell swing");
+    await screen.findByText("Edited by you.");
+    expect(row("Equipment")).toHaveTextContent("Dumbbell");
+    expect(row("Primary muscles")).toHaveTextContent("Choose");
+  });
+
+  it("ignores a late answer for a name the user has since changed", async () => {
+    const answer = heldAnswer();
+    renderForm();
+    await typeName("Kettlebell swing");
+    await screen.findByText("Checking the name…");
+    await typeName("Cable curl");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Biceps"));
+    answer(SWING);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(row("Primary muscles")).toHaveTextContent("Primary musclesBiceps");
+    expect(nameBox()).toHaveValue("Cable curl");
+  });
+
+  it("asks once per name in a session", async () => {
+    aiFetch.mockResolvedValue(aiReply(200, SWING));
+    renderForm();
+    await typeName("Kettlebell swing");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Glutes"));
+    await typeName("Cable curl");
+    await waitFor(() => expect(aiFetch).toHaveBeenCalledTimes(2));
+    await typeName("kettlebell swing");
+    await waitFor(() => expect(row("Equipment")).toHaveTextContent("Kettlebell"));
+    expect(aiFetch).toHaveBeenCalledTimes(2);
   });
 });
