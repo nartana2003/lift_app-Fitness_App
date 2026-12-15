@@ -13,12 +13,13 @@ done
 # Auto-fix: only files with no unstaged edits, so re-staging never pulls in extra hunks.
 fix=""
 for f in $staged; do
-  git diff --quiet -- "$root/lift/$f" && fix="$fix $f"
+  git -C "$root" diff --quiet -- "lift/$f" && fix="$fix $f"
 done
 if [ -n "$fix" ]; then
   echo "pre-commit: eslint --fix on staged files"
   npx eslint --fix $fix >/dev/null 2>&1
-  git add $fix
+  # Run from the repo root: in a linked worktree git sets GIT_DIR, which makes the current folder (lift/) the work tree root.
+  for f in $fix; do git -C "$root" add -- "lift/$f"; done
 fi
 
 echo "pre-commit: tsc"
