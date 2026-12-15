@@ -77,7 +77,7 @@ When asked to fix a GitHub issue or build a feature, do not write the code in th
    - Use `sonnet` (Sonnet 5.5) for simple work: label, wording, spacing or styling changes, small UI tweaks, easy changes in one or two files, and simple bug fixes with an obvious cause.
    - Use `opus` (Opus 5.5) for complex work: new features, changes across several files or screens, logic in `lib/`, sync, login, AI routes, migrations, hard or unclear bugs, and anything where the cause is not yet known.
    - When unsure, use `opus`. If a `sonnet` run fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
-   Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --e2e e2e/<spec>.e2e.ts`.
+   Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e` (Rule 3 item 4).
 3. Review to match the risk:
    - Small (wording, spacing, labels, styling): no review agent.
    - Normal (features, logic): the `reviewer` agent.
