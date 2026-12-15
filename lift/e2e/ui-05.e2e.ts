@@ -2,11 +2,11 @@ import { test, expect } from "@playwright/test";
 
 // UI-05: overload suggestion in the live workout. Seeds one finished bench
 // session and an in-progress workout straight into IndexedDB, then opens
-// /workout. There is no AI key in e2e, so the route answers 503: the
-// rule-based "Today" suggestion must show and work, with no AI line.
+// /workout. The suggestion is rule-based only: it must show and work, and the
+// card must make no AI request.
 const EX_ID = "Barbell_Bench_Press_-_Medium_Grip";
 
-test("live workout shows the rule-based suggestion and no AI line when AI is unavailable", async ({ page }) => {
+test("live workout shows the rule-based suggestion and makes no AI request", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   // Home reads the local store, so Dexie creates the "lift" database with its tables.
@@ -54,17 +54,21 @@ test("live workout shows the rule-based suggestion and no AI line when AI is una
     db.close();
   }, EX_ID);
 
-  const answered = page.waitForResponse((r) => r.url().includes("/api/ai/overload-suggestion"));
+  const aiCalls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/ai/")) aiCalls.push(r.url());
+  });
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
 
   const today = page.getByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
   await expect(today).toBeVisible();
-  expect((await answered).status()).toBe(503);
   await expect(page.getByRole("button", { name: /Use suggestion: .*65kg/ })).toHaveCount(0);
 
   // Rule-based tap-to-use still fills the sets.
   await today.click();
   await expect(page.getByRole("textbox").first()).toHaveValue("62.5");
+  await page.waitForLoadState("networkidle");
+  expect(aiCalls).toEqual([]);
 });
