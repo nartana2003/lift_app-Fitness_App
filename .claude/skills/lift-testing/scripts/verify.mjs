@@ -7,7 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-// The pre-push hook skips its own run only for files last changed before this moment.
+// Records when this run started, so callers can tell which files changed after it.
 const startedAt = Date.now();
 const root = resolve(process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
 const app = join(root, "lift");
