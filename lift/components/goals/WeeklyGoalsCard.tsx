@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import { usePreferred } from "@/lib/favorites";
@@ -18,6 +18,7 @@ import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/ro
 import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addExercises, getActive } from "@/lib/workout";
 import { applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type Swaps } from "@/lib/catchUpSwaps";
+import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
 /** Done vs target sets per muscle this week, with a plan for what's behind. */
 export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
@@ -80,8 +81,8 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
             {met} of {rows.length} muscles met · {daysLeft} day{daysLeft === 1 ? "" : "s"} left this week
           </p>
         </div>
-        <Link href="/profile" className="text-xs text-muted underline shrink-0 pt-1">
-          Edit goals
+        <Link href="/profile" className={EDIT_PILL} aria-label="Edit weekly goals">
+          Edit
         </Link>
       </div>
 
@@ -124,57 +125,14 @@ const SOURCE_URL = "https://doi.org/10.1249/MSS.0000000000003897";
 
 /** The card heading with an info icon that opens a short note on how goals are tracked. */
 function GoalsInfo() {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      btn.current?.focus();
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
   return (
-    <div ref={wrap} className="relative flex items-center gap-1">
-      <h2 className="text-lg font-bold">Weekly goals</h2>
-      <button
-        ref={btn}
-        type="button"
-        aria-label="About Weekly goals"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((o) => !o)}
-        className="-m-[13px] p-[13px] text-muted"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 11v5" />
-          <path d="M12 8h.01" />
-        </svg>
-      </button>
-      {open && (
-        <div id={id} role="note" className="absolute left-0 top-full z-20 mt-1 w-72 max-w-xs rounded-xl border border-border bg-surface p-3 text-sm font-normal shadow-md">
-          10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size.
-          <p className="mt-1.5 text-xs text-muted">
-            Source:{" "}
-            <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer" aria-label="Link, source: American College of Sports Medicine, 2026" className="underline">
-              Link
-            </a>
-          </p>
-        </div>
-      )}
-    </div>
+    <InfoHeading
+      title="Weekly goals"
+      className="text-lg font-bold"
+      note="10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size."
+      sourceUrl={SOURCE_URL}
+      sourceLabel="Link, source: American College of Sports Medicine, 2026"
+    />
   );
 }
 

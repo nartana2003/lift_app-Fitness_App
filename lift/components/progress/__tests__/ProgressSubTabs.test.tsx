@@ -16,6 +16,7 @@ vi.mock("@/components/progress/VolumeChart", () => ({ VolumeChart: () => <div>vo
 vi.mock("@/components/progress/MonthCalendar", () => ({ MonthCalendar: () => <div>month-calendar</div> }));
 vi.mock("@/components/progress/PeriodCard", () => ({ PeriodCard: () => <div>period-card</div> }));
 vi.mock("@/components/goals/WeeklyGoalsCard", () => ({ WeeklyGoalsCard: () => <div>weekly-goals</div> }));
+vi.mock("@/components/goals/CardioGoalCard", () => ({ CardioGoalCard: () => <div>cardio-goal</div> }));
 vi.mock("@/components/progress/PlateauCard", () => ({ PlateauCard: () => <div>plateau-card</div> }));
 vi.mock("@/components/progress/ExercisesTab", () => ({ ExercisesTab: () => <div>exercises-tab</div> }));
 vi.mock("@/components/progress/MeasurementsTab", () => ({ MeasurementsTab: () => <div>measurements-tab</div> }));
@@ -47,9 +48,11 @@ describe("Progress sub-tabs", () => {
   it("defaults to the Progress sub-tab with chart, calendar and cards, and no heatmap", async () => {
     renderAt();
     expect(await screen.findByText("month-calendar")).toBeInTheDocument();
-    for (const t of ["volume-chart", "period-card", "weekly-goals", "plateau-card"]) {
+    for (const t of ["volume-chart", "period-card", "cardio-goal", "weekly-goals", "plateau-card"]) {
       expect(screen.getByText(t)).toBeInTheDocument();
     }
+    // The cardio goal sits directly above Weekly goals.
+    expect(screen.getByText("cardio-goal").nextElementSibling).toBe(screen.getByText("weekly-goals"));
     expect(isActive("Progress")).toBe(true);
     expect(isActive("Exercises")).toBe(false);
     expect(screen.queryByText("exercises-tab")).not.toBeInTheDocument();

@@ -65,6 +65,15 @@ describe("Weekly goals info popover", () => {
     expect(btn).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("has an Edit pill that still goes to the goals on Profile", () => {
+    renderCard();
+    const edit = screen.getByRole("link", { name: "Edit weekly goals" });
+    expect(edit).toHaveTextContent(/^Edit$/);
+    expect(edit).toHaveAttribute("href", "/profile");
+    expect(edit).toHaveClass("rounded-full", "bg-surface-2");
+    expect(screen.queryByText("Edit goals")).not.toBeInTheDocument();
+  });
+
   it("closes on Escape and returns focus to the icon; other keys do nothing", () => {
     const btn = renderCard();
     fireEvent.click(btn);
