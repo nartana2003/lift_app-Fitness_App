@@ -94,9 +94,10 @@ describe("guessFromAi", () => {
     expect(guessFromAi({ ...ANSWER, type: "Cardio" }, "Kettlebell swing")).toEqual({ category: "cardio", primary: ["Glutes", "Hamstrings"], secondary: ["Lower back"], equipment: "Kettlebell" });
   });
 
-  it("takes missing equipment from the name, else Other; a missing type is Strength", () => {
-    expect(guessFromAi({ ...ANSWER, type: null, equipment: null }, "Dumbbell swing")).toMatchObject({ category: "strength", equipment: "Dumbbell" });
-    expect(guessFromAi({ ...ANSWER, equipment: "Hoverboard" }, "Swing")).toMatchObject({ equipment: "Other" });
+  it("takes missing equipment from the name, else leaves it out; a missing type is left out", () => {
+    const g = guessFromAi({ ...ANSWER, type: null, equipment: null }, "Dumbbell swing");
+    expect(g).toEqual({ primary: ["Glutes", "Hamstrings"], secondary: ["Lower back"], equipment: "Dumbbell" });
+    expect(guessFromAi({ ...ANSWER, equipment: "Hoverboard" }, "Swing")).toEqual({ category: "strength", primary: ["Glutes", "Hamstrings"], secondary: ["Lower back"] });
   });
 
   it("is null for no answer", () => {
@@ -161,7 +162,30 @@ describe("askAiForGuess", () => {
     expect(await askAiForGuess("Kettlebell swing")).toBeNull();
   });
 
-  it("stops asking for the session once the route says AI is unavailable (503)", async () => {
+  it("a 503 without the unavailable body is not kept and does not stop later asks", async () => {
+    fetchMock.mockResolvedValueOnce(reply(503, { error: "busy" }));
+    expect(await askAiForGuess("Kettlebell swing")).toBeNull();
+    fetchMock.mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+    expect(await askAiForGuess("Kettlebell swing")).toBeNull();
+    expect(await askAiForGuess("Kettlebell swing")).toMatchObject({ equipment: "Kettlebell" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([401, 429])("does not keep a %i, so the same name is asked again later", async (status) => {
+    fetchMock.mockResolvedValueOnce(reply(status, { error: "x" }));
+    expect(await askAiForGuess("Kettlebell swing")).toBeNull();
+    expect(await askAiForGuess("Kettlebell swing")).toMatchObject({ equipment: "Kettlebell" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a refusal or a bad-request answer for the session", async () => {
+    fetchMock.mockResolvedValueOnce(reply(422, { error: "refused" }));
+    expect(await askAiForGuess("Kettlebell swing")).toBeNull();
+    expect(await askAiForGuess("Kettlebell swing")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops asking for the session once the route says AI is unavailable (503 {unavailable:true})", async () => {
     fetchMock.mockResolvedValueOnce(reply(503, { unavailable: true }));
     expect(await askAiForGuess("Kettlebell swing")).toBeNull();
     expect(await askAiForGuess("Sled push")).toBeNull();
@@ -206,6 +230,21 @@ describe("guessExerciseWithAi", () => {
     expect(await guessExerciseWithAi("Cable curl", CATALOGUE, async () => null)).toEqual(rules);
     expect(await guessExerciseWithAi("Cable curl", CATALOGUE, () => Promise.reject(new Error("boom")))).toEqual(rules);
     expect(await guessExerciseWithAi("Zzz mystery", CATALOGUE, async () => null)).toBeNull();
+  });
+
+  it("the keyword rules win when the AI disagrees on Strength versus Cardio", async () => {
+    const cardio = { category: "cardio" as const, primary: ["Chest" as const], secondary: [], equipment: "Barbell" as const };
+    expect(await guessExerciseWithAi("Bench press", CATALOGUE, async () => cardio)).toEqual(guessFromRules("Bench press"));
+    const strength = { ...cardio, category: "strength" as const, primary: ["Quads" as const] };
+    expect(await guessExerciseWithAi("Treadmill", CATALOGUE, async () => strength)).toEqual(guessFromRules("Treadmill"));
+  });
+
+  it("a type or equipment the AI leaves out comes from the rules, else stays out", async () => {
+    const partial = { primary: ["Back" as const], secondary: [] };
+    expect(await guessExerciseWithAi("Rowing machine", CATALOGUE, async () => partial)).toEqual({ ...partial, category: "cardio", equipment: "Machine/Cable" });
+    expect(await guessExerciseWithAi("Zzz move", CATALOGUE, async () => partial)).toEqual(partial);
+    // The AI's own equipment beats the rules' usual one when they agree on the type.
+    expect(await guessExerciseWithAi("Cable curl", CATALOGUE, async () => ({ ...partial, category: "strength", equipment: "Bands" }))).toMatchObject({ category: "strength", equipment: "Bands" });
   });
 
   it("works through the real route call, and offline gives the rules", async () => {

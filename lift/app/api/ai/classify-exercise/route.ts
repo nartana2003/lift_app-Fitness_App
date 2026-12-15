@@ -10,9 +10,10 @@ export const dynamic = "force-dynamic";
  * type ("Strength" | "Cardio" | null), muscle groups and equipment (or null),
  * clamped to the app's values. A name the model does not recognise answers
  * { type: null, primary: [], secondary: [], equipment: null }.
- * 503 {unavailable:true} with no key (the New exercise form uses its keyword
- * rules, guessFromRules in lib/exerciseGuess.ts), 400/413 for a bad body, and
- * the shared AI failure codes otherwise.
+ * 503 {unavailable:true} only with no key (the New exercise form uses its
+ * keyword rules, guessFromRules in lib/exerciseGuess.ts), 400/413 for a bad
+ * body, and the shared AI failure codes otherwise (an unreachable Claude is
+ * 502 {error:"error"}).
  */
 export async function POST(req: Request): Promise<Response> {
   return withAiClient(async (client) => {
@@ -22,7 +23,9 @@ export async function POST(req: Request): Promise<Response> {
     if (!checked.ok) return invalidRequest();
 
     const result = await runAi(client, buildPrompt(checked.input));
-    if (!result.ok) return aiFailure(result.reason);
+    // 503 {unavailable:true} from this route means only "no key" (the client
+    // then stops asking for the session); Claude being unreachable is a 502.
+    if (!result.ok) return aiFailure(result.reason === "unavailable" ? "error" : result.reason);
 
     const answer = parseResponseText(result.text);
     if (!answer) return aiFailure("error");

@@ -100,3 +100,12 @@ test("manual changes win over the AI, before and while it answers", async ({ pag
   await expect(row(page, "Primary muscles")).toContainText("Quads, Glutes");
   await expect(row(page, "Equipment")).toContainText("Other");
 });
+
+test("when the AI says Cardio for a strength name, the keyword rules decide", async ({ page }) => {
+  await page.route(ROUTE, (route) => route.fulfill({ json: { type: "Cardio", primary: ["Chest"], secondary: [], equipment: "Barbell" } }));
+  await open(page);
+  await enterName(page, "E2E Incline bench press");
+  await expect(page.getByText("Filled in from the name. Tap anything to change it.")).toBeVisible();
+  await expect(row(page, "Type")).toContainText("Strength");
+  await expect(row(page, "Secondary muscles")).toContainText("Shoulders, Triceps");
+});

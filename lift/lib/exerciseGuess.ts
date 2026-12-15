@@ -182,23 +182,29 @@ export function cleanClassification(json: unknown): AiClassification | null {
 }
 
 /**
- * The form's guess from a route answer, or null when it holds nothing usable.
- * Missing equipment comes from the name ("dumbbell ..."), else Other.
+ * A guess that may leave the type or the equipment out; the form then keeps
+ * the value it already shows.
  */
-export function guessFromAi(json: unknown, name: string): ExerciseGuess | null {
+export type PartialGuess = Pick<ExerciseGuess, "primary" | "secondary"> & Partial<Pick<ExerciseGuess, "category" | "equipment">>;
+
+/**
+ * The form's guess from a route answer, or null when it holds nothing usable.
+ * A missing type is left out; missing equipment comes from the name
+ * ("dumbbell ..."), else is left out.
+ */
+export function guessFromAi(json: unknown, name: string): PartialGuess | null {
   const c = cleanClassification(json);
   if (!c || c.primary.length === 0) return null;
-  return {
-    category: c.type === "Cardio" ? "cardio" : "strength",
-    primary: c.primary,
-    secondary: c.secondary,
-    equipment: c.equipment ?? equipmentFromName(name) ?? "Other",
-  };
+  const guess: PartialGuess = { primary: c.primary, secondary: c.secondary };
+  if (c.type) guess.category = c.type === "Cardio" ? "cardio" : "strength";
+  const equipment = c.equipment ?? equipmentFromName(name);
+  if (equipment) guess.equipment = equipment;
+  return guess;
 }
 
 /** Answers per name for this page session (a pending request is shared). */
-const aiCache = new Map<string, Promise<ExerciseGuess | null>>();
-/** Set once the route says AI is unavailable; no more requests this page session. */
+const aiCache = new Map<string, Promise<PartialGuess | null>>();
+/** Set once the route says the server has no AI key; no more requests this page session. */
 let aiOff = false;
 
 /** Clears the AI answers and the unavailable flag (tests). */
@@ -207,13 +213,17 @@ export function resetExerciseAi() {
   aiOff = false;
 }
 
+/** Statuses that may change soon (signed out, rate limited, busy): never kept for the session. */
+const RETRY_LATER = [401, 429, 503];
+
 /**
  * Asks the AI about one name; only the name is sent. Null when offline, when
  * the AI is unavailable, refuses, fails, is too slow or does not know the
- * name. A server answer is kept for the session; a network error or timeout
- * is not, so a later blur may try again.
+ * name. An answer is kept for the session, except a network error, a timeout,
+ * 401, 429 or 503, so a later blur may try again. Only a 503 whose body says
+ * {unavailable: true} (the server has no key) stops all further requests.
  */
-export function askAiForGuess(name: string): Promise<ExerciseGuess | null> {
+export function askAiForGuess(name: string): Promise<PartialGuess | null> {
   const n = name.trim();
   if (!n || n.length > AI_NAME_MAX || aiOff) return Promise.resolve(null);
   if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.resolve(null);
@@ -230,8 +240,13 @@ export function askAiForGuess(name: string): Promise<ExerciseGuess | null> {
         body: JSON.stringify({ name: n }),
         signal: ctrl.signal,
       });
-      if (res.status === 503) aiOff = true;
-      return res.ok ? guessFromAi(await res.json(), n) : null;
+      if (res.ok) return guessFromAi(await res.json(), n);
+      if (res.status === 503) {
+        const body = (await res.json().catch(() => null)) as { unavailable?: unknown } | null;
+        if (body?.unavailable === true) aiOff = true;
+      }
+      if (RETRY_LATER.includes(res.status)) aiCache.delete(key);
+      return null;
     } catch {
       aiCache.delete(key);
       return null;
@@ -245,16 +260,23 @@ export function askAiForGuess(name: string): Promise<ExerciseGuess | null> {
 
 /**
  * The New exercise form's auto-fill: the catalogue first, then the AI (only
- * for names the catalogue does not know), then the keyword rules. Never
- * rejects; with no AI it gives the same answer as guessExercise.
+ * for names the catalogue does not know), then the keyword rules. When the AI
+ * and the rules disagree on Strength versus Cardio, the rules win (they were
+ * tuned against wrong guesses). A type or equipment the AI leaves out comes
+ * from the rules when they know the name, else is left out. Never rejects;
+ * with no AI it gives the same answer as guessExercise.
  */
 export async function guessExerciseWithAi(
   name: string,
   catalogue: readonly Exercise[],
-  askAi: (name: string) => Promise<ExerciseGuess | null> = askAiForGuess,
-): Promise<ExerciseGuess | null> {
+  askAi: (name: string) => Promise<PartialGuess | null> = askAiForGuess,
+): Promise<PartialGuess | null> {
   const known = guessFromCatalogue(name, catalogue);
   if (known) return known;
+  const rules = guessFromRules(name);
   const ai = await askAi(name).catch(() => null);
-  return ai ?? guessFromRules(name);
+  if (!ai) return rules;
+  if (!rules) return ai;
+  if (ai.category && ai.category !== rules.category) return rules;
+  return { ...ai, category: ai.category ?? rules.category, equipment: ai.equipment ?? rules.equipment };
 }

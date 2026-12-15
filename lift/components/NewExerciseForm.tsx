@@ -5,7 +5,7 @@ import { fetchLinkDetails, fetchLinkThumbnail } from "@/components/routines/Save
 import { loadCatalogue } from "@/lib/catalogue";
 import { createCustomExercise, updateCustomExercise } from "@/lib/customExercises";
 import { saveExerciseMedia, shrinkPhoto } from "@/lib/exerciseMedia";
-import { guessExerciseWithAi, type ExerciseGuess } from "@/lib/exerciseGuess";
+import { guessExerciseWithAi, type ExerciseGuess, type PartialGuess } from "@/lib/exerciseGuess";
 import { EQUIPMENT, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 
 type Details = ExerciseGuess & { touched: boolean };
@@ -25,7 +25,7 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   const [details, setDetails] = useState<Details>(BLANK);
   // The name the auto-fill last ran on, and what it found.
   const [checked, setChecked] = useState("");
-  const [suggestion, setSuggestion] = useState<ExerciseGuess | null>(null);
+  const [suggestion, setSuggestion] = useState<PartialGuess | null>(null);
   // The name being looked up right now (catalogue, then AI), for the busy note.
   const [guessing, setGuessing] = useState("");
   const [open, setOpen] = useState<Row | null>(null);
@@ -45,14 +45,15 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   const edits = useRef(0);
 
   // Fill type, muscles and equipment from the name (catalogue, then AI, then
-  // keyword rules), unless the user has changed any of them. An answer that
+  // keyword rules), unless the user has changed any of them. A type or
+  // equipment the guess leaves out keeps its current value. An answer that
   // arrives after the name or a field changed is not applied.
   async function autofill(text: string) {
     const n = text.trim();
     if (n === checked) return;
     const before = edits.current;
     setGuessing(n);
-    let guess: ExerciseGuess | null = null;
+    let guess: PartialGuess | null = null;
     if (n) {
       const catalogue = (await loadCatalogue().catch(() => null))?.list ?? [];
       if (latestName.current.trim() === n) guess = await guessExerciseWithAi(n, catalogue);
@@ -61,7 +62,7 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
     if (latestName.current.trim() !== n) return; // typed on while it looked
     setChecked(n);
     setSuggestion(guess);
-    if (n && edits.current === before) setDetails((d) => (d.touched ? d : { ...(guess ?? BLANK), touched: false }));
+    if (n && edits.current === before) setDetails((d) => (d.touched ? d : guess ? { ...d, ...guess, touched: false } : BLANK));
   }
 
   const edit = (change: Partial<ExerciseGuess>) => {
@@ -211,7 +212,7 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
           {touched ? (
             <>
               Edited by you.
-              <button type="button" className="underline py-2 -my-2" onClick={() => setDetails({ ...suggestion!, touched: false })}>
+              <button type="button" className="underline py-2 -my-2" onClick={() => setDetails((d) => ({ ...d, ...suggestion!, touched: false }))}>
                 Use suggestion
               </button>
             </>

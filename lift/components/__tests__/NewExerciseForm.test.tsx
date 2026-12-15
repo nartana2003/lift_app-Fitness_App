@@ -397,7 +397,36 @@ describe("New exercise form: AI auto-fill", () => {
     await waitFor(() => expect(row("Type")).toHaveTextContent("Cardio"));
     expect(row("Primary muscles")).toHaveTextContent("Primary musclesQuads");
     expect(row("Secondary muscles")).toHaveTextContent("Secondary musclesCalves");
-    expect(row("Equipment")).toHaveTextContent("Other");
+    // No valid equipment and none in the name: the current value stays.
+    expect(row("Equipment")).toHaveTextContent("Machine/Cable");
+  });
+
+  it("uses the keyword rules when the AI says Cardio for a strength name", async () => {
+    aiFetch.mockResolvedValueOnce(aiReply(200, { type: "Cardio", primary: ["Chest"], secondary: [], equipment: "Barbell" }));
+    renderForm();
+    await typeName("Incline bench press");
+    await waitFor(() => expect(aiFetch).toHaveBeenCalled());
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Chest"));
+    expect(row("Type")).toHaveTextContent("Strength");
+    expect(row("Secondary muscles")).toHaveTextContent("Shoulders, Triceps");
+  });
+
+  it("an AI answer with no type keeps the type already shown when the rules do not know the name", async () => {
+    aiFetch
+      .mockResolvedValueOnce(aiReply(200, { type: null, primary: [], secondary: [], equipment: null }))
+      .mockResolvedValueOnce(aiReply(200, { type: null, primary: ["Quads"], secondary: [], equipment: null }));
+    renderForm();
+    await typeName("Treadmill");
+    await waitFor(() => expect(row("Type")).toHaveTextContent("Cardio"));
+    await typeName("Zzz prowler");
+    await waitFor(() => expect(row("Primary muscles")).toHaveTextContent("Primary musclesQuads"));
+    expect(row("Type")).toHaveTextContent("Cardio");
+    fireEvent.click(row("Equipment"));
+    fireEvent.click(screen.getByRole("button", { name: "Kettlebell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use suggestion" }));
+    // Use suggestion also leaves out what the answer left out.
+    expect(row("Primary muscles")).toHaveTextContent("Primary musclesQuads");
+    expect(row("Equipment")).toHaveTextContent("Kettlebell");
   });
 
   it.each([
