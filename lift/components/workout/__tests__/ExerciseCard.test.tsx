@@ -266,11 +266,12 @@ describe("ExerciseCard: logging a set", () => {
     expect((await liveSets())[1]).toMatchObject({ done: false, weight: "", reps: "" });
   });
 
-  it("asks how the set felt by default, and not when the preference was saved off", async () => {
+  it("does not ask how the set felt by default", async () => {
     await seedActive([set("a", { weight: 60, reps: 10 })]);
     renderCard();
     fireEvent.click(await screen.findByRole("button", { name: "Complete set" }));
-    expect(await screen.findByText("How many more reps could you have done?")).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Undo set" });
+    expect(screen.queryByText("How many more reps could you have done?")).toBeNull();
   });
 
   it("does not ask how the set felt when the preference is off", async () => {

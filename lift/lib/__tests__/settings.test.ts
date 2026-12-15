@@ -11,17 +11,22 @@ const stored = async () => (await db.meta.get("settings"))?.value as Partial<Set
 
 describe("settings", () => {
   it("defaults to kg and a Monday week start", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: true });
+    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: false });
   });
 
-  it("asks for effort after each set by default, but keeps an explicit off", async () => {
-    expect(DEFAULT_SETTINGS.rirPrompt).toBe(true);
-    expect((await getSettings()).rirPrompt).toBe(true);
-    await saveSettings({ unit: "lb" });
-    expect((await getSettings()).rirPrompt).toBe(true);
-    await saveSettings({ rirPrompt: false });
+  it("does not ask for effort after each set by default, but keeps an explicit on", async () => {
+    expect(DEFAULT_SETTINGS.rirPrompt).toBe(false);
     expect((await getSettings()).rirPrompt).toBe(false);
+    await saveSettings({ unit: "lb" });
+    expect((await getSettings()).rirPrompt).toBe(false);
+    await saveSettings({ rirPrompt: true });
+    expect((await getSettings()).rirPrompt).toBe(true);
     await saveSettings({ unit: "kg" });
+    expect((await getSettings()).rirPrompt).toBe(true);
+  });
+
+  it("keeps a saved off choice", async () => {
+    await saveSettings({ rirPrompt: false });
     expect((await getSettings()).rirPrompt).toBe(false);
   });
 
@@ -46,6 +51,6 @@ describe("settings", () => {
 
   it("leaves the defaults object untouched", async () => {
     await saveSettings({ unit: "lb", weekStart: 0 });
-    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: true });
+    expect(DEFAULT_SETTINGS).toEqual({ unit: "kg", weekStart: 1, suggestions: true, rirPrompt: false });
   });
 });

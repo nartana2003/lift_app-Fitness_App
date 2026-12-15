@@ -143,19 +143,19 @@ describe("Profile Preferences persist", () => {
     expect(screen.getByRole("radio", { name: "Sunday" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("both switches are saved and both default to on", async () => {
+  it("both switches are saved; suggestions default to on and effort rating to off", async () => {
     await open();
     const sugg = screen.getByRole("switch", { name: "Workout suggestions" });
     const rir = screen.getByRole("switch", { name: "Rate effort after each set" });
     expect(sugg).toHaveAttribute("aria-checked", "true");
-    expect(rir).toHaveAttribute("aria-checked", "true");
+    expect(rir).toHaveAttribute("aria-checked", "false");
     fireEvent.click(sugg);
     fireEvent.click(rir);
     await waitFor(async () => {
       const s = (await db.meta.get("settings"))?.value as { suggestions: boolean; rirPrompt: boolean };
       expect(s.suggestions).toBe(false);
-      expect(s.rirPrompt).toBe(false);
+      expect(s.rirPrompt).toBe(true);
     });
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "false"));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Rate effort after each set" })).toHaveAttribute("aria-checked", "true"));
   });
 });
