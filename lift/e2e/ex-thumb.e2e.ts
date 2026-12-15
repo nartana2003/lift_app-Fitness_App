@@ -13,7 +13,12 @@ const INSTAGRAM = "https://www.instagram.com/reel/Cabc123xyz/";
 async function createFromLink(page: Page, name: string, link: string, answer: object) {
   await page.route("**/api/social/import", (route) => route.fulfill({ json: answer }));
   await page.goto("/exercises/new");
+  await page.waitForLoadState("networkidle");
   await page.getByPlaceholder("e.g. Lever Hip Abduction").fill(name);
+  // Enter runs the auto-fill; wait for its note so the chip tap below is not undone by it.
+  await page.getByPlaceholder("e.g. Lever Hip Abduction").press("Enter");
+  await expect(page.getByText(/^(Filled in from the name|Could not tell from the name)/)).toBeVisible();
+  await page.getByRole("button", { name: /^Primary muscles/ }).click();
   await page.getByRole("button", { name: "Chest", exact: true }).click();
   await page.getByPlaceholder("TikTok, Instagram or YouTube link").fill(link);
   await page.getByRole("button", { name: "Create exercise" }).click();

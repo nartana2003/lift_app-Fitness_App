@@ -77,7 +77,10 @@ test("Live workout: create a missing exercise, collapse its card, finish on one 
   await page.getByRole("button", { name: "+ Add exercise" }).click();
   await page.getByRole("button", { name: "New exercise" }).click();
   await page.getByPlaceholder("e.g. Lever Hip Abduction").fill("Zzz Custom Curl");
-  await page.getByRole("button", { name: "Biceps", exact: true }).click();
+  // "curl" auto-fills Biceps.
+  await page.getByPlaceholder("e.g. Lever Hip Abduction").press("Enter");
+  await expect(page.getByText("Filled in from the name. Tap anything to change it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Primary muscles/ })).toContainText("Biceps");
   await page.getByRole("button", { name: "Create exercise" }).click();
 
   const card = page.getByRole("heading", { name: "Zzz Custom Curl" });

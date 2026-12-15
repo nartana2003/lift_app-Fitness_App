@@ -52,4 +52,6 @@ test("New exercise prefills an empty name from the pasted post title", async ({ 
   await video.fill(LINK);
   await video.blur();
   await expect(page.getByPlaceholder("e.g. Lever Hip Abduction")).toHaveValue("Hip thrust form");
+  // The prefilled name is auto-filled too.
+  await expect(page.getByRole("button", { name: /^Primary muscles/ })).toContainText("Glutes");
 });
