@@ -1,4 +1,4 @@
-// Rule-based progressive overload suggestion (instant, offline). AI refines it later.
+// Rule-based progressive overload suggestion (instant, offline).
 
 import type { Equipment } from "./muscles";
 import { fmtWeight, type Unit } from "./units";

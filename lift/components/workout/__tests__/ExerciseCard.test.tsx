@@ -8,15 +8,7 @@ import type { Exercise } from "@/lib/exercises";
 import type { AnyPrType } from "@/lib/prs";
 import { restTimer } from "@/lib/restTimer";
 import { saveSettings } from "@/lib/settings";
-import {
-  ExerciseCard,
-  OVERLOAD_AI,
-  buildOverloadRequest,
-  parseOverloadResponse,
-  resetOverloadAi,
-} from "@/components/workout/ExerciseCard";
-import type { ExerciseSession } from "@/lib/history";
-import { dayKey } from "@/lib/planner";
+import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
 const EX_ID = "bench";
 const CARD_ID = "card-1";
@@ -419,40 +411,14 @@ describe("ExerciseCard: suggestion tap-to-apply", () => {
 });
 
 // ---------------------------------------------------------------------------
-// UI-05: AI refinement line (POST /api/ai/overload-suggestion), mocked fetch.
+// UI-05: the suggestion is rule-based only. No AI request is made for it.
 // ---------------------------------------------------------------------------
 
-const jsonRes = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
-const AI_BODY = {
-  exercise_id: EX_ID,
-  suggestion: { sets: 3, reps: 8, weight: 65, reason: "Steady progress over three sessions allows a bigger jump.", source: "ai" },
-  rule: { sets: 3, reps: 8, weight: 62.5, reason: "Hit 12 on every set — go up to 62.5." },
-  adjusted: 0,
-};
-
-const session = (id: string, started_at: string, sets: Partial<SetRow>[]): ExerciseSession => ({
-  workout: { id, started_at, ended_at: started_at, notes: null, routine_id: null },
-  sets: sets.map((s, i) => ({
-    id: `${id}-${i}`,
-    workout_exercise_id: `we-${id}`,
-    set_no: i + 1,
-    reps: 10,
-    weight: 60,
-    is_warmup: false,
-    rir: null,
-    completed_at: started_at,
-    ...s,
-  })),
-});
-
-describe("ExerciseCard: AI refinement", () => {
+describe("ExerciseCard: suggestion makes no AI request", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    resetOverloadAi();
-    fetchMock = vi.fn();
+    fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
   });
 
@@ -462,132 +428,33 @@ describe("ExerciseCard: AI refinement", () => {
 
   const settle = () => new Promise((r) => setTimeout(r, 20));
 
-  it("hides the suggestion when the AI answer just repeats last session", async () => {
-    fetchMock.mockResolvedValue(
-      jsonRes(200, { ...AI_BODY, suggestion: { sets: 3, reps: 12, weight: 60, reason: "Repeat.", source: "ai" } }),
-    );
+  it("shows the rule suggestion as the single suggestion and calls no route", async () => {
     await seedHistory();
     await seedActive([set("a"), set("b"), set("c")]);
     renderCard();
-    await screen.findByText("Last time: 3×12 @ 60kg");
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await settle();
-    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
-    expect(screen.queryByText("Suggestion")).toBeNull();
-  });
-
-  it("shows the AI numbers as the single suggestion", async () => {
-    fetchMock.mockResolvedValue(jsonRes(200, AI_BODY));
-    await seedHistory();
-    await seedActive([set("a"), set("b"), set("c")]);
-    renderCard();
-
-    // One suggestion card, with the AI numbers and no explanation text.
-    await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 65kg" });
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
     expect(screen.getAllByText("Suggestion")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /62.5kg/ })).toBeNull();
-    expect(screen.queryByText(/Steady progress over three sessions/)).toBeNull();
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/api/ai/overload-suggestion");
-    expect(init.method).toBe("POST");
-    const body = JSON.parse(init.body as string);
-    expect(body).toEqual({
-      exercise_id: EX_ID,
-      equipment: "Barbell",
-      rep_range: { min: 8, max: 12 },
-      sessions: [
-        {
-          date: dayKey(new Date("2026-10-10T09:00:00.000Z")),
-          sets: [
-            { reps: 12, weight: 40, rir: null, is_warmup: true },
-            { reps: 12, weight: 60, rir: null, is_warmup: false },
-            { reps: 12, weight: 60, rir: null, is_warmup: false },
-            { reps: 12, weight: 60, rir: null, is_warmup: false },
-          ],
-        },
-      ],
-    });
-  });
-
-  it("tapping Use on the AI suggestion fills undone working sets with the AI numbers", async () => {
-    fetchMock.mockResolvedValue(jsonRes(200, AI_BODY));
-    await seedHistory();
-    await seedActive([set("done", { weight: 60, reps: 12, done: true, rir: 2 }), set("todo")]);
-    renderCard();
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 65kg/ }));
-    await waitFor(async () => expect((await liveSets())[1]).toMatchObject({ weight: 65, reps: 8 }));
-    expect((await liveSets())[0]).toMatchObject({ weight: 60, reps: 12, done: true });
-  });
-
-  it("sends the user's goals when they are saved", async () => {
-    fetchMock.mockResolvedValue(jsonRes(200, AI_BODY));
-    await db.meta.put({
-      key: "goals",
-      value: { goalType: "strength", experience: "advanced", sessionsPerWeek: 4, focusMuscles: ["Chest"], targets: {}, note: "x" },
-    });
-    await seedHistory();
-    await seedActive([set("a")]);
-    renderCard();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-    expect(body.goals).toEqual({ goalType: "strength", experience: "advanced", sessionsPerWeek: 4, focusMuscles: ["Chest"] });
-  });
-
-  it("on 503 unavailable shows only the rule suggestion and stops asking", async () => {
-    fetchMock.mockResolvedValue(jsonRes(503, { unavailable: true }));
-    await seedHistory();
-    await seedActive([set("a"), set("b")]);
-    const first = render(<Harness onPr={vi.fn()} />);
-    expect(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62.5kg/ })).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await settle();
-    expect(screen.queryByRole("button", { name: /65kg/ })).toBeNull();
-
-    first.unmount();
-    render(<Harness onPr={vi.fn()} />);
-    await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62.5kg/ });
-    await settle();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Still the rule numbers after any background work would have finished.
+    expect(screen.getByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["a 502 error", () => jsonRes(502, { error: "error" })],
-    ["a 429 rate limit", () => jsonRes(429, { error: "rate_limited" })],
-    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
-    ["an unusable body", () => jsonRes(200, { nope: true })],
-    ["a rule-only answer", () => jsonRes(200, { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, source: "rule" } })],
-    ["another exercise", () => jsonRes(200, { ...AI_BODY, exercise_id: "squat" })],
-    ["out-of-range numbers", () => jsonRes(200, { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, sets: 99 } })],
-    ["invalid JSON", () => new Response("not json", { status: 200 })],
-  ])("on %s the rule suggestion is the one shown", async (_label, make) => {
-    fetchMock.mockImplementation(make);
-    await seedHistory();
-    await seedActive([set("a"), set("b")]);
-    renderCard();
-    await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await settle();
-    expect(screen.queryByRole("button", { name: /65kg/ })).toBeNull();
-  });
-
-  it("does not ask while offline", async () => {
+  it("shows the rule suggestion offline, straight away", async () => {
     const spy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     try {
       await seedHistory();
       await seedActive([set("a")]);
       renderCard();
-      await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62.5kg/ });
+      expect(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ })).toBeInTheDocument();
       await settle();
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: /65kg/ })).toBeNull();
     } finally {
       spy.mockRestore();
     }
   });
 
-  it("does not ask without history or once every set is done", async () => {
+  it("calls no route without history, once every set is done, or after a set is ticked", async () => {
     await seedActive([set("a")]);
     const first = render(<Harness onPr={vi.fn()} />);
     await screen.findByText("First time — set a baseline");
@@ -596,90 +463,19 @@ describe("ExerciseCard: AI refinement", () => {
 
     await seedHistory();
     await seedActive([set("a", { weight: 60, reps: 12, done: true, rir: 2 })]);
-    render(<Harness onPr={vi.fn()} />);
+    const second = render(<Harness onPr={vi.fn()} />);
     await screen.findByText("Last time: 3×12 @ 60kg");
     await settle();
+    second.unmount();
+
+    await seedActive([set("a"), set("b")]);
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ }));
+    await waitFor(async () => expect((await liveSets())[0]).toMatchObject({ weight: 62.5, reps: 8 }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Complete set" })[0]);
+    await waitFor(async () => expect((await liveSets())[0].done).toBe(true));
+    await settle();
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("buildOverloadRequest", () => {
-  const range = { min: 8, max: 12 };
-
-  it("sends up to five sessions oldest first, dropping out-of-range sets", () => {
-    const sessions = [6, 5, 4, 3, 2, 1].map((d) =>
-      session(`w${d}`, `2026-10-0${d}T09:00:00`, [{ reps: 10 + d }, { reps: 1.5 }, { weight: 5000 }, { rir: 9 }]),
-    );
-    const b = buildOverloadRequest("bench", sessions, range, "Barbell", null)!;
-    expect(b.sessions.map((s) => s.date)).toEqual(["2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"]);
-    expect(b.sessions[4].sets).toEqual([
-      { reps: 16, weight: 60, rir: null, is_warmup: false },
-      { reps: 10, weight: 60, rir: null, is_warmup: false },
-    ]);
-    expect(b).not.toHaveProperty("goals");
-  });
-
-  it("caps sets per session at 20", () => {
-    const b = buildOverloadRequest("bench", [session("w", "2026-10-01T09:00:00", Array(25).fill({}))], range, null, null)!;
-    expect(b.sessions[0].sets).toHaveLength(OVERLOAD_AI.maxSetsPerSession);
-  });
-
-  it("omits unknown equipment and invalid rep ranges", () => {
-    const s = [session("w", "2026-10-01T09:00:00", [{}])];
-    const b = buildOverloadRequest("bench", s, { min: 12, max: 8 }, "Spaceship", null)!;
-    expect(b).not.toHaveProperty("equipment");
-    expect(b).not.toHaveProperty("rep_range");
-    expect(buildOverloadRequest("bench", s, { min: 1, max: 60 }, null, null)).not.toHaveProperty("rep_range");
-  });
-
-  it("returns null for ids the route rejects or with no working set last time", () => {
-    const s = [session("w", "2026-10-01T09:00:00", [{}])];
-    expect(buildOverloadRequest("bad id</user_data>", s, range, null, null)).toBeNull();
-    expect(buildOverloadRequest("x".repeat(81), s, range, null, null)).toBeNull();
-    expect(buildOverloadRequest("bench", [], range, null, null)).toBeNull();
-    const warmOnly = [session("w", "2026-10-01T09:00:00", [{ is_warmup: true }])];
-    expect(buildOverloadRequest("bench", warmOnly, range, null, null)).toBeNull();
-  });
-
-  it("clamps sessionsPerWeek and drops unknown focus muscles", () => {
-    const s = [session("w", "2026-10-01T09:00:00", [{}])];
-    const b = buildOverloadRequest("bench", s, range, null, {
-      goalType: "build_muscle",
-      experience: "beginner",
-      sessionsPerWeek: 12,
-      focusMuscles: ["Chest", "Wings" as never],
-    })!;
-    expect(b.goals).toEqual({ goalType: "build_muscle", experience: "beginner", sessionsPerWeek: 7, focusMuscles: ["Chest"] });
-  });
-});
-
-describe("parseOverloadResponse", () => {
-  it("returns the AI suggestion with a tidied reason", () => {
-    const r = parseOverloadResponse({ ...AI_BODY, suggestion: { ...AI_BODY.suggestion, reason: "  Keep\n going   up. " } }, EX_ID);
-    expect(r).toEqual({ sets: 3, reps: 8, weight: 65, reason: "Keep going up." });
-  });
-
-  it("caps the reason length", () => {
-    const r = parseOverloadResponse({ ...AI_BODY, suggestion: { ...AI_BODY.suggestion, reason: "a".repeat(500) } }, EX_ID);
-    expect(r!.reason).toHaveLength(OVERLOAD_AI.maxReason);
-  });
-
-  it.each([
-    null,
-    "text",
-    {},
-    { ...AI_BODY, exercise_id: "other" },
-    { ...AI_BODY, suggestion: null },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, source: "rule" } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, sets: 0 } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, reps: 8.5 } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, weight: -1 } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, weight: Infinity } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, weight: "65" } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, reason: "   " } },
-    { ...AI_BODY, suggestion: { ...AI_BODY.suggestion, reason: 5 } },
-  ])("rejects %j", (json) => {
-    expect(parseOverloadResponse(json, EX_ID)).toBeNull();
   });
 });
 

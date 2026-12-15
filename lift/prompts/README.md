@@ -9,7 +9,6 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 | Prompt | Feature | Screen |
 | --- | --- | --- |
 | `goal-gaps.md` | Catch-up picks for weekly goals | None now: the Goals card plans with rules only (`lib/catchUp.ts`) |
-| `overload-suggestion.md` | Progressive overload suggestion | Workout: `components/workout/ExerciseCard.tsx` |
 | `parse-log.md` | Quick log from typed or dictated text | Workout: `components/workout/QuickLog.tsx` |
 | `photo-analysis.md` | Monthly photo comment | Progress, Photos: `components/progress/PhotosTab.tsx` |
 | `plateau-fix.md` | Plateau fix | Progress: `components/progress/PlateauCard.tsx` |
@@ -26,12 +25,6 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 - Interaction: the user sees muscles behind their weekly set target and taps to accept suggested exercises on the days left this week.
 - How the prompt helps: it picks exercises from each muscle's candidate list, assigns dates and set counts, and spreads the work across the remaining days.
 - Why a prompt: choosing which exercise on which day, with limits per day and focus muscles first, is a small planning problem with many valid answers. The fixed output shape lets the app check every pick against the candidate list.
-
-## overload-suggestion
-
-- Interaction: when the user opens an exercise to log, they see today's suggested sets, reps and weight and can take or change them.
-- How the prompt helps: it refines the rule-based default using the trend across recent sessions and the rir ratings, with hard safety rules after failure or a hard session.
-- Why a prompt: a fixed formula cannot tell steady progress from slow fatigue. The model reads the trend, but the rules in the prompt and the limits checked by the app stop it from ever pushing too fast.
 
 ## parse-log
 
