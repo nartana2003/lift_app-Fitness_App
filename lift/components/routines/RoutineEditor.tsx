@@ -206,7 +206,7 @@ export function RoutineEditor({
         })}
       </ul>
 
-      <button className="btn-ghost w-full mt-3" onClick={() => setPicker(true)}>
+      <button className="btn-ghost w-full mt-3 py-4 border border-dashed border-border" onClick={() => setPicker(true)}>
         + Add exercise
       </button>
 
