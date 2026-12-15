@@ -1,7 +1,7 @@
 // Reading cardio (time and distance) out of a typed or dictated workout line.
 // Pure and client-safe: used by the rules of the parse-log route and by Quick
 // log itself when there is no AI key.
-import { cardioIds, MAX_DISTANCE_KM, MAX_DURATION_SEC, parseDuration } from "./cardio";
+import { CARDIO_IDS, cardioIds, MAX_DISTANCE_KM, MAX_DURATION_SEC, parseDuration } from "./cardio";
 import { tokens } from "./lyfta/match";
 
 export const KM_PER_MILE = 1.609344;
@@ -225,11 +225,14 @@ export type CardioLogItem = {
  */
 export function parseCardioLog(text: string, nameOf: (id: string) => string | undefined): CardioLogItem[] | null {
   const idsFor = (name: string): string[] => {
+    const k = key(name);
+    // The user's own cardio first (on the device only), its name read like the
+    // typed one, so "Ski Machine", "Cardio Boxing" and "Zone 2 Bike" match.
+    const own = cardioIds().filter((id) => id.startsWith("custom-") && key(parseCardioPhrase(nameOf(id) ?? "").name) === k);
+    if (own.length) return own;
     const short = cardioShorthand(name);
     if (short) return short.filter((id) => nameOf(id) !== undefined);
-    const k = key(name);
-    // By full name: the catalogue's cardio and the user's own (on the device only).
-    return cardioIds().filter((id) => key(nameOf(id) ?? "") === k);
+    return CARDIO_IDS.filter((id) => key(nameOf(id) ?? "") === k);
   };
   const found: { name: string; ids: string[]; values: CardioValues }[] = [];
   for (const raw of splitSegments(text)) {

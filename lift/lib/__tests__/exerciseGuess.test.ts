@@ -78,6 +78,22 @@ describe("guessFromRules", () => {
     ["Banded face pull", "strength", ["Shoulders"], "Bands"],
     ["Kettlebell plank pass", "strength", ["Abs/Core"], "Kettlebell"],
     ["Triceps pushdown", "strength", ["Triceps"], "Machine/Cable"],
+    ["Nordic walking", "cardio", ["Quads"], "Other"],
+    ["Nordic curl", "strength", ["Hamstrings"], "Machine/Cable"],
+    ["Running lunges", "strength", ["Quads"], "Machine/Cable"],
+    ["Plank walk", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Bike crunch", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Lateral band walk", "strength", ["Hips/Adductors/Abductors", "Glutes"], "Bands"],
+    ["Crab walk", "strength", ["Triceps", "Glutes"], "Bodyweight"],
+    ["Incline curl", "strength", ["Biceps"], "Dumbbell"],
+    ["Incline treadmill walk", "cardio", ["Quads", "Hamstrings"], "Machine/Cable"],
+    ["Decline sit-up", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Decline barbell press", "strength", ["Chest"], "Barbell"],
+    ["Wrist curl", "strength", ["Forearms"], "Dumbbell"],
+    ["Reverse pec deck", "strength", ["Shoulders"], "Dumbbell"],
+    ["Reverse flyes", "strength", ["Shoulders"], "Dumbbell"],
+    ["Cable glute kickback", "strength", ["Glutes"], "Machine/Cable"],
+    ["Hike", "cardio", ["Quads"], "Bodyweight"],
   ] as const)("%s", (name, category, primary, equipment) => {
     expect(guessFromRules(name)).toMatchObject({ category, primary, equipment });
   });

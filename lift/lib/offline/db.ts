@@ -1,6 +1,6 @@
 // Local-first store (IndexedDB via Dexie). All workout writes land here first,
 // then the outbox pushes them to Supabase when online (see sync.ts).
-import Dexie, { type Table } from "dexie";
+import Dexie, { type Table, type Transaction } from "dexie";
 import { LEGACY_RENAME_TIME, legacyRenames } from "./remote";
 import { markCustomCardio, resetCustomCardio } from "../cardio";
 
@@ -268,26 +268,55 @@ class LiftDB extends Dexie {
 export const db = new LiftDB();
 
 // Keep lib/cardio.ts's list of the user's own cardio exercises in step with this
-// table: loaded every time the database opens, before any other query runs,
-// then on every write here (sync pulls included) once its transaction commits.
+// table. It is read every time the database opens, before any other query runs
+// (a failed read never stops the open). A write in this tab applies as soon as
+// its outermost transaction commits, so it is right once the write resolves.
+// Any change Dexie reports, from this tab or another one (and clear()), reads
+// the table again, so the list ends up matching it whatever the order of writes.
+const cardioIdsOf = (rows: CustomExerciseRow[]) => rows.filter((r) => r.category === "cardio").map((r) => r.id);
+
 db.on(
   "ready",
   (vip) =>
     vip
       .table<CustomExerciseRow, string>("custom_exercises")
       .toArray()
-      .then((rows) => resetCustomCardio(rows.filter((r) => r.category === "cardio").map((r) => r.id))),
+      .then((rows) => resetCustomCardio(cardioIdsOf(rows)))
+      .catch(() => undefined),
   true,
 );
+
+// Per outermost transaction: each id's cardio flag after its last write there,
+// applied once when that transaction commits (never when it aborts).
+const pending = new WeakMap<Transaction, Map<string, boolean>>();
+const onCommit = (tx: Transaction, id: string, cardio: boolean) => {
+  let root = tx;
+  while (root.parent) root = root.parent;
+  let flags = pending.get(root);
+  if (!flags) {
+    const fresh = new Map<string, boolean>();
+    pending.set(root, (flags = fresh));
+    root.on("complete", () => fresh.forEach((c, key) => markCustomCardio(key, c)));
+  }
+  flags.set(id, cardio);
+};
 db.custom_exercises.hook("creating", (id, row, tx) => {
-  tx.on("complete", () => markCustomCardio(row.id, row.category === "cardio"));
+  onCommit(tx, row.id, row.category === "cardio");
 });
 db.custom_exercises.hook("updating", (mods, id, row, tx) => {
   const category = "category" in mods ? (mods as Partial<CustomExerciseRow>).category : row.category;
-  tx.on("complete", () => markCustomCardio(id, category === "cardio"));
+  onCommit(tx, id, category === "cardio");
 });
 db.custom_exercises.hook("deleting", (id, row, tx) => {
-  tx.on("complete", () => markCustomCardio(id, false));
+  onCommit(tx, id, false);
+});
+
+Dexie.on("storagemutated", (parts) => {
+  const prefix = `idb://${db.name}/custom_exercises/`;
+  if (!db.isOpen() || !Object.keys(parts).some((k) => k.startsWith(prefix))) return;
+  Dexie.ignoreTransaction(() => db.custom_exercises.toArray())
+    .then((rows) => resetCustomCardio(cardioIdsOf(rows)))
+    .catch(() => undefined);
 });
 
 /** crypto.randomUUID only exists on https/localhost; fall back for testing over LAN http. */

@@ -37,37 +37,43 @@ export function guessFromCatalogue(name: string, catalogue: readonly Exercise[])
 
 type Rule = [RegExp, ExerciseGuess["category"], MuscleGroup[], MuscleGroup[], Equipment];
 
-// First match wins, so the narrower patterns come first (rowing machine before row, leg curl before curl, walking lunge before walk).
+// First match wins, so the narrower patterns come first (leg curl and wrist curl
+// before curl, rear delt fly before fly). Strength movements come before the
+// cardio words, so "running lunges", "plank walk" and "bike crunch" stay strength.
+// "incline" and "decline" are modifiers: only "incline ... press" is the chest.
 const RULES: Rule[] = [
   [/\b(rower|rowing machine|indoor rowing|row erg|erg)\b/, "cardio", ["Back", "Quads"], ["Hamstrings", "Biceps"], "Machine/Cable"],
-  [/\b(treadmill|run|running|jog|jogging|sprint|sprints)\b/, "cardio", ["Quads", "Hamstrings"], ["Calves", "Glutes"], "Bodyweight"],
-  [/\b(bike|cycling|cycle|spin|spinning)\b/, "cardio", ["Quads"], ["Hamstrings", "Calves"], "Machine/Cable"],
-  [/\b(elliptical|cross ?trainer)\b/, "cardio", ["Quads"], ["Glutes", "Hamstrings"], "Machine/Cable"],
-  [/\b(stair|stairs|stairmaster|stepper|step mill)\b/, "cardio", ["Quads", "Glutes"], ["Calves"], "Machine/Cable"],
-  [/\b(jump rope|skipping|rope jump|rope jumping)\b/, "cardio", ["Calves"], ["Quads", "Shoulders"], "Other"],
+  [/\bnordic walk/, "cardio", ["Quads"], ["Calves", "Glutes", "Shoulders"], "Other"],
   [/\bfarmer/, "strength", ["Forearms", "Traps"], ["Abs/Core"], "Dumbbell"],
-  [/\b(swim|swimming)\b/, "cardio", ["Back", "Shoulders"], ["Lats"], "Other"],
-  [/\b(hip thrust|glute bridge)/, "strength", ["Glutes"], ["Hamstrings"], "Barbell"],
+  [/\b(hip thrust|glute bridge|glute kickback|donkey kick)/, "strength", ["Glutes"], ["Hamstrings"], "Barbell"],
   [/\b(back extension|hyperextension|good morning)/, "strength", ["Lower back"], ["Glutes", "Hamstrings"], "Bodyweight"],
   [/\b(leg curl|hamstring curl|nordic|rdl|romanian)/, "strength", ["Hamstrings"], ["Glutes"], "Machine/Cable"],
   [/\bdeadlift/, "strength", ["Hamstrings", "Glutes"], ["Lower back", "Traps", "Forearms"], "Barbell"],
   [/\bleg extension/, "strength", ["Quads"], [], "Machine/Cable"],
   [/\b(squat|leg press|lunge|lunges|step ?ups?)\b/, "strength", ["Quads"], ["Glutes", "Hamstrings"], "Machine/Cable"],
-  [/\b(walk|walking|hike|hiking)\b/, "cardio", ["Quads"], ["Calves", "Glutes"], "Bodyweight"],
+  [/\b(band walks?|banded walks?|monster walks?|lateral walks?)\b/, "strength", ["Hips/Adductors/Abductors", "Glutes"], [], "Bands"],
+  [/\bcrab walks?\b/, "strength", ["Triceps", "Glutes"], ["Shoulders", "Abs/Core"], "Bodyweight"],
   [/\b(abduct|adduct)/, "strength", ["Hips/Adductors/Abductors"], ["Glutes"], "Machine/Cable"],
   [/\b(calf|calves)\b/, "strength", ["Calves"], [], "Machine/Cable"],
+  [/\b(wrist|forearm|forearms|grip)\b/, "strength", ["Forearms"], [], "Dumbbell"],
+  [/\b(lateral raise|front raise|rear delt|reverse fl(y|ye|yes|ies)|reverse pec deck|face pull)/, "strength", ["Shoulders"], ["Traps"], "Dumbbell"],
   [/\b(fly|flye|flyes|flies|pec deck)\b/, "strength", ["Chest"], ["Shoulders"], "Machine/Cable"],
-  [/\b(bench|chest press|incline|decline|push ?-?ups?|press ?-?ups?)\b/, "strength", ["Chest"], ["Shoulders", "Triceps"], "Barbell"],
-  [/\b(lateral raise|front raise|rear delt|face pull)/, "strength", ["Shoulders"], ["Traps"], "Dumbbell"],
+  [/\b(bench|chest press|push ?ups?|press ?ups?)\b|\b(incline|decline)\b.*\bpress\b/, "strength", ["Chest"], ["Shoulders", "Triceps"], "Barbell"],
   [/\b(shoulder press|overhead press|military press|arnold)/, "strength", ["Shoulders"], ["Triceps"], "Dumbbell"],
   [/\bshrugs?\b/, "strength", ["Traps"], ["Forearms"], "Dumbbell"],
-  [/\b(pull ?-?ups?|chin ?-?ups?|pulldown|pull ?down)\b/, "strength", ["Lats"], ["Biceps", "Back"], "Machine/Cable"],
+  [/\b(pull ?ups?|chin ?ups?|pulldown|pull ?down)\b/, "strength", ["Lats"], ["Biceps", "Back"], "Machine/Cable"],
   [/\brows?\b/, "strength", ["Back", "Lats"], ["Biceps"], "Machine/Cable"],
   [/\bcurls?\b/, "strength", ["Biceps"], ["Forearms"], "Dumbbell"],
   [/\b(tricep|triceps|pushdown|skull ?crusher|dips?|kickback|overhead extension)\b/, "strength", ["Triceps"], [], "Machine/Cable"],
-  [/\b(crunch|crunches|plank|sit ?-?ups?|leg raise|ab wheel|rollout|russian twist|wood ?chop|abs|core)\b/, "strength", ["Abs/Core"], [], "Bodyweight"],
-  [/\b(wrist|forearm|forearms|grip)\b/, "strength", ["Forearms"], [], "Dumbbell"],
+  [/\b(crunch|crunches|plank|sit ?ups?|leg raise|ab wheel|rollout|russian twist|wood ?chop|abs|core)\b/, "strength", ["Abs/Core"], [], "Bodyweight"],
   [/\bneck\b/, "strength", ["Neck"], [], "Other"],
+  [/\b(treadmill|run|running|jog|jogging|sprint|sprints)\b/, "cardio", ["Quads", "Hamstrings"], ["Calves", "Glutes"], "Bodyweight"],
+  [/\b(bike|cycling|cycle|spin|spinning)\b/, "cardio", ["Quads"], ["Hamstrings", "Calves"], "Machine/Cable"],
+  [/\b(elliptical|cross ?trainer)\b/, "cardio", ["Quads"], ["Glutes", "Hamstrings"], "Machine/Cable"],
+  [/\b(stair|stairs|stairmaster|stepper|step mill)\b/, "cardio", ["Quads", "Glutes"], ["Calves"], "Machine/Cable"],
+  [/\b(jump rope|skipping|rope jump|rope jumping)\b/, "cardio", ["Calves"], ["Quads", "Shoulders"], "Other"],
+  [/\b(walk|walking|hike|hiking)\b/, "cardio", ["Quads"], ["Calves", "Glutes"], "Bodyweight"],
+  [/\b(swim|swimming)\b/, "cardio", ["Back", "Shoulders"], ["Lats"], "Other"],
 ];
 
 // Equipment named in the exercise wins over the rule's usual one.

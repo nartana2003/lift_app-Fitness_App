@@ -29,8 +29,13 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   const [open, setOpen] = useState<Row | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [video, setVideo] = useState("");
   const [busy, setBusy] = useState(false);
+  // Set when the exercise was saved but its photo was not: Create then retries the photo only.
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState(false);
+  const creating = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // The name as typed right now, for the async steps below.
   const latestName = useRef("");
@@ -50,23 +55,39 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
   const edit = (change: Partial<ExerciseGuess>) => setDetails((d) => ({ ...d, ...change, touched: true }));
 
   async function create() {
+    if (creating.current) return; // a second tap before the first one is saved
+    creating.current = true;
     setBusy(true);
+    setSaveError(false);
     try {
-      const link = video.trim();
-      const ex = await createCustomExercise({
-        name,
-        category: details.category,
-        muscle_groups: details.primary,
-        secondary_groups: details.secondary,
-        equipment: details.equipment,
-        video_url: link || undefined,
-        thumbnail_url: link ? await fetchLinkThumbnail(link) : null,
-        instructions: [],
-      });
+      let id = savedId;
+      if (!id) {
+        const link = video.trim();
+        const ex = await createCustomExercise({
+          name,
+          category: details.category,
+          muscle_groups: details.primary,
+          secondary_groups: details.secondary,
+          equipment: details.equipment,
+          video_url: link || undefined,
+          thumbnail_url: link ? await fetchLinkThumbnail(link) : null,
+          instructions: [],
+        });
+        id = ex.id;
+      }
       // Kept as the exercise's own photo, so it can be changed or removed on its page.
-      if (photo) await saveExerciseMedia(ex.id, { photo, video_url: null }, fetchLinkThumbnail).catch(() => undefined);
-      onCreated(ex.id);
+      if (photo) {
+        try {
+          await saveExerciseMedia(id, { photo, video_url: null }, fetchLinkThumbnail);
+        } catch {
+          setSavedId(id);
+          setSaveError(true);
+          return;
+        }
+      }
+      onCreated(id);
     } finally {
+      creating.current = false;
       setBusy(false);
     }
   }
@@ -77,13 +98,12 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
       "type",
       "Type",
       category === "cardio" ? "Cardio" : "Strength",
-      <div key="type" role="radiogroup" aria-label="Type" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
+      <div key="type" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-2 p-1">
         {TYPES.map(([value, label]) => (
           <button
             key={value}
             type="button"
-            role="radio"
-            aria-checked={category === value}
+            aria-pressed={category === value}
             className={`rounded-[9px] p-2.5 text-sm font-semibold ${category === value ? "bg-accent text-accent-ink" : ""}`}
             onClick={() => edit({ category: value })}
           >
@@ -204,7 +224,8 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
         <span className="block text-xs text-muted mb-1.5">Photo (optional)</span>
         <button
           type="button"
-          className="flex w-full items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left"
+          className="flex w-full items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left disabled:opacity-50"
+          disabled={photoBusy}
           onClick={() => (photo ? setPhoto(null) : fileRef.current?.click())}
         >
           {photo ? (
@@ -219,8 +240,8 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
             </span>
           )}
           <span>
-            <b className="block text-sm">{photo ? "Photo added" : "Add photo"}</b>
-            <small className="text-xs text-muted">{photo ? "Tap to remove" : "Take one or choose from library"}</small>
+            <b className="block text-sm">{photoBusy ? "Preparing photo…" : photo ? "Photo added" : "Add photo"}</b>
+            <small className="text-xs text-muted">{photoBusy ? "One moment" : photo ? "Tap to remove" : "Take one or choose from library"}</small>
           </span>
         </button>
         <input
@@ -234,10 +255,13 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
             e.target.value = "";
             if (!file) return;
             setPhotoError(false);
+            setPhotoBusy(true);
             try {
               setPhoto(await shrinkPhoto(file));
             } catch {
               setPhotoError(true);
+            } finally {
+              setPhotoBusy(false);
             }
           }}
         />
@@ -264,9 +288,14 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
         />
       </label>
 
-      <button className="btn-primary w-full" disabled={busy || !name.trim() || primary.length === 0} onClick={create}>
+      <button className="btn-primary w-full" disabled={busy || photoBusy || !name.trim() || primary.length === 0} onClick={create}>
         {busy ? "Creating…" : "Create exercise"}
       </button>
+      {saveError && (
+        <p className="text-sm text-warn mt-2 text-center" role="alert">
+          The exercise is saved, but its photo is not. Tap Create exercise to try again, or remove the photo to go on.
+        </p>
+      )}
       {primary.length === 0 && <p className="text-xs text-muted mt-2 text-center">Pick at least one primary muscle.</p>}
     </>
   );

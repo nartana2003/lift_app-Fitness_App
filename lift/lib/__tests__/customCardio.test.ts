@@ -5,7 +5,8 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import Dexie from "dexie";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, type CustomExerciseRow } from "../offline/db";
 import { cardioIds, CARDIO_IDS, isCardio, markCustomCardio, resetCustomCardio, routineTarget, swapTarget, targetLabel } from "../cardio";
 import { cardioWeek } from "../cardioGoal";
@@ -88,6 +89,60 @@ describe("the device's list of the user's own cardio", () => {
     expect(isCardio(MINE)).toBe(false);
   });
 
+  it("two writes in one transaction end as the last one says", async () => {
+    await db.transaction("rw", db.custom_exercises, async () => {
+      await db.custom_exercises.put(own(MINE, "My rower", "cardio"));
+      await db.custom_exercises.update(MINE, { category: "strength" });
+      await db.custom_exercises.put(own(LIFT, "My lift", "strength"));
+      await db.custom_exercises.put(own(LIFT, "My lift", "cardio"));
+    });
+    expect(isCardio(MINE)).toBe(false);
+    expect(isCardio(LIFT)).toBe(true);
+  });
+
+  it("a nested write applies only when the outer transaction commits", async () => {
+    await db
+      .transaction("rw", db.custom_exercises, async () => {
+        await db.transaction("rw", db.custom_exercises, () => db.custom_exercises.put(own(MINE, "My rower", "cardio")));
+        expect(isCardio(MINE)).toBe(false);
+        throw new Error("outer abort");
+      })
+      .catch(() => undefined);
+    expect(await db.custom_exercises.get(MINE)).toBeUndefined();
+    expect(isCardio(MINE)).toBe(false);
+    await db.transaction("rw", db.custom_exercises, async () => {
+      await db.transaction("rw", db.custom_exercises, () => db.custom_exercises.put(own(MINE, "My rower", "cardio")));
+    });
+    expect(isCardio(MINE)).toBe(true);
+  });
+
+  it("clear() (another account taking the device) empties it", async () => {
+    await db.custom_exercises.put(own(MINE, "My rower", "cardio"));
+    await db.custom_exercises.clear();
+    await vi.waitFor(() => expect(isCardio(MINE)).toBe(false));
+  });
+
+  it("follows a write from another tab", async () => {
+    // A second connection to the same database stands in for another tab: its writes run no hooks here.
+    const other = new Dexie(db.name);
+    other.version(db.verno).stores({ custom_exercises: "id, name" });
+    await other.table("custom_exercises").put(own(MINE, "My rower", "cardio"));
+    await vi.waitFor(() => expect(isCardio(MINE)).toBe(true));
+    await other.table("custom_exercises").put(own(MINE, "My rower", "strength"));
+    await vi.waitFor(() => expect(isCardio(MINE)).toBe(false));
+    other.close();
+  });
+
+  it("a failed read when the database opens does not stop it opening", async () => {
+    const table = Object.getPrototypeOf(db.custom_exercises) as { toArray: () => Promise<unknown> };
+    const spy = vi.spyOn(table, "toArray").mockRejectedValueOnce(new Error("read failed"));
+    db.close();
+    await expect(db.open()).resolves.toBe(db);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(await db.custom_exercises.count()).toBe(0);
+  });
+
   it("is loaded from the table when the database opens (after a reload)", async () => {
     await db.custom_exercises.bulkPut([own(MINE, "My rower", "cardio"), own(LIFT, "My lift", "strength")]);
     resetCustomCardio([]);
@@ -135,10 +190,23 @@ describe("own cardio in routines and workouts", () => {
   it("counts toward the weekly cardio goal, once (never doubled)", () => {
     const at = new Date(2026, 9, 13, 9).toISOString();
     const week = cardioWeek(
-      [{ started_at: at, exercises: [{ exercise_id: MINE, sets: [{ duration_sec: 1200, distance_km: 4 }] }, { exercise_id: LIFT, sets: [{ duration_sec: 600 }] }] }],
+      [{ started_at: at, exercises: [{ exercise_id: MINE, sets: [{ duration_sec: 1200, distance_km: 4 }] }, { exercise_id: LIFT, sets: [{ duration_sec: null, distance_km: null }] }] }],
       new Date(2026, 9, 12),
       new Date(2026, 9, 19),
     );
+    expect(week).toEqual({ minutes: 20, km: 4 });
+  });
+
+  it("keeps the minutes of an own cardio exercise that was deleted, by its logged time", async () => {
+    await db.custom_exercises.delete(MINE);
+    expect(isCardio(MINE)).toBe(false);
+    const at = new Date(2026, 9, 13, 9).toISOString();
+    const week = cardioWeek(
+      [{ started_at: at, exercises: [{ exercise_id: MINE, sets: [{ duration_sec: 1200, distance_km: 4 }, { duration_sec: null, distance_km: null }] }, { exercise_id: BENCH, sets: [{ duration_sec: 600 }] }] }],
+      new Date(2026, 9, 12),
+      new Date(2026, 9, 19),
+    );
+    // A built-in strength exercise never counts (regression).
     expect(week).toEqual({ minutes: 20, km: 4 });
   });
 
