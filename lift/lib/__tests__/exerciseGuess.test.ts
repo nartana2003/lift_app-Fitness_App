@@ -94,12 +94,26 @@ describe("guessFromRules", () => {
     ["Reverse flyes", "strength", ["Shoulders"], "Dumbbell"],
     ["Cable glute kickback", "strength", ["Glutes"], "Machine/Cable"],
     ["Hike", "cardio", ["Quads"], "Bodyweight"],
+    ["Close grip bench press", "strength", ["Triceps"], "Barbell"],
+    ["Wide grip pulldown", "strength", ["Lats"], "Machine/Cable"],
+    ["Reverse grip row", "strength", ["Back", "Lats"], "Machine/Cable"],
+    ["Neutral grip pull up", "strength", ["Lats"], "Bodyweight"],
+    ["Skull crushers", "strength", ["Triceps"], "Machine/Cable"],
+    ["Dumbbell flys", "strength", ["Chest"], "Dumbbell"],
+    ["Dead bugs", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Mountain climbers", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Cable pallof press", "strength", ["Abs/Core"], "Machine/Cable"],
+    ["Landmine press", "strength", ["Shoulders"], "Barbell"],
+    ["Hanging knee raises", "strength", ["Abs/Core"], "Bodyweight"],
+    ["Wall sit", "strength", ["Quads"], "Bodyweight"],
   ] as const)("%s", (name, category, primary, equipment) => {
     expect(guessFromRules(name)).toMatchObject({ category, primary, equipment });
   });
 
   it("knows nothing about a name with no keyword", () => {
     expect(guessFromRules("Zzz mystery move")).toBeNull();
+    // "grip" is a modifier, never forearms on its own.
+    expect(guessFromRules("Grip trainer")).toBeNull();
     expect(guessFromRules("")).toBeNull();
     // "run" inside another word is not running.
     expect(guessFromRules("Brunch")).toBeNull();

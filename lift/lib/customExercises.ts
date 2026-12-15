@@ -6,7 +6,7 @@ import { enqueue } from "./offline/sync";
 
 export const isCustomId = (id: string) => id.startsWith("custom-");
 
-export async function createCustomExercise(input: {
+type CustomExerciseInput = {
   name: string;
   muscle_groups?: MuscleGroup[];
   secondary_groups?: MuscleGroup[];
@@ -17,10 +17,17 @@ export async function createCustomExercise(input: {
   /** The source video's thumbnail (https), shown as the exercise picture. */
   thumbnail_url?: string | null;
   instructions?: string[];
-}): Promise<CustomExerciseRow> {
+};
+
+export const createCustomExercise = (input: CustomExerciseInput) => saveCustomExercise(`custom-${uuid()}`, input);
+
+/** Save new details over one of the user's own exercises (same id), e.g. when the New exercise form retries. */
+export const updateCustomExercise = (id: string, input: CustomExerciseInput) => saveCustomExercise(id, input);
+
+async function saveCustomExercise(id: string, input: CustomExerciseInput): Promise<CustomExerciseRow> {
   const name = input.name.trim();
   const row: CustomExerciseRow = {
-    id: `custom-${uuid()}`,
+    id,
     name,
     muscle_groups: input.muscle_groups ?? [],
     secondary_groups: input.secondary_groups ?? [],
@@ -45,7 +52,7 @@ export async function createCustomExercise(input: {
 }
 
 /** Find an existing custom exercise by name (case-insensitive) or create it. */
-export async function ensureCustomExercise(name: string, extra: Omit<Parameters<typeof createCustomExercise>[0], "name"> = {}) {
+export async function ensureCustomExercise(name: string, extra: Omit<CustomExerciseInput, "name"> = {}) {
   const existing = (await db.custom_exercises.toArray()).find((e) => e.name.toLowerCase() === name.trim().toLowerCase());
   return existing ?? createCustomExercise({ name, ...extra });
 }

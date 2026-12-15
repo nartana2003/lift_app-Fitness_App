@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { fetchLinkDetails, fetchLinkThumbnail } from "@/components/routines/SaveFromLink";
 import { loadCatalogue } from "@/lib/catalogue";
-import { createCustomExercise } from "@/lib/customExercises";
+import { createCustomExercise, updateCustomExercise } from "@/lib/customExercises";
 import { saveExerciseMedia, shrinkPhoto } from "@/lib/exerciseMedia";
 import { guessExercise, type ExerciseGuess } from "@/lib/exerciseGuess";
 import { EQUIPMENT, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
@@ -60,21 +60,19 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
     setBusy(true);
     setSaveError(false);
     try {
-      let id = savedId;
-      if (!id) {
-        const link = video.trim();
-        const ex = await createCustomExercise({
-          name,
-          category: details.category,
-          muscle_groups: details.primary,
-          secondary_groups: details.secondary,
-          equipment: details.equipment,
-          video_url: link || undefined,
-          thumbnail_url: link ? await fetchLinkThumbnail(link) : null,
-          instructions: [],
-        });
-        id = ex.id;
-      }
+      const link = video.trim();
+      const input = {
+        name,
+        category: details.category,
+        muscle_groups: details.primary,
+        secondary_groups: details.secondary,
+        equipment: details.equipment,
+        video_url: link || undefined,
+        thumbnail_url: link ? await fetchLinkThumbnail(link) : null,
+        instructions: [],
+      };
+      // A retry after a failed photo save updates the exercise already saved, with any edits since.
+      const id = (savedId ? await updateCustomExercise(savedId, input) : await createCustomExercise(input)).id;
       // Kept as the exercise's own photo, so it can be changed or removed on its page.
       if (photo) {
         try {
@@ -226,7 +224,11 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
           type="button"
           className="flex w-full items-center gap-3 rounded-xl border border-dashed border-border p-3 text-left disabled:opacity-50"
           disabled={photoBusy}
-          onClick={() => (photo ? setPhoto(null) : fileRef.current?.click())}
+          onClick={() => {
+            if (!photo) return fileRef.current?.click();
+            setPhoto(null);
+            setSaveError(false);
+          }}
         >
           {photo ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -293,7 +295,7 @@ export function NewExerciseForm({ onCreated }: { onCreated: (id: string) => void
       </button>
       {saveError && (
         <p className="text-sm text-warn mt-2 text-center" role="alert">
-          The exercise is saved, but its photo is not. Tap Create exercise to try again, or remove the photo to go on.
+          The exercise is saved, but its photo is not. Tap Create exercise to try again (your changes are kept), or remove the photo to go on.
         </p>
       )}
       {primary.length === 0 && <p className="text-xs text-muted mt-2 text-center">Pick at least one primary muscle.</p>}

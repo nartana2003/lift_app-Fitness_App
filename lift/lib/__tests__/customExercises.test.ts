@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
 import { tiktokUrl } from "../muscles";
-import { createCustomExercise, deleteCustomExercise, ensureCustomExercise, isCustomId } from "../customExercises";
+import { createCustomExercise, deleteCustomExercise, ensureCustomExercise, isCustomId, updateCustomExercise } from "../customExercises";
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
@@ -57,6 +57,19 @@ describe("creating custom exercises", () => {
     expect(await db.custom_exercises.get(row.id)).toMatchObject({ category: "cardio", secondary_groups: ["Biceps"] });
     const [queued] = await db.outbox.toArray();
     expect(queued.row).toMatchObject({ id: row.id, category: "cardio", secondary_groups: ["Biceps"] });
+  });
+
+  it("updateCustomExercise saves new details over the same id and queues them", async () => {
+    const row = await createCustomExercise({ name: "Curl", muscle_groups: ["Biceps"] });
+    const next = await updateCustomExercise(row.id, { name: " Renamed curl ", category: "cardio", muscle_groups: ["Forearms"], equipment: "Dumbbell" });
+    expect(next).toMatchObject({ id: row.id, name: "Renamed curl", category: "cardio", muscle_groups: ["Forearms"], equipment: "Dumbbell", tiktok_url: tiktokUrl("Renamed curl") });
+    expect(await db.custom_exercises.count()).toBe(1);
+    expect(await db.custom_exercises.get(row.id)).toEqual(next);
+    const queued = await db.outbox.orderBy("seq").toArray();
+    expect(queued.map((o) => [o.op, o.row.id, o.row.name])).toEqual([
+      ["upsert", row.id, "Curl"],
+      ["upsert", row.id, "Renamed curl"],
+    ]);
   });
 
   it("gives every exercise its own id", async () => {
