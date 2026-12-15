@@ -131,7 +131,7 @@ function GoalsInfo() {
       className="text-lg font-bold"
       note="10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size."
       sourceUrl={SOURCE_URL}
-      sourceLabel="Link, source: American College of Sports Medicine, 2026"
+      sourceLabel="American College of Sports Medicine, 2026"
     />
   );
 }

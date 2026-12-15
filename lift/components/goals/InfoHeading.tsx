@@ -17,7 +17,7 @@ export function InfoHeading({
   className: string;
   note: ReactNode;
   sourceUrl: string;
-  /** aria-label of the "Link" anchor. */
+  /** Source name, shown as the link text. */
   sourceLabel: string;
 }) {
   const id = useId();
@@ -64,8 +64,8 @@ export function InfoHeading({
           {note}
           <p className="mt-1.5 text-xs text-muted">
             Source:{" "}
-            <a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={sourceLabel} className="underline">
-              Link
+            <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="underline">
+              {sourceLabel}
             </a>
           </p>
         </div>

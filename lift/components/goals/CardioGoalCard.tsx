@@ -38,7 +38,7 @@ export function CardioGoalCard({ workouts }: { workouts: WorkoutLite[] }) {
           className="text-base font-bold"
           note="Aim for 150+ minutes of moderate cardio a week. Running and rope jumping count double."
           sourceUrl={SOURCE_URL}
-          sourceLabel="Link, source: World Health Organization guidelines, 2020"
+          sourceLabel="World Health Organization guidelines, 2020"
         />
         {draft === null && (
           <button type="button" className={EDIT_PILL} aria-label="Edit cardio goal" onClick={() => setDraft(String(goal))}>

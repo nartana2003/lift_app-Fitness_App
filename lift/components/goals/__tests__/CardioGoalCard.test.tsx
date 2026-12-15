@@ -67,21 +67,22 @@ describe("CardioGoalCard", () => {
     expect((bar.firstElementChild as HTMLElement).style.width).toBe("100%");
   });
 
-  it("info icon opens the WHO note with an underlined Link only", () => {
+  it("info icon opens the WHO note with the source name as an underlined link", () => {
     render(<CardioGoalCard workouts={[]} />);
     const btn = screen.getByRole("button", { name: "About Cardio goal" });
     expect(btn).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(btn);
     const note = screen.getByRole("note");
     expect(note).toHaveTextContent(TEXT);
-    const link = screen.getByRole("link", { name: "Link, source: World Health Organization guidelines, 2020" });
+    const link = screen.getByRole("link", { name: "World Health Organization guidelines, 2020" });
     expect(note).toContainElement(link);
-    expect(link).toHaveTextContent(/^Link$/);
+    expect(link).toHaveTextContent(/^World Health Organization guidelines, 2020$/);
+    expect(link).not.toHaveAttribute("aria-label");
     expect(link).toHaveClass("underline");
     expect(link).toHaveAttribute("href", "https://doi.org/10.1136/bjsports-2020-102955");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    expect(link.parentElement).toHaveTextContent(/^Source: Link$/);
+    expect(link.parentElement).toHaveTextContent(/^Source: World Health Organization guidelines, 2020$/);
     expect(link.parentElement).not.toHaveClass("underline");
     expect(btn.getAttribute("aria-controls")).toBe(note.id);
     fireEvent.keyDown(document, { key: "Escape" });

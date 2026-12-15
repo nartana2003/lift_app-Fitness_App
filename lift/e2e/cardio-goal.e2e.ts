@@ -80,8 +80,8 @@ test("the info note cites the WHO guidelines", async ({ page }) => {
   await c.getByRole("button", { name: "About Cardio goal" }).click();
   const note = c.getByRole("note");
   await expect(note).toContainText("Aim for 150+ minutes of moderate cardio a week. Running and rope jumping count double.");
-  const link = note.getByRole("link", { name: "Link, source: World Health Organization guidelines, 2020" });
-  await expect(link).toHaveText("Link");
+  const link = note.getByRole("link", { name: "World Health Organization guidelines, 2020" });
+  await expect(link).toHaveText("World Health Organization guidelines, 2020");
   await expect(link).toHaveAttribute("href", "https://doi.org/10.1136/bjsports-2020-102955");
   await page.keyboard.press("Escape");
   await expect(note).toHaveCount(0);
