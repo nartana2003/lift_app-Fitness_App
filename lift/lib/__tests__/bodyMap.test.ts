@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MUSCLE_GROUPS } from "../muscles";
-import { bodyMapData, GROUP_MAP, intensityLevel } from "../bodyMap";
+import { bodyMapData, GROUP_MAP, intensityLevel, monthSetsPerWeek } from "../bodyMap";
 
 describe("body map", () => {
   it("every muscle group is mapped", () => {
@@ -8,16 +8,34 @@ describe("body map", () => {
   });
 
   it("shade levels by sets", () => {
-    expect([0, 1, 3, 4, 7, 8, 11, 12, 30].map(intensityLevel)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4]);
+    expect([0, 1, 3.9, 4, 9.9, 10, 14.9, 15, 30].map(intensityLevel)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4]);
   });
 
   it("only returns muscles for the requested side, repeated by shade level", () => {
     const sets = { Chest: 9, Glutes: 5, Quads: 0 };
     const front = bodyMapData(sets, "anterior");
-    expect(front).toHaveLength(3); // chest at level 3
+    expect(front).toHaveLength(2); // chest at level 2
     expect(front.every((d) => d.muscles.includes("chest"))).toBe(true);
     const back = bodyMapData(sets, "posterior");
     expect(back).toHaveLength(2); // glutes at level 2
     expect(back[0].muscles).toEqual(["gluteal"]);
+  });
+
+  it("scales a past month by its full length (28, 30, 31 days)", () => {
+    const at = (m: number) => monthSetsPerWeek({ Chest: 28 }, new Date(2025, m, 1), new Date(2026, 5, 15)).Chest;
+    expect(at(1)).toBeCloseTo(7); // Feb 2025, 28 days
+    expect(at(3)).toBeCloseTo(28 / (30 / 7)); // Apr, 30 days
+    expect(at(0)).toBeCloseTo(28 / (31 / 7)); // Jan, 31 days
+  });
+
+  it("scales the current month by days elapsed including today", () => {
+    const r = monthSetsPerWeek({ Chest: 10 }, new Date(2026, 5, 1), new Date(2026, 5, 10));
+    expect(r.Chest).toBeCloseTo(7);
+    expect(intensityLevel(r.Chest)).toBe(2);
+  });
+
+  it("month cut-offs for a 30 day month land near 17, 43 and 64 sets", () => {
+    const lvl = (n: number) => intensityLevel(monthSetsPerWeek({ A: n }, new Date(2025, 3, 1), new Date(2026, 5, 15)).A);
+    expect([0, 16, 18, 42, 43, 63, 65].map(lvl)).toEqual([0, 1, 2, 2, 3, 3, 4]);
   });
 });

@@ -26,9 +26,24 @@ export const GROUP_MAP: Record<MuscleGroup, { view: BodyView; muscles: Muscle[] 
 /** Light → dark shades; the library picks `colors[frequency - 1]`. */
 export const INTENSITY_COLORS = ["#9ca3af", "#6b7280", "#374151", "#111111"];
 
-/** 1–4 shade for a number of sets (0 = not worked). */
-export function intensityLevel(sets: number): number {
-  return sets <= 0 ? 0 : sets < 4 ? 1 : sets < 8 ? 2 : sets < 12 ? 3 : 4;
+/**
+ * 1-4 shade for sets per week (0 = not worked). 10 sets per muscle per week is the ACSM 2026
+ * position stand figure and matches the Weekly goals target; the lower cut-off of 4 and the top
+ * cut-off of 15 are conventions, not published thresholds.
+ */
+export function intensityLevel(setsPerWeek: number): number {
+  return setsPerWeek <= 0 ? 0 : setsPerWeek < 4 ? 1 : setsPerWeek < 10 ? 2 : setsPerWeek < 15 ? 3 : 4;
+}
+
+/**
+ * Month sets scaled to sets per week. A past month uses its full length; the current month uses
+ * the days elapsed so far (including today) so early days do not look low.
+ */
+export function monthSetsPerWeek(setsByGroup: Record<string, number>, monthStart: Date, now: Date): Record<string, number> {
+  const daysInMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0).getDate();
+  const isCurrent = monthStart.getFullYear() === now.getFullYear() && monthStart.getMonth() === now.getMonth();
+  const days = isCurrent ? Math.min(now.getDate(), daysInMonth) : daysInMonth;
+  return Object.fromEntries(Object.entries(setsByGroup).map(([g, n]) => [g, n / (days / 7)]));
 }
 
 /**

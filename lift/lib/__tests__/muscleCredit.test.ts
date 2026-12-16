@@ -53,7 +53,7 @@ describe("fmtSets", () => {
 
 describe("fractional sets elsewhere", () => {
   it("body map shade levels hold at the boundaries with half sets", () => {
-    expect([0.5, 3.5, 4, 7.5, 8, 11.5, 12].map(intensityLevel)).toEqual([1, 1, 2, 2, 3, 3, 4]);
+    expect([0.5, 3.5, 4, 9.5, 10, 14.5, 15].map(intensityLevel)).toEqual([1, 1, 2, 2, 3, 3, 4]);
   });
 
   it("goal status is met only when done reaches the target", () => {

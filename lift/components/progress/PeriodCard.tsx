@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { BodyMap } from "@/components/MuscleIcon";
+import { monthSetsPerWeek } from "@/lib/bodyMap";
 import { useCatalogue } from "@/lib/catalogue";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
 import { fmtSets } from "@/lib/muscleCredit";
@@ -26,7 +27,7 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
   const [mode, setMode] = useState<"week" | "month">("week");
   const { get } = useCatalogue();
 
-  const { cur, prev, title, sub } = useMemo(() => {
+  const { cur, prev, title, sub, perWeek } = useMemo(() => {
     const now = new Date();
     // Primary muscles get a full set, secondary ones half (lib/muscleCredit.ts).
     const muscleOf = (id: string) => get(id);
@@ -38,6 +39,7 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
         prev: periodStats(workouts, prevFrom, from, muscleOf),
         title: "This week",
         sub: `Week ${isoWeek(from)}`,
+        perWeek: null,
       };
     }
     const from = startOfMonth(now);
@@ -47,6 +49,7 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
       prev: periodStats(workouts, prevFrom, from, muscleOf),
       title: "This month",
       sub: from.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+      perWeek: true,
     };
   }, [workouts, mode, weekStart, get]);
 
@@ -73,7 +76,7 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
       </div>
 
       <div className="my-4">
-        <BodyMap setsByGroup={cur.sets_by_muscle} />
+        <BodyMap setsByGroup={perWeek ? monthSetsPerWeek(cur.sets_by_muscle, startOfMonth(new Date()), new Date()) : cur.sets_by_muscle} />
         <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-muted">
           Less
           {["#9ca3af", "#6b7280", "#374151", "#111111"].map((c) => (
