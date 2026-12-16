@@ -139,6 +139,59 @@ describe("deleting", () => {
   });
 });
 
+describe("deleting an exercise used elsewhere", () => {
+  const routine = { id: "r1", name: "Push", day_label: null, source: "manual", kind: "routine", source_url: null, platform: null, thumbnail_url: null, creator: null, notes: null, created_at: "2026-12-01T00:00:00.000Z" } as const;
+  const re = (id: string, exercise_id: string, position: number) => ({ id, routine_id: "r1", exercise_id, position, target_sets: 3, target_reps: "8-12" });
+
+  it("removes it from routines, closes the gap and queues the changes", async () => {
+    const row = await createCustomExercise({ name: "Temp" });
+    await db.routines.put({ ...routine });
+    await db.routine_exercises.bulkPut([re("a", "Barbell_Squat", 0), re("b", row.id, 1), re("c", "Barbell_Deadlift", 2)]);
+    await db.outbox.clear();
+    await deleteCustomExercise(row.id);
+    const left = (await db.routine_exercises.toArray()).sort((x, y) => x.position - y.position);
+    expect(left.map((r) => [r.id, r.position])).toEqual([["a", 0], ["c", 1]]);
+    const queued = await db.outbox.toArray();
+    expect(queued.some((q) => q.table === "routine_exercises" && q.op === "delete" && q.row.id === "b")).toBe(true);
+    expect(queued.some((q) => q.table === "routine_exercises" && q.op === "upsert" && q.row.id === "c" && q.row.position === 1)).toBe(true);
+    expect(queued.some((q) => q.table === "routine_exercises" && q.row.id === "a")).toBe(false);
+  });
+
+  it("queues the exercise delete after every routine change, since the server keeps a reference without cascade", async () => {
+    const row = await createCustomExercise({ name: "Temp" });
+    await db.routine_exercises.bulkPut([re("a", row.id, 0), re("b", "Barbell_Squat", 1)]);
+    await db.outbox.clear();
+    await deleteCustomExercise(row.id);
+    const queued = (await db.outbox.orderBy("seq").toArray()).map((q) => `${q.table}:${q.op}`);
+    expect(queued).toEqual(["routine_exercises:delete", "routine_exercises:upsert", "exercises:delete"]);
+  });
+
+  it("leaves routines that do not use it alone", async () => {
+    const row = await createCustomExercise({ name: "Temp" });
+    await db.routine_exercises.put(re("a", "Barbell_Squat", 0));
+    await db.outbox.clear();
+    await deleteCustomExercise(row.id);
+    expect(await db.routine_exercises.count()).toBe(1);
+    expect((await db.outbox.toArray()).filter((q) => q.table === "routine_exercises")).toEqual([]);
+  });
+
+  it("removes it from the workout in progress and keeps the other exercises", async () => {
+    const row = await createCustomExercise({ name: "Temp" });
+    const ex = (id: string, exercise_id: string) => ({ id, exercise_id, sets: [] });
+    await db.active.put({ key: "active", id: "w", started_at: "2026-12-16T09:00:00.000Z", routine_id: "r1", name: "Push", exercises: [ex("1", "Barbell_Squat"), ex("2", row.id)] });
+    await deleteCustomExercise(row.id);
+    expect((await db.active.get("active"))?.exercises.map((e) => e.id)).toEqual(["1"]);
+  });
+
+  it("works with no workout in progress and keeps finished workouts", async () => {
+    const row = await createCustomExercise({ name: "Temp" });
+    await db.workout_exercises.put({ id: "we", workout_id: "w", exercise_id: row.id, position: 0 });
+    await deleteCustomExercise(row.id);
+    expect(await db.active.get("active")).toBeUndefined();
+    expect(await db.workout_exercises.get("we")).toBeDefined();
+  });
+});
+
 describe("thumbnail", () => {
   it("becomes the exercise picture", async () => {
     const row = await createCustomExercise({ name: "Clip", thumbnail_url: "https://img.example.com/t.jpg" });
