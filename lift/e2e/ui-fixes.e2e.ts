@@ -21,16 +21,14 @@ test("Routines view: title, + in the header, all muscle chips, delete from the t
   await page.getByRole("button", { name: "Create routine" }).click();
   await expect(page.getByText(NAME)).toBeVisible();
 
-  // Same muscle row as the Exercises view: Favorites, then every muscle group in the same order.
-  // The Exercises view also has a Cardio tab after Favorites (issue #7); it filters by exercise
-  // category, not muscle, so it is not on the Routines row.
+  // Same row as the Exercises view: Favorites, Cardio, then every muscle group in the same order.
   const routineChips = await page.getByRole("group", { name: "Filter by muscle" }).getByRole("button").allInnerTexts();
   await page.getByRole("radio", { name: "Exercises" }).click();
   await expect(page.getByPlaceholder("Search for exercises")).toBeVisible();
   const exerciseChips = await page.locator("button[aria-pressed]").allInnerTexts();
   expect(exerciseChips.slice(0, 2)).toEqual(["Favorites", "Cardio"]);
-  expect(routineChips).toEqual(["Favorites", ...exerciseChips.slice(2)]);
-  expect(routineChips).toHaveLength(17); // Favorites and the 16 muscle groups
+  expect(routineChips).toEqual(exerciseChips);
+  expect(routineChips).toHaveLength(18); // Favorites, Cardio and the 16 muscle groups
   await expect(page.getByRole("heading", { name: "Exercises", exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Routines" }).click();
 

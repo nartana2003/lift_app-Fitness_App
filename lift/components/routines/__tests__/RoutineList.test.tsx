@@ -125,7 +125,7 @@ describe("RoutineList menu and filters", () => {
     render(<RoutineList />);
     await screen.findByText("Push day");
     const chips = within(screen.getByRole("group", { name: "Filter by muscle" })).getAllByRole("button");
-    expect(chips).toHaveLength(MUSCLE_GROUPS.length + 1); // plus Favorites
+    expect(chips).toHaveLength(MUSCLE_GROUPS.length + 2); // plus Favorites and Cardio
   });
 
   it("bookmarks a routine and the Favorites chip shows only bookmarked routines", async () => {
@@ -310,6 +310,22 @@ describe("RoutineList search and layout", () => {
     expect(screen.queryByText("Push day")).not.toBeInTheDocument();
     fireEvent.click(chest);
     expect(chest).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("RoutineList cardio filter", () => {
+  it("keeps only routines with a cardio exercise", async () => {
+    await seed([routine("r1", "Push day", "2026-01-01"), routine("r2", "Run day", "2026-01-02")]);
+    await db.routine_exercises.put({ ...rex("r2"), id: "r2-run", exercise_id: "Running_Treadmill" });
+    render(<RoutineList />);
+    await screen.findByText("Push day");
+    const cardio = screen.getByRole("button", { name: /Cardio/ });
+    fireEvent.click(cardio);
+    expect(cardio).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Push day")).not.toBeInTheDocument();
+    expect(screen.getByText("Run day")).toBeInTheDocument();
+    fireEvent.click(cardio);
+    expect(screen.getByText("Push day")).toBeInTheDocument();
   });
 });
 

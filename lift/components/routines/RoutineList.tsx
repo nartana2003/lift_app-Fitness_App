@@ -10,8 +10,9 @@ import { useSplit, type Split } from "@/lib/splits";
 import { routinesForDay, splitDayIds, unassignedRoutines } from "@/lib/splitRoutines";
 import { startWorkout } from "@/lib/workout";
 import { db } from "@/lib/offline/db";
+import { isCardio } from "@/lib/cardio";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
-import { FAVORITES, MuscleTab, shortName } from "../ExerciseBrowser";
+import { CARDIO, FAVORITES, MuscleTab, shortName } from "../ExerciseBrowser";
 import { useFavorites } from "@/lib/favorites";
 import { MuscleIcon } from "../MuscleIcon";
 import { RoutineMenu } from "./RoutineMenu";
@@ -98,12 +99,16 @@ export function RoutineList() {
 
   if (!routines) return null;
 
+  // Cardio is not a muscle: a routine counts as cardio when it has a cardio exercise, as on the Exercises tab.
   const musclesOf = (r: (typeof routines)[number]) => [
-    ...new Set(r.exercises.flatMap((e) => get(e.exercise_id)?.muscle_groups ?? [])),
+    ...new Set([
+      ...r.exercises.flatMap((e) => get(e.exercise_id)?.muscle_groups ?? []),
+      ...(r.exercises.some((e) => isCardio(e.exercise_id, get(e.exercise_id)?.category)) ? [CARDIO] : []),
+    ]),
   ];
   const platformChips = platformsIn(routines);
   // Same muscle row as the Exercises view, so every group is there to filter by.
-  const muscleChips: string[] = [...MUSCLE_GROUPS];
+  const muscleChips: string[] = [CARDIO, ...MUSCLE_GROUPS];
   // A chosen chip that no longer exists (its routines were deleted) stops filtering.
   const active: RoutineFilter = {
     platform: filter.platform !== null && platformChips.includes(filter.platform) ? filter.platform : null,
@@ -218,7 +223,12 @@ export function RoutineList() {
                     <path d="M6 3h12v18l-6-4-6 4z" strokeLinejoin="round" />
                   </svg>
                 </MuscleTab>
-                {muscleChips.map((m) => (
+                <MuscleTab label={CARDIO} active={active.muscle === CARDIO} onClick={() => pickMuscle(CARDIO)}>
+                  <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 12h4l2-5 4 10 2-5h6" />
+                  </svg>
+                </MuscleTab>
+                {MUSCLE_GROUPS.map((m) => (
                   <MuscleTab key={m} label={shortName(m)} active={active.muscle === m} onClick={() => pickMuscle(m)}>
                     <MuscleIcon muscle={m as MuscleGroup} className="h-16" />
                   </MuscleTab>
