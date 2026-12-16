@@ -26,9 +26,23 @@ export const GROUP_MAP: Record<MuscleGroup, { view: BodyView; muscles: Muscle[] 
 /** Light → dark shades; the library picks `colors[frequency - 1]`. */
 export const INTENSITY_COLORS = ["#9ca3af", "#6b7280", "#374151", "#111111"];
 
-/** 1–4 shade for a number of sets (0 = not worked). */
-export function intensityLevel(sets: number): number {
-  return sets <= 0 ? 0 : sets < 4 ? 1 : sets < 8 ? 2 : sets < 12 ? 3 : 4;
+/**
+ * 1–4 shade for sets per week (0 = not worked). The 10 is the ACSM 2026 weekly target and matches
+ * the Weekly goals card; the lower cut-off of 4 and the top cut-off of 15 are conventions, not
+ * published thresholds (15 keeps the darkest shade reachable).
+ */
+export function intensityLevel(setsPerWeek: number): number {
+  return setsPerWeek <= 0 ? 0 : setsPerWeek < 4 ? 1 : setsPerWeek < 10 ? 2 : setsPerWeek < 15 ? 3 : 4;
+}
+
+/**
+ * Weeks to divide a month's sets by: days in the month / 7, or days elapsed so far (including
+ * today) / 7 for the current month.
+ */
+export function weeksInMonth(monthStart: Date, now: Date = new Date()): number {
+  const daysInMonth = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0).getDate();
+  const sameMonth = now.getFullYear() === monthStart.getFullYear() && now.getMonth() === monthStart.getMonth();
+  return (sameMonth ? now.getDate() : daysInMonth) / 7;
 }
 
 /**
