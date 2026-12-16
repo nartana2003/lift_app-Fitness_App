@@ -6,7 +6,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import { usePreferred } from "@/lib/favorites";
 import { allTargets, useGoals } from "@/lib/goals";
-import { addDays, daysLeftInWeek, goalProgress, startOfWeek, type GoalProgress } from "@/lib/stats";
+import { addDays, addMonths, daysLeftInWeek, goalProgress, monthTargets, startOfMonth, startOfWeek, type GoalProgress } from "@/lib/stats";
 import { periodStats, type WorkoutLite } from "@/lib/progress";
 import { useSettings } from "@/lib/settings";
 import { getEquipment } from "@/lib/equipment";
@@ -20,8 +20,12 @@ import { addExercises, getActive } from "@/lib/workout";
 import { applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
-/** Done vs target sets per muscle this week, with a plan for what's behind. */
-export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
+/**
+ * Done vs target sets per muscle, following the Progress Week/Month toggle. Week adds the
+ * projection and a plan for what's behind; Month shows the month's sets against a scaled target.
+ */
+export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: WorkoutLite[]; mode?: "week" | "month" }) {
+  const month = mode === "month";
   const goals = useGoals();
   const { weekStart } = useSettings();
   const { get, exercises } = useCatalogue();
@@ -34,11 +38,15 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
   const ready = !!preferred && !!equipment && !!routines && !!planned;
 
   const rows = useMemo(() => {
-    const from = startOfWeek(new Date(), weekStart);
+    const now = new Date();
+    const weekFrom = startOfWeek(now, weekStart);
+    const monthFrom = startOfMonth(now);
+    const [a, b] = month ? [monthFrom, addMonths(monthFrom, 1)] : [weekFrom, addDays(weekFrom, 7)];
     // Primary muscles get a full set, secondary ones half (lib/muscleCredit.ts).
-    const stats = periodStats(workouts, from, addDays(from, 7), (id) => get(id));
-    return goalProgress(stats.sets_by_muscle, allTargets(goals));
-  }, [workouts, goals, weekStart, get]);
+    const stats = periodStats(workouts, a, b, (id) => get(id));
+    const targets = allTargets(goals);
+    return goalProgress(stats.sets_by_muscle, month ? monthTargets(targets, now) : targets);
+  }, [workouts, goals, weekStart, get, month]);
 
   const daysLeft = daysLeftInWeek(new Date(), weekStart);
   const met = rows.filter((r) => r.status === "met").length;
@@ -51,7 +59,7 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
 
   const days = daysLeftKeys(weekStart);
   const sessionsDone = sessionsThisWeek(workouts, weekStart);
-  const plan = planCatchUp({
+  const plan = month ? null : planCatchUp({
     behind: focusFirst.filter((r) => isMuscleName(r.muscle)).map((r) => ({ muscle: r.muscle as MuscleGroup, remaining: r.remaining })),
     days,
     planned: planned ?? [],
@@ -67,7 +75,7 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
 
   // Sets still to come this week: what the planned routines cover plus the catch-up additions.
   const projected = new Map<string, number>();
-  if (ready && !plan.noSessionsLeft) {
+  if (plan && ready && !plan.noSessionsLeft) {
     for (const c of plan.covered) projected.set(c.muscle, (projected.get(c.muscle) ?? 0) + c.sets);
     for (const a of plan.additions) projected.set(a.muscle, (projected.get(a.muscle) ?? 0) + a.sets);
   }
@@ -76,12 +84,13 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
     <section className="card p-4">
       <div className="flex items-start justify-between gap-2 mb-3">
         <div>
-          <GoalsInfo />
+          <GoalsInfo month={month} />
           <p className="text-xs text-muted">
-            {met} of {rows.length} muscles met · {daysLeft} day{daysLeft === 1 ? "" : "s"} left this week
+            {met} of {rows.length} muscles met
+            {!month && ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left this week`}
           </p>
         </div>
-        <Link href="/profile" className={EDIT_PILL} aria-label="Edit weekly goals">
+        <Link href="/profile" className={EDIT_PILL} aria-label={month ? "Edit monthly goals" : "Edit weekly goals"}>
           Edit
         </Link>
       </div>
@@ -105,8 +114,8 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
         ))}
       </ul>
 
-      {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All weekly targets are met.</p>}
-      {focusFirst.length > 0 && (
+      {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All {month ? "monthly" : "weekly"} targets are met.</p>}
+      {plan && focusFirst.length > 0 && (
         <>
           <h3 className="font-semibold mt-5 mb-1">Catch up</h3>
           {!ready ? null : plan.noSessionsLeft ? (
@@ -131,12 +140,12 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
 const SOURCE_URL = "https://doi.org/10.1249/MSS.0000000000003897";
 
 /** The card heading with an info icon that opens a short note on how goals are tracked. */
-function GoalsInfo() {
+function GoalsInfo({ month }: { month: boolean }) {
   return (
     <InfoHeading
-      title="Weekly goals"
+      title={month ? "Monthly goals" : "Weekly goals"}
       className="text-lg font-bold"
-      note="10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size."
+      note={`10+ sets per muscle each week is a good target. Yours adjusts to your goal, experience, days and muscle size.${month ? " The monthly target is the weekly one scaled to the days in the month." : ""}`}
       sourceUrl={SOURCE_URL}
       sourceLabel="American College of Sports Medicine, 2026"
     />

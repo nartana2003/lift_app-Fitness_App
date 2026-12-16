@@ -1,11 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { BodyMap } from "@/components/MuscleIcon";
 import { monthSetsPerWeek } from "@/lib/bodyMap";
 import { useCatalogue } from "@/lib/catalogue";
-import { MUSCLE_GROUPS } from "@/lib/muscles";
-import { fmtSets } from "@/lib/muscleCredit";
 import { isoWeek, periodStats, type WorkoutLite } from "@/lib/progress";
 import { addDays, addMonths, compare, formatDuration, startOfMonth, startOfWeek, type Delta } from "@/lib/stats";
 import { fmtVolume, type Unit } from "@/lib/units";
@@ -22,9 +20,10 @@ function DeltaTag({ d, fmt }: { d: Delta; fmt: (n: number) => string }) {
   );
 }
 
-/** "This week" / "This month": body map, comparison with the previous period, sets per muscle. */
-export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLite[]; unit: Unit; weekStart: 0 | 1 }) {
-  const [mode, setMode] = useState<"week" | "month">("week");
+/** "This week" / "This month": body map and comparison with the previous period (the muscle list is the goals card). */
+type Mode = "week" | "month";
+
+export function PeriodCard({ workouts, unit, weekStart, mode, onModeChange }: { workouts: WorkoutLite[]; unit: Unit; weekStart: 0 | 1; mode: Mode; onModeChange: (m: Mode) => void }) {
   const { get } = useCatalogue();
 
   const { cur, prev, title, sub, perWeek } = useMemo(() => {
@@ -54,9 +53,6 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
   }, [workouts, mode, weekStart, get]);
 
   const cmp = compare(cur, prev);
-  const sets = Object.entries(cur.sets_by_muscle).sort((a, b) => b[1] - a[1]);
-  const max = Math.max(1, ...sets.map(([, n]) => n));
-  const notHit = MUSCLE_GROUPS.filter((m) => !cur.sets_by_muscle[m]);
 
   return (
     <section className="card p-4">
@@ -67,7 +63,7 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
         </div>
         <Segmented
           value={mode}
-          onChange={setMode}
+          onChange={onModeChange}
           options={[
             { value: "week", label: "Week" },
             { value: "month", label: "Month" },
@@ -104,36 +100,6 @@ export function PeriodCard({ workouts, unit, weekStart }: { workouts: WorkoutLit
         </div>
       </div>
       <p className="text-[11px] text-muted mt-1.5 text-center">vs last {mode}</p>
-
-      <h3 className="font-semibold mt-4 mb-2">
-        Muscles hit <span className="text-muted font-normal">· {sets.length} of {MUSCLE_GROUPS.length}</span>
-      </h3>
-      {sets.length === 0 ? (
-        <p className="text-sm text-muted">Nothing logged this {mode} yet.</p>
-      ) : (
-        <ul className="space-y-1.5">
-          {sets.map(([m, n]) => (
-            <li key={m} className="flex items-center gap-2 text-sm">
-              <span className="w-28 shrink-0 truncate">{m}</span>
-              <span className="flex-1 h-2 rounded-full bg-surface-2 overflow-hidden">
-                <span className="block h-full rounded-full bg-accent" style={{ width: `${(n / max) * 100}%` }} />
-              </span>
-              <span className="w-14 text-right text-muted text-xs">{fmtSets(n)} sets</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {notHit.length > 0 && sets.length > 0 && (
-        <>
-          <h3 className="font-semibold mt-4 mb-2">Not hit yet</h3>
-          <div className="flex flex-wrap gap-1.5">
-            {notHit.map((m) => (
-              <span key={m} className="chip text-xs text-muted">{m}</span>
-            ))}
-          </div>
-        </>
-      )}
     </section>
   );
 }

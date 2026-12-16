@@ -353,3 +353,13 @@ describe("daysLeftKeys", () => {
     expect(daysLeftKeys(0, NOW)).toEqual([WED, THU, FRI, "2026-10-17"]);
   });
 });
+
+describe("WeeklyGoalsCard month mode", () => {
+  it("shows Monthly goals against a scaled target, with no catch-up plan", async () => {
+    render(<WeeklyGoalsCard workouts={[]} mode="month" />);
+    expect(await screen.findByRole("heading", { name: "Monthly goals" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Catch up" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Edit monthly goals" })).toHaveAttribute("href", "/profile");
+    expect(screen.getAllByText(/^0\/(\d+)$/)[0].textContent).not.toBe("0/10");
+  });
+});

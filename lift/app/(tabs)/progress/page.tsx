@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
@@ -30,6 +30,7 @@ function ProgressInner() {
   const raw = useSearchParams().get("tab");
   const tab: TabKey = TABS.some((t) => t.key === raw) ? (raw as TabKey) : "progress";
   const { unit, weekStart } = useSettings();
+  const [period, setPeriod] = useState<"week" | "month">("week");
   const workouts = useLiveQuery(() => allWorkouts(), []);
 
   return (
@@ -53,9 +54,9 @@ function ProgressInner() {
         <div className="space-y-3">
           <VolumeChart workouts={workouts} unit={unit} weekStart={weekStart} />
           <MonthCalendar workouts={workouts} unit={unit} weekStart={weekStart} />
-          <PeriodCard workouts={workouts} unit={unit} weekStart={weekStart} />
+          <PeriodCard workouts={workouts} unit={unit} weekStart={weekStart} mode={period} onModeChange={setPeriod} />
           <CardioGoalCard workouts={workouts} />
-          <WeeklyGoalsCard workouts={workouts} />
+          <WeeklyGoalsCard workouts={workouts} mode={period} />
           <PlateauCard />
         </div>
       )}
