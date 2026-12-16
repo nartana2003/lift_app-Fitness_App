@@ -13,6 +13,8 @@ export type Suggestion = {
   reps: number;
   weight: number;
   reason: string;
+  /** Set when a busy week held the weight instead of raising it; the card then shows the reason. */
+  held?: boolean;
 };
 
 export function parseRepRange(s: string | undefined, fallback: RepRange = { min: 8, max: 12 }): RepRange {
@@ -106,6 +108,10 @@ function summarize(s: LoggedSession) {
  * - Without RIR, double progression: the top of the range adds weight, else
  *   add a rep. Weight up resets reps to range.min.
  * Bodyweight and bands (no weight step) progress reps only.
+ * Training-load hold: when the above would raise the weight and `highLoad` names a
+ * muscle with an unusually busy week (lib/trainingLoad.ts), keep last time's top
+ * weight and take the reps of the same-weight step instead. It never touches
+ * drops, time off or reps-only progression.
  */
 export function suggest(
   sessions: LoggedSession[],
@@ -113,6 +119,7 @@ export function suggest(
   equipment: Equipment | string,
   muscles: readonly string[] = [],
   now: Date = new Date(),
+  highLoad: string | null = null,
 ): Suggestion | null {
   const all = sessions.map(summarize).filter((s) => s !== null);
   if (all.length === 0) return null;
@@ -154,6 +161,8 @@ export function suggest(
   }
 
   const cap = last.capacity;
+  // Same weight: add a rep, more with reps to spare.
+  const sameReps = Math.min(range.max, last.reps + 1 + (cap === null ? 0 : Math.max(0, cap - TARGET_RIR - last.reps)));
   if (step > 0) {
     // Heaviest step at which the latest e1RM predicts range.min reps at RIR 2 (reps capped as in e1rm()).
     const fit = cap === null ? null : round2(floorTo((last.e1 + E1RM_ROUNDING) / (1 + Math.min(E1RM_MAX_REPS, range.min + TARGET_RIR) / 30), step));
@@ -161,6 +170,9 @@ export function suggest(
     if (hitTop || (fit !== null && ((cap ?? 0) >= range.max + TARGET_RIR || fit >= top + step))) {
       const pct = muscles.some((m) => LOWER_BODY.includes(m)) ? 0.05 : 0.025;
       const most = top + Math.max(step, roundTo(top * pct, step));
+      if (highLoad) {
+        return { sets, reps: sameReps, weight: top, reason: `High ${highLoad.toLowerCase()} volume this week. Hold at ${top}.`, held: true };
+      }
       const w = round2(fit === null ? most : Math.min(most, Math.max(top + step, fit)));
       const reason = hitTop ? `Hit ${range.max} on ${every(range.max)}. Go up to ${w}.` : `Reps to spare at ${top}. Go up to ${w}.`;
       return { sets, reps: range.min, weight: w, reason };
@@ -172,8 +184,7 @@ export function suggest(
   }
 
   // Inside the range: add a rep, more with reps to spare.
-  const reps = Math.min(range.max, last.reps + 1 + (cap === null ? 0 : Math.max(0, cap - TARGET_RIR - last.reps)));
-  return { sets, reps, weight: top, reason: `Same weight, add a rep to every set (target ${reps}).` };
+  return { sets, reps: sameReps, weight: top, reason: `Same weight, add a rep to every set (target ${sameReps}).` };
 }
 
 /** True when the suggestion is just last session's top sets again (same weight, reps and set count). */

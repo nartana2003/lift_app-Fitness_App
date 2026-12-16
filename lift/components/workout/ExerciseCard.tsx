@@ -9,6 +9,7 @@ import { exerciseSessions } from "@/lib/history";
 import { formatSets, parseRepRange, repeatsLast, suggest, type Suggestion } from "@/lib/overload";
 import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
+import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
 import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion } from "@/lib/lighterWeek";
 import { restTimer } from "@/lib/restTimer";
 import {
@@ -39,6 +40,7 @@ export function ExerciseCard({
   onPr,
   repTarget,
   startOpen = false,
+  load,
 }: {
   ex: ActiveExercise;
   info?: Exercise;
@@ -46,6 +48,8 @@ export function ExerciseCard({
   repTarget?: string;
   /** Just added on this screen: open it so sets can be logged straight away. */
   startOpen?: boolean;
+  /** This week's sets per muscle against the usual week; a busy muscle holds the weight instead of raising it. */
+  load?: MuscleLoad;
 }) {
   // The last 3 sessions, newest first: the suggestion looks back over those from the last 6 weeks.
   const recent = useLiveQuery(() => exerciseSessions(ex.exercise_id, 3), [ex.exercise_id]);
@@ -98,7 +102,7 @@ export function ExerciseCard({
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
   const history = recent?.map((s) => ({ date: s.workout.started_at, sets: s.sets })).reverse() ?? [];
   const sug =
-    cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups) : null);
+    cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups, new Date(), highLoadMuscle(load, info?.muscle_groups)) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
   // Once Use is tapped the suggestion is applied: hide it for this exercise (a swap shows the new one's).
@@ -234,6 +238,7 @@ export function ExerciseCard({
             <p className="font-semibold tabular-nums">
               {workSets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
             </p>
+            {shown.held && <p className="text-xs text-muted">{shown.reason}</p>}
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
