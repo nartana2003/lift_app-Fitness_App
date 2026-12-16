@@ -307,12 +307,12 @@ describe("QA overload: the card reads the last sessions, not only the last one",
     expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
   });
 
-  it("a last session 4 weeks ago starts at about 80% (the card passes the session dates)", async () => {
+  it("a last session 4 weeks ago starts at about 90% (the card passes the session dates)", async () => {
     await seedEarlier("bench", 25, [{ reps: 10, weight: 100 }, { reps: 10, weight: 100 }, { reps: 10, weight: 100 }]);
     await seedActive("bench", [set("a"), set("b"), set("c")]);
     render(<Harness ex={BENCH} />);
     expect(await screen.findByText("Last time: 3×10 @ 100kg")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 90kg" })).toBeInTheDocument();
   });
 
   it("a logged RIR with reps to spare adds weight from inside the range", async () => {

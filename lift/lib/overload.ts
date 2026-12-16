@@ -92,7 +92,8 @@ function summarize(s: LoggedSession) {
  * last). It reads up to the last 3 sessions from the last 6 weeks, or only the
  * most recent one when none is that recent. Each session is judged by its
  * typical set at the top weight; lighter working sets count toward its e1RM.
- * - 14 to 27 days off: about 90% of last time's weight; 28+ days: about 80%.
+ * - 14 to 27 days off: about 95% of last time's weight; 28 to 55 days: about 90%; 56+ days: about 80%.
+ *   Trained lifters keep nearly all their strength for about 3 weeks off and typically lose 5-10% over 1-2 months.
  * - Drop about 5%: reps missed at this weight in 2 of the last 3 sessions
  *   (the latest one included), or the e1RM fell in each of the last 3 sessions
  *   at one and the same top weight (so the latest did not progress). A new
@@ -125,7 +126,7 @@ export function suggest(
   // Time off: start lighter, whatever the sessions before said.
   const days = Math.floor((now.getTime() - last.time) / DAY_MS);
   if (days >= 14) {
-    const pct = days >= 28 ? 80 : 90;
+    const pct = days >= 56 ? 80 : days >= 28 ? 90 : 95;
     const reason = `Back after ${Math.floor(days / 7)} weeks. Start at ${pct}%.`;
     if (step === 0) return { sets, reps: Math.max(1, Math.round((last.reps * pct) / 100)), weight: top, reason };
     return { sets, reps: range.min, weight: Math.min(top, round2(roundTo((top * pct) / 100, step))) || top, reason };

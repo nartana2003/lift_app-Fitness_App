@@ -291,13 +291,13 @@ describe("invalid dates", () => {
 });
 
 describe("time off", () => {
-  it("14 to 27 days since the last session: about 90%", () => {
+  it("14 to 27 days since the last session: about 95%", () => {
     const s = run([at(14, sets(3, 10, 100))])!;
-    expect(s).toMatchObject({ sets: 3, weight: 90, reps: 8 });
-    expect(s.reason).toBe("Back after 2 weeks. Start at 90%.");
-    expect(run([at(21, sets(3, 10, 100))])!.reason).toBe("Back after 3 weeks. Start at 90%.");
-    expect(run([at(27, sets(3, 10, 100))])!.weight).toBe(90);
-    expect(run([at(14, sets(3, 10, 80))])!.weight).toBe(72.5); // 72 rounds to the 2.5 step
+    expect(s).toMatchObject({ sets: 3, weight: 95, reps: 8 });
+    expect(s.reason).toBe("Back after 2 weeks. Start at 95%.");
+    expect(run([at(21, sets(3, 10, 100))])!.reason).toBe("Back after 3 weeks. Start at 95%.");
+    expect(run([at(27, sets(3, 10, 100))])!.weight).toBe(95);
+    expect(run([at(14, sets(3, 10, 80))])!.weight).toBe(75); // 76 rounds to the 2.5 step
     expect(run([at(14, sets(3, 10, 13))], range, "Dumbbell")!.weight).toBe(12);
   });
 
@@ -305,10 +305,17 @@ describe("time off", () => {
     expect(run([at(13, sets(3, 10, 100))])).toMatchObject({ weight: 100, reps: 11 });
   });
 
-  it("28+ days: about 80%", () => {
+  it("28 to 55 days: about 90%", () => {
     const s = run([at(28, sets(3, 12, 100))])!;
+    expect(s).toMatchObject({ weight: 90, reps: 8 });
+    expect(s.reason).toBe("Back after 4 weeks. Start at 90%.");
+    expect(run([at(55, sets(3, 12, 100))])!.weight).toBe(90);
+  });
+
+  it("56+ days: about 80%", () => {
+    const s = run([at(56, sets(3, 12, 100))])!;
     expect(s).toMatchObject({ weight: 80, reps: 8 });
-    expect(s.reason).toBe("Back after 4 weeks. Start at 80%.");
+    expect(s.reason).toBe("Back after 8 weeks. Start at 80%.");
   });
 
   it("with nothing in the last 6 weeks, the most recent session still counts, at 80%", () => {
@@ -318,7 +325,7 @@ describe("time off", () => {
   });
 
   it("time off wins over a drop", () => {
-    expect(run([at(20, sets(3, 7, 80)), at(16, sets(3, 7, 80))])!.weight).toBe(72.5);
+    expect(run([at(20, sets(3, 7, 80)), at(16, sets(3, 7, 80))])!.weight).toBe(75);
   });
 
   it("very light weights stay at one step", () => {
@@ -326,7 +333,7 @@ describe("time off", () => {
   });
 
   it("bodyweight scales the reps instead", () => {
-    expect(run([at(30, sets(3, 12, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 10 });
+    expect(run([at(30, sets(3, 12, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 11 });
     expect(run([at(15, sets(3, 1, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 1 });
   });
 });

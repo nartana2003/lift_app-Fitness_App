@@ -120,15 +120,18 @@ test("a miss in 2 of the last 3 sessions suggests a lighter weight, one miss in 
   await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
 });
 
-test("back after time off starts lighter: 90% after 2 weeks, 80% after 4", async ({ page }) => {
+test("back after time off starts lighter: 95% after 2 weeks, 90% after 4, 80% after 8", async ({ page }) => {
   await seed(page, { sessions: [{ daysAgo: 15, reps: 10, weight: 100 }] });
   await expect(page.getByText("Last time: 3×10 @ 100kg")).toBeVisible();
-  const ninety = page.getByRole("button", { name: "Use suggestion: 3×8 @ 90kg" });
-  await expect(ninety).toBeVisible();
-  await ninety.click();
-  await expect(page.getByRole("textbox").first()).toHaveValue("90");
+  const ninetyFive = page.getByRole("button", { name: "Use suggestion: 3×8 @ 95kg" });
+  await expect(ninetyFive).toBeVisible();
+  await ninetyFive.click();
+  await expect(page.getByRole("textbox").first()).toHaveValue("95");
 
   await seed(page, { sessions: [{ daysAgo: 30, reps: 10, weight: 100 }] });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 90kg" })).toBeVisible();
+
+  await seed(page, { sessions: [{ daysAgo: 60, reps: 10, weight: 100 }] });
   await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
 });
 
