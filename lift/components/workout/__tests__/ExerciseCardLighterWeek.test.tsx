@@ -110,6 +110,15 @@ describe("ExerciseCard: plateau lighter week", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("the lighter-week suggestion is hidden once Use is tapped", async () => {
+    await seed();
+    await db.meta.put({ key: PLATEAU_APPLIED_KEY, value: { [EX_ID]: lighter() } });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 60kg/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
+    expect(screen.queryByText("Suggestion")).toBeNull();
+  });
+
   it("an ended lighter week, or one for another lift, changes nothing", async () => {
     await seed();
     await db.meta.put({

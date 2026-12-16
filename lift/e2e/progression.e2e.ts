@@ -85,6 +85,9 @@ test("two missed sessions in a row suggest a lighter weight, and no effort promp
   await expect(use).toBeVisible();
   await use.click();
   await expect(page.getByRole("textbox").first()).toHaveValue("75");
+  // Applied: the suggestion card is gone.
+  await expect(use).toHaveCount(0);
+  await expect(page.getByText("Suggestion", { exact: true })).toHaveCount(0);
 
   // Rate effort is off by default: ticking a set asks nothing.
   await page.getByRole("button", { name: "Complete set" }).first().click();
@@ -108,4 +111,6 @@ test("a suggestion equal to last session is labelled Repeat last session and sti
   await repeat.click();
   await expect(page.getByRole("textbox").first()).toHaveValue("60");
   await expect(page.getByRole("textbox").nth(1)).toHaveValue("8");
+  await expect(repeat).toHaveCount(0);
+  await expect(page.getByText("Repeat last session", { exact: true })).toHaveCount(0);
 });

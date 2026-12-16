@@ -140,9 +140,10 @@ describe("QA overload: bodyweight past the top of the range", () => {
     await seedActive("Pushups", [set("a"), set("b"), set("c")]);
     render(<Harness ex={PUSHUP} />);
     expect(await screen.findByText(/^Last time: 3×13/)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×14 @ 0kg/ }));
+    const use = await screen.findByRole("button", { name: /Use suggestion: 3×14 @ 0kg/ });
     expect(screen.getByText("Suggestion")).toBeInTheDocument();
     expect(screen.queryByText("Repeat last session")).toBeNull();
+    fireEvent.click(use);
     await waitFor(async () => expect((await liveSets()).every((s) => s.reps === 14)).toBe(true));
     expect(aiCalls(fetchMock)).toHaveLength(0);
   });
@@ -174,6 +175,19 @@ describe("QA overload: lighter week", () => {
     expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
     fireEvent.click(btn);
     await waitFor(async () => expect((await liveSets()).every((s) => s.weight === 60 && s.reps === 8)).toBe(true));
+    // Applied: the card is gone.
+    expect(screen.queryByText("Repeat last session")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Repeat last session/ })).toBeNull();
+  });
+
+  it("the repeat label compares the shown set count: 2 sets today against 3 last time is a plain suggestion", async () => {
+    await seedLast("bench", [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }, { reps: 8, weight: 60 }]);
+    await seedActive("bench", [set("a"), set("b")]);
+    await startLighterWeek("bench", 60);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 2×8 @ 60kg" })).toBeInTheDocument();
+    expect(screen.getByText("Suggestion")).toBeInTheDocument();
+    expect(screen.queryByText("Repeat last session")).toBeNull();
   });
 
   it("the repeat label goes away once every set is done", async () => {
@@ -239,7 +253,7 @@ describe("QA overload: units, offline and setting", () => {
     await seedLast("bench", last3x12);
     await seedActive("bench", [set("a", { is_warmup: true, weight: 40, reps: 10 }), set("b"), set("c", { done: true, weight: 60, reps: 12 })]);
     render(<Harness ex={BENCH} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 2×8 @ 62\.5kg/ }));
     await waitFor(async () => expect((await liveSets())[1]).toMatchObject({ weight: 62.5, reps: 8 }));
     const s = await liveSets();
     expect(s[0]).toMatchObject({ weight: 40, reps: 10 }); // warm-up untouched
@@ -251,7 +265,7 @@ describe("QA overload: units, offline and setting", () => {
     await seedLast("bench", last3x12);
     await seedActive("bench", [set("a")]);
     render(<Harness ex={BENCH} />);
-    await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
+    await screen.findByRole("button", { name: /Use suggestion: 1×8 @ 62\.5kg/ });
     await saveSettings({ suggestions: false });
     await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
     expect(screen.getByText("Last time: 3×12 @ 60kg")).toBeInTheDocument();

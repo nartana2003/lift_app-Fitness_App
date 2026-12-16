@@ -381,6 +381,38 @@ describe("ExerciseCard: suggestion tap-to-apply", () => {
     });
   });
 
+  it("hides the suggestion once Use is tapped, after filling the sets", async () => {
+    await seedHistory();
+    await seedActive([set("a"), set("b"), set("c")]);
+    renderCard();
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62.5kg/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
+    expect(screen.queryByText("Suggestion")).toBeNull();
+    await waitFor(async () => expect((await liveSets()).every((x) => x.weight === 62.5 && x.reps === 8)).toBe(true));
+  });
+
+  it("shows today's working set count, not last session's top-weight count", async () => {
+    await seedHistory(); // last time: 3 working sets
+    await seedActive([set("a"), set("b"), set("c"), set("d")]);
+    renderCard();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 4×8 @ 62.5kg" })).toBeInTheDocument();
+    expect(screen.getByText("4×8 @ 62.5kg")).toBeInTheDocument();
+  });
+
+  it("does not count warm-up sets in the shown set count", async () => {
+    await seedHistory();
+    await seedActive([set("w", { is_warmup: true }), set("a"), set("b")]);
+    renderCard();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 2×8 @ 62.5kg" })).toBeInTheDocument();
+  });
+
+  it("falls back to the suggestion's own count when today has no working sets", async () => {
+    await seedHistory();
+    await seedActive([set("w", { is_warmup: true })]);
+    renderCard();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
+  });
+
   it("hides the suggestion once every set is done", async () => {
     await seedHistory();
     await seedActive([set("a", { weight: 60, reps: 12, done: true, rir: 2 })]);
@@ -447,7 +479,7 @@ describe("ExerciseCard: suggestion makes no AI request", () => {
       await seedHistory();
       await seedActive([set("a")]);
       renderCard();
-      expect(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: /Use suggestion: 1×8 @ 62\.5kg/ })).toBeInTheDocument();
       await settle();
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
@@ -471,7 +503,7 @@ describe("ExerciseCard: suggestion makes no AI request", () => {
 
     await seedActive([set("a"), set("b")]);
     renderCard();
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 2×8 @ 62\.5kg/ }));
     await waitFor(async () => expect((await liveSets())[0]).toMatchObject({ weight: 62.5, reps: 8 }));
     fireEvent.click(screen.getAllByRole("button", { name: "Complete set" })[0]);
     await waitFor(async () => expect((await liveSets())[0].done).toBe(true));

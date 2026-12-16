@@ -54,6 +54,7 @@ export function ExerciseCard({
   const { unit, suggestions, rirPrompt } = useSettings();
   const [menu, setMenu] = useState(false);
   const [swapping, setSwapping] = useState(false);
+  const [usedFor, setUsedFor] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // Collapsed by default, open when just added; tap the title to toggle the sets.
   // A card with a running stopwatch opens too, so the time is in view when coming back to the workout.
@@ -99,9 +100,12 @@ export function ExerciseCard({
     cardio ? null : lighter ?? (last && suggestions ? suggest(recent!.map((s) => s.sets).reverse(), range, info?.equipment ?? "Other", info?.muscle_groups) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
-  const shown = sug && !allDone ? sug : null;
-  // Advice that is last session again is labelled as such, still tappable to fill the sets.
-  const repeat = !!shown && !!last && repeatsLast(shown, last.sets);
+  // Once Use is tapped the suggestion is applied: hide it for this exercise (a swap shows the new one's).
+  const shown = sug && !allDone && usedFor !== ex.exercise_id ? sug : null;
+  // Use fills every working set of today's exercise, so the card shows that many sets (the suggestion's own count if there are none).
+  const workSets = ex.sets.filter((s) => !s.is_warmup).length || shown?.sets || 0;
+  // Advice that is last session again is labelled as such.
+  const repeat = !!shown && !!last && repeatsLast({ ...shown, sets: workSets }, last.sets);
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
@@ -117,6 +121,7 @@ export function ExerciseCard({
 
   function applySuggestion(to: Suggestion | null = sug) {
     if (!to) return;
+    setUsedFor(ex.exercise_id);
     for (const s of ex.sets) {
       if (!s.done && !s.is_warmup) void updateSet(ex.id, s.id, { weight: to.weight, reps: to.reps });
     }
@@ -221,17 +226,17 @@ export function ExerciseCard({
       {!collapsed && (
         <>
 
-      {shown && !allDone && (
+      {shown && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2">
           <div className="flex-1 min-w-0">
             <p className="text-[11px] uppercase tracking-wide text-muted">{repeat ? "Repeat last session" : "Suggestion"}</p>
             <p className="font-semibold tabular-nums">
-              {shown.sets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
+              {workSets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
             </p>
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
-            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${shown.sets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
+            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
             onClick={() => applySuggestion(shown)}
           >
             Use
