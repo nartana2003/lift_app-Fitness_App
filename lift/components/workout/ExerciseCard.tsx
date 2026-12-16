@@ -47,7 +47,7 @@ export function ExerciseCard({
   /** Just added on this screen: open it so sets can be logged straight away. */
   startOpen?: boolean;
 }) {
-  // The last 3 sessions, newest first: the suggestion looks back over them.
+  // The last 3 sessions, newest first: the suggestion looks back over those from the last 6 weeks.
   const recent = useLiveQuery(() => exerciseSessions(ex.exercise_id, 3), [ex.exercise_id]);
   const last = recent?.[0];
   const rest = useLiveQuery(() => getRestSec(ex.exercise_id), [ex.exercise_id], 90);
@@ -96,8 +96,9 @@ export function ExerciseCard({
   const lw = activeLighterWeek(applied?.value, ex.exercise_id, new Date());
   const lighter = last && lw ? lighterWeekSuggestion(last.sets, range, info?.equipment ?? "Other", lw) : null;
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
+  const history = recent?.map((s) => ({ date: s.workout.started_at, sets: s.sets })).reverse() ?? [];
   const sug =
-    cardio ? null : lighter ?? (last && suggestions ? suggest(recent!.map((s) => s.sets).reverse(), range, info?.equipment ?? "Other", info?.muscle_groups) : null);
+    cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
   // Once Use is tapped the suggestion is applied: hide it for this exercise (a swap shows the new one's).

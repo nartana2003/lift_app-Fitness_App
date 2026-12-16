@@ -15,6 +15,10 @@ import { saveSettings } from "@/lib/settings";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
 import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
+// The last session was 3 days ago: the suggestion treats 14+ days as time off, so history stays recent.
+const LAST_START = new Date(Date.now() - 3 * 864e5).toISOString();
+const LAST_END = new Date(Date.now() - 3 * 864e5 + 3600e3).toISOString();
+
 const info = (id: string, equipment: string, category = "strength"): Exercise => ({
   id,
   name: id,
@@ -52,7 +56,7 @@ async function seedActive(exerciseId: string, sets: ActiveSet[], target_reps = "
 }
 
 async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
-  await db.workouts.put({ id: "w-old", started_at: "2026-10-10T09:00:00.000Z", ended_at: "2026-10-10T10:00:00.000Z", notes: null, routine_id: null });
+  await db.workouts.put({ id: "w-old", started_at: LAST_START, ended_at: LAST_END, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: exerciseId, position: 0 });
   await db.sets.bulkPut(
     rows.map((r, i) => ({
@@ -63,7 +67,7 @@ async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
       weight: 0,
       is_warmup: false,
       rir: null,
-      completed_at: "2026-10-10T10:00:00.000Z",
+      completed_at: LAST_END,
       ...r,
     })),
   );
@@ -71,7 +75,7 @@ async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
 
 /** One more finished session `daysAgo` days back, for history beyond the last session. */
 async function seedEarlier(exerciseId: string, daysAgo: number, rows: Partial<SetRow>[]) {
-  const at = new Date(Date.parse("2026-10-10T09:00:00.000Z") - daysAgo * 864e5).toISOString();
+  const at = new Date(Date.parse(LAST_START) - daysAgo * 864e5).toISOString();
   const w = `w-${daysAgo}`;
   await db.workouts.put({ id: w, started_at: at, ended_at: at, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: `we-${daysAgo}`, workout_id: w, exercise_id: exerciseId, position: 0 });
@@ -292,6 +296,23 @@ describe("QA overload: the card reads the last sessions, not only the last one",
     render(<Harness ex={BENCH} />);
     expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
     expect(screen.getByText("Last time: 3×7 @ 80kg")).toBeInTheDocument();
+  });
+
+  it("a miss in 2 of the last 3 sessions drops about 5%, even with a good session between", async () => {
+    await seedEarlier("bench", 6, missed(80));
+    await seedEarlier("bench", 3, [{ reps: 9, weight: 80 }, { reps: 9, weight: 80 }, { reps: 9, weight: 80 }]);
+    await seedLast("bench", missed(80));
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
+  });
+
+  it("a last session 4 weeks ago starts at about 90% (the card passes the session dates)", async () => {
+    await seedEarlier("bench", 25, [{ reps: 10, weight: 100 }, { reps: 10, weight: 100 }, { reps: 10, weight: 100 }]);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByText("Last time: 3×10 @ 100kg")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 90kg" })).toBeInTheDocument();
   });
 
   it("a logged RIR with reps to spare adds weight from inside the range", async () => {

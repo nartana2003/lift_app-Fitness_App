@@ -23,7 +23,8 @@ test("live workout shows the rule-based suggestion and makes no AI request", asy
       });
     const db = await open();
     const tx = db.transaction(["workouts", "workout_exercises", "sets", "active"], "readwrite");
-    const at = "2026-10-10T09:00:00.000Z";
+    // 3 days ago: 14+ days off would start the suggestion lighter.
+    const at = new Date(Date.now() - 3 * 864e5).toISOString();
     tx.objectStore("workouts").put({ id: "e2e-w1", started_at: at, ended_at: at, notes: null, routine_id: null });
     tx.objectStore("workout_exercises").put({ id: "e2e-we1", workout_id: "e2e-w1", exercise_id: exId, position: 0 });
     for (const n of [1, 2, 3]) {

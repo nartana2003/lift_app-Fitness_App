@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compare, daysLeftInWeek, delta, goalProgress, startOfWeek } from "../stats";
 import { applySet, bestsFromHistory, e1rm, emptyBests, isVolumePr, setPrs } from "../prs";
-import { formatSets, parseRepRange, repeatsLast, suggest } from "../overload";
+import { formatSets, parseRepRange, repeatsLast, suggest, type LoggedSet } from "../overload";
 import { mapEquipment, mapMuscles, tiktokAppSearchUrl, tiktokUrl } from "../muscles";
 
 describe("stats", () => {
@@ -99,38 +99,40 @@ describe("PRs", () => {
 
 describe("overload suggestions", () => {
   const range = { min: 8, max: 10 };
+  /** One session logged earlier today. */
+  const today = (sets: LoggedSet[]) => [{ date: new Date().toISOString(), sets }];
 
   it("adds weight when top of range hit", () => {
-    const s = suggest([[{ reps: 10, weight: 60 }, { reps: 10, weight: 60 }, { reps: 10, weight: 60 }]], range, "Barbell");
+    const s = suggest(today([{ reps: 10, weight: 60 }, { reps: 10, weight: 60 }, { reps: 10, weight: 60 }]), range, "Barbell");
     expect(s).toMatchObject({ sets: 3, reps: 8, weight: 62.5 });
   });
 
   it("no double jump for easy sets: reps to spare add one capped step", () => {
-    const easy = suggest([[{ reps: 10, weight: 60, rir: 3 }, { reps: 10, weight: 60, rir: 3 }]], range, "Barbell");
-    const hard = suggest([[{ reps: 10, weight: 60, rir: 1 }, { reps: 10, weight: 60, rir: 1 }]], range, "Barbell");
+    const easy = suggest(today([{ reps: 10, weight: 60, rir: 3 }, { reps: 10, weight: 60, rir: 3 }]), range, "Barbell");
+    const hard = suggest(today([{ reps: 10, weight: 60, rir: 1 }, { reps: 10, weight: 60, rir: 1 }]), range, "Barbell");
     expect(easy!.weight).toBe(62.5);
     expect(hard!.weight).toBe(62.5);
   });
 
   it("holds the weight after one miss at failure (no drop)", () => {
-    const s = suggest([[{ reps: 8, weight: 100, rir: 0 }, { reps: 6, weight: 100, rir: 0 }]], range, "Barbell");
+    const s = suggest(today([{ reps: 8, weight: 100, rir: 0 }, { reps: 6, weight: 100, rir: 0 }]), range, "Barbell");
     expect(s).toMatchObject({ weight: 100, reps: 8 });
   });
 
   it("holds weight when reps missed without failure data", () => {
-    expect(suggest([[{ reps: 6, weight: 50 }]], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 8 });
+    expect(suggest(today([{ reps: 6, weight: 50 }]), range, "Dumbbell")).toMatchObject({ weight: 50, reps: 8 });
   });
 
   it("adds a rep inside the range", () => {
-    expect(suggest([[{ reps: 8, weight: 50 }, { reps: 9, weight: 50 }]], range, "Dumbbell")).toMatchObject({ weight: 50, reps: 9 });
+    expect(suggest(today([{ reps: 8, weight: 50 }, { reps: 9, weight: 50 }]), range, "Dumbbell")).toMatchObject({ weight: 50, reps: 9 });
   });
 
   it("bodyweight progresses reps", () => {
-    expect(suggest([[{ reps: 10, weight: 0 }]], range, "Bodyweight")).toMatchObject({ reps: 11, weight: 0 });
+    expect(suggest(today([{ reps: 10, weight: 0 }]), range, "Bodyweight")).toMatchObject({ reps: 11, weight: 0 });
   });
 
   it("ignores warmups and handles empty", () => {
-    expect(suggest([[{ reps: 10, weight: 20, is_warmup: true }]], range, "Barbell")).toBeNull();
+    expect(suggest(today([{ reps: 10, weight: 20, is_warmup: true }]), range, "Barbell")).toBeNull();
     expect(suggest([], range, "Barbell")).toBeNull();
   });
 

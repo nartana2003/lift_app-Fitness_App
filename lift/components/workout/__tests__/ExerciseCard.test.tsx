@@ -10,6 +10,10 @@ import { restTimer } from "@/lib/restTimer";
 import { saveSettings } from "@/lib/settings";
 import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
+// The last session was 3 days ago: the suggestion treats 14+ days as time off, so history stays recent.
+const LAST_START = new Date(Date.now() - 3 * 864e5).toISOString();
+const LAST_END = new Date(Date.now() - 3 * 864e5 + 3600e3).toISOString();
+
 const EX_ID = "bench";
 const CARD_ID = "card-1";
 
@@ -53,8 +57,8 @@ async function seedActive(sets: ActiveSet[], target_reps = "8-12") {
 async function seedHistory() {
   await db.workouts.put({
     id: "w-old",
-    started_at: "2026-10-10T09:00:00.000Z",
-    ended_at: "2026-10-10T10:00:00.000Z",
+    started_at: LAST_START,
+    ended_at: LAST_END,
     notes: null,
     routine_id: null,
   });
@@ -67,7 +71,7 @@ async function seedHistory() {
     weight,
     is_warmup: warm,
     rir: null,
-    completed_at: "2026-10-10T10:00:00.000Z",
+    completed_at: LAST_END,
   });
   await db.sets.bulkPut([row(1, 40, true), row(2, 60), row(3, 60), row(4, 60)]);
 }
