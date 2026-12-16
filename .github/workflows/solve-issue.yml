@@ -52,6 +52,8 @@ jobs:
             ISSUE: ${{ inputs.issue }}
             FIX BRANCH: ${{ env.BRANCH }}
 
+            This is an unattended CI run. Do all the work yourself in this session: the rule in CLAUDE.md about handing work to the builder, reviewer or other agents does not apply here. Never start background agents or tasks: the run ends when you stop, and anything still running is lost.
+
             Solve GitHub issue number ${{ inputs.issue }}:
 
             1. Run `gh issue view ${{ inputs.issue }} --json state,title,body,labels`. If the issue is closed or has the label `wontfix` or `not planned`, stop and say so.
@@ -113,6 +115,8 @@ jobs:
             REPO: ${{ github.repository }}
             ISSUE: ${{ inputs.issue }}
             FIX BRANCH: ${{ env.BRANCH }} (already checked out)
+
+            This is an unattended CI run. Do all the work yourself in this session: the rule in CLAUDE.md about handing work to the builder, reviewer or other agents does not apply here. Never start background agents or tasks: the run ends when you stop, and anything still running is lost.
 
             A first fix for issue ${{ inputs.issue }} is on this branch, but the full test run failed. This is the second and last try.
 
