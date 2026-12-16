@@ -9,6 +9,10 @@ import { restTimer } from "@/lib/restTimer";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
 import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
+// The last session was 3 days ago: the suggestion treats 14+ days as time off, so history stays recent.
+const LAST_START = new Date(Date.now() - 3 * 864e5).toISOString();
+const LAST_END = new Date(Date.now() - 3 * 864e5 + 3600e3).toISOString();
+
 const EX_ID = "bench";
 
 const bench: Exercise = {
@@ -37,7 +41,7 @@ async function seed() {
     name: null,
     exercises: [{ id: "card-1", exercise_id: EX_ID, sets: [set("a"), set("b"), set("c")], target_reps: "8-12" }],
   });
-  await db.workouts.put({ id: "w-old", started_at: "2026-10-10T09:00:00.000Z", ended_at: "2026-10-10T10:00:00.000Z", notes: null, routine_id: null });
+  await db.workouts.put({ id: "w-old", started_at: LAST_START, ended_at: LAST_END, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: EX_ID, position: 0 });
   const row = (n: number): SetRow => ({
     id: `s-old-${n}`,
@@ -47,7 +51,7 @@ async function seed() {
     weight: 100,
     is_warmup: false,
     rir: null,
-    completed_at: "2026-10-10T10:00:00.000Z",
+    completed_at: LAST_END,
   });
   await db.sets.bulkPut([row(1), row(2), row(3)]);
 }

@@ -100,6 +100,38 @@ test("one missed session holds the weight", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
 });
 
+test("a miss in 2 of the last 3 sessions suggests a lighter weight, one miss in 3 holds", async ({ page }) => {
+  await seed(page, {
+    sessions: [
+      { daysAgo: 9, reps: 7, weight: 80 },
+      { daysAgo: 6, reps: 9, weight: 80 },
+      { daysAgo: 3, reps: 7, weight: 80 },
+    ],
+  });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeVisible();
+
+  await seed(page, {
+    sessions: [
+      { daysAgo: 9, reps: 9, weight: 80 },
+      { daysAgo: 6, reps: 10, weight: 80 },
+      { daysAgo: 3, reps: 7, weight: 80 },
+    ],
+  });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
+});
+
+test("back after time off starts lighter: 90% after 2 weeks, 80% after 4", async ({ page }) => {
+  await seed(page, { sessions: [{ daysAgo: 15, reps: 10, weight: 100 }] });
+  await expect(page.getByText("Last time: 3×10 @ 100kg")).toBeVisible();
+  const ninety = page.getByRole("button", { name: "Use suggestion: 3×8 @ 90kg" });
+  await expect(ninety).toBeVisible();
+  await ninety.click();
+  await expect(page.getByRole("textbox").first()).toHaveValue("90");
+
+  await seed(page, { sessions: [{ daysAgo: 30, reps: 10, weight: 100 }] });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
+});
+
 test("a suggestion equal to last session is labelled Repeat last session and still fills the sets", async ({ page }) => {
   await seed(page, { sessions: [{ daysAgo: 3, reps: 8, weight: 60 }], lighterWeight: 60 });
 
