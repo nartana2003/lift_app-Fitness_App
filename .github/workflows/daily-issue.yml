@@ -1,7 +1,7 @@
 name: Daily issue
 
 # Once a day, Claude fixes every open issue not labeled "wontfix", "not planned" or "needs-human",
-# one at a time, oldest first. See solve-issue.yml: a fix reaches main only after the full tests pass.
+# in batches of 3 in parallel, oldest first. See solve-issue.yml: a fix reaches main only after the full tests pass.
 # Repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Cron times are UTC.
 on:
   schedule:
@@ -33,7 +33,7 @@ jobs:
     needs: list
     if: needs.list.outputs.issues != '[]'
     strategy:
-      max-parallel: 1
+      max-parallel: 3
       fail-fast: false
       matrix:
         issue: ${{ fromJSON(needs.list.outputs.issues) }}
