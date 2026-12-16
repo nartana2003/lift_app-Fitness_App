@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/offline/db";
 import { useCatalogue } from "@/lib/catalogue";
+import { isCustomId } from "@/lib/customExercises";
 import { addExercises, discardWorkout, finishWorkout, stopwatchSetSaved } from "@/lib/workout";
 import { restTimer, fmtClock } from "@/lib/restTimer";
 import { useSettings } from "@/lib/settings";
@@ -34,7 +35,7 @@ export default function WorkoutPage() {
   const router = useRouter();
   const { unit } = useSettings();
   const active = useLiveQuery(() => db.active.get("active"), [], null);
-  const { get } = useCatalogue();
+  const { get, loading } = useCatalogue();
   const [picker, setPicker] = useState(false);
   const [pr, setPr] = useState<{ title: string; detail: string } | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -114,7 +115,8 @@ export default function WorkoutPage() {
       </header>
 
       <div className="space-y-3 mt-3">
-        {active.exercises.map((ex) => (
+        {/* A custom exercise deleted before the cascade existed leaves a dangling id: skip it, never show the id. */}
+        {active.exercises.filter((ex) => loading || !isCustomId(ex.exercise_id) || get(ex.exercise_id)).map((ex) => (
           <ExerciseCard
             key={ex.id}
             ex={ex}

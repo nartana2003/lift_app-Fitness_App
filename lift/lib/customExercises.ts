@@ -77,9 +77,39 @@ export async function ensureCustomExercise(name: string, extra: Omit<CustomExerc
   return existing ?? createCustomExercise({ name, ...extra });
 }
 
+/**
+ * Delete one of the user's own exercises and take it out of every routine and
+ * the workout in progress, so nothing keeps pointing at the gone id. Finished
+ * workouts keep their logged sets.
+ */
 export async function deleteCustomExercise(id: string) {
-  await db.transaction("rw", db.custom_exercises, db.outbox, async () => {
+  if (!isCustomId(id)) return;
+  await db.transaction("rw", db.custom_exercises, db.routine_exercises, db.active, db.outbox, async () => {
+    const items: Parameters<typeof enqueue>[0] = [];
+
+    const gone = await db.routine_exercises.filter((r) => r.exercise_id === id).toArray();
+    for (const routineId of new Set(gone.map((r) => r.routine_id))) {
+      const rows = (await db.routine_exercises.where("routine_id").equals(routineId).toArray()).sort((a, b) => a.position - b.position);
+      const removed = rows.filter((r) => r.exercise_id === id);
+      const left = rows.filter((r) => r.exercise_id !== id);
+      const kept = left.map((r, position) => ({ ...r, position }));
+      await db.routine_exercises.bulkDelete(removed.map((r) => r.id));
+      await db.routine_exercises.bulkPut(kept);
+      for (const r of removed) items.push({ table: "routine_exercises", op: "delete", row: { id: r.id } });
+      // Only the rows that moved up are re-sent.
+      kept.forEach((r, i) => {
+        if (r.position !== left[i].position) items.push({ table: "routine_exercises", op: "upsert", row: r });
+      });
+    }
+
+    const active = await db.active.get("active");
+    if (active?.exercises.some((e) => e.exercise_id === id)) {
+      await db.active.put({ ...active, exercises: active.exercises.filter((e) => e.exercise_id !== id) });
+    }
+
     await db.custom_exercises.delete(id);
-    await enqueue([{ table: "exercises", op: "delete", row: { id } }]);
+    // Last: routine_exercises.exercise_id references exercises(id) with no cascade, and the outbox sends in order.
+    items.push({ table: "exercises", op: "delete", row: { id } });
+    await enqueue(items);
   });
 }
