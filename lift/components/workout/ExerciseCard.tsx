@@ -9,6 +9,7 @@ import { exerciseSessions } from "@/lib/history";
 import { formatSets, parseRepRange, repeatsLast, suggest, type Suggestion } from "@/lib/overload";
 import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
+import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
 import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion } from "@/lib/lighterWeek";
 import { restTimer } from "@/lib/restTimer";
 import {
@@ -39,6 +40,7 @@ export function ExerciseCard({
   onPr,
   repTarget,
   startOpen = false,
+  load,
 }: {
   ex: ActiveExercise;
   info?: Exercise;
@@ -46,14 +48,17 @@ export function ExerciseCard({
   repTarget?: string;
   /** Just added on this screen: open it so sets can be logged straight away. */
   startOpen?: boolean;
+  /** This week's sets per muscle against the usual week; a busy muscle holds the weight instead of raising it. */
+  load?: MuscleLoad;
 }) {
-  // The last 3 sessions, newest first: the suggestion looks back over them.
+  // The last 3 sessions, newest first: the suggestion looks back over those from the last 6 weeks.
   const recent = useLiveQuery(() => exerciseSessions(ex.exercise_id, 3), [ex.exercise_id]);
   const last = recent?.[0];
   const rest = useLiveQuery(() => getRestSec(ex.exercise_id), [ex.exercise_id], 90);
   const { unit, suggestions, rirPrompt } = useSettings();
   const [menu, setMenu] = useState(false);
   const [swapping, setSwapping] = useState(false);
+  const [usedFor, setUsedFor] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // Collapsed by default, open when just added; tap the title to toggle the sets.
   // A card with a running stopwatch opens too, so the time is in view when coming back to the workout.
@@ -95,13 +100,17 @@ export function ExerciseCard({
   const lw = activeLighterWeek(applied?.value, ex.exercise_id, new Date());
   const lighter = last && lw ? lighterWeekSuggestion(last.sets, range, info?.equipment ?? "Other", lw) : null;
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
+  const history = recent?.map((s) => ({ date: s.workout.started_at, sets: s.sets })).reverse() ?? [];
   const sug =
-    cardio ? null : lighter ?? (last && suggestions ? suggest(recent!.map((s) => s.sets).reverse(), range, info?.equipment ?? "Other", info?.muscle_groups) : null);
+    cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups, new Date(), highLoadMuscle(load, info?.muscle_groups)) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
-  const shown = sug && !allDone ? sug : null;
-  // Advice that is last session again is labelled as such, still tappable to fill the sets.
-  const repeat = !!shown && !!last && repeatsLast(shown, last.sets);
+  // Once Use is tapped the suggestion is applied: hide it for this exercise (a swap shows the new one's).
+  const shown = sug && !allDone && usedFor !== ex.exercise_id ? sug : null;
+  // Use fills every working set of today's exercise, so the card shows that many sets (the suggestion's own count if there are none).
+  const workSets = ex.sets.filter((s) => !s.is_warmup).length || shown?.sets || 0;
+  // Advice that is last session again is labelled as such.
+  const repeat = !!shown && !!last && repeatsLast({ ...shown, sets: workSets }, last.sets);
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
@@ -117,6 +126,7 @@ export function ExerciseCard({
 
   function applySuggestion(to: Suggestion | null = sug) {
     if (!to) return;
+    setUsedFor(ex.exercise_id);
     for (const s of ex.sets) {
       if (!s.done && !s.is_warmup) void updateSet(ex.id, s.id, { weight: to.weight, reps: to.reps });
     }
@@ -221,17 +231,18 @@ export function ExerciseCard({
       {!collapsed && (
         <>
 
-      {shown && !allDone && (
+      {shown && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2">
           <div className="flex-1 min-w-0">
             <p className="text-[11px] uppercase tracking-wide text-muted">{repeat ? "Repeat last session" : "Suggestion"}</p>
             <p className="font-semibold tabular-nums">
-              {shown.sets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
+              {workSets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
             </p>
+            {shown.held && <p className="text-xs text-muted">{shown.reason}</p>}
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
-            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${shown.sets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
+            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
             onClick={() => applySuggestion(shown)}
           >
             Use

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { useState } from "react";
 import { db } from "@/lib/offline/db";
-import { MUSCLE_GROUPS } from "@/lib/muscles";
 import { moveDay, planDay, skipDay } from "@/lib/planner";
 
 vi.mock("@/lib/catalogue", () => ({
@@ -14,7 +14,13 @@ vi.mock("@/lib/catalogue", () => ({
   loadCatalogue: async () => ({ list: [], byId: new Map() }),
 }));
 
-import { PeriodCard } from "@/components/progress/PeriodCard";
+import { PeriodCard as Card } from "@/components/progress/PeriodCard";
+
+function PeriodCard(props: Omit<React.ComponentProps<typeof Card>, "mode" | "onModeChange">) {
+  const [mode, setMode] = useState<"week" | "month">("week");
+  return <Card {...props} mode={mode} onModeChange={setMode} />;
+}
+const render = (ui: React.ReactElement) => rtlRender(ui);
 
 // "Today" is Wednesday 14 Oct 2026 (local); the week starts Monday.
 const NOW = new Date(2026, 9, 14, 12, 0, 0);
@@ -45,7 +51,7 @@ describe("PeriodCard change vs last period (issue #36)", () => {
 });
 
 describe("PeriodCard snapshot", () => {
-  it("renders the body map, the comparison and muscles hit for the week", () => {
+  it("renders the body map, the comparison and no muscle list", () => {
     render(<PeriodCard workouts={[w("2026-10-13T10:00:00", 60, "bench")] as never} unit="kg" weekStart={1} />);
     expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
     // Body map labels are <p>; the "Not hit yet" chips (which include the Back muscle group) are <span>.
@@ -53,17 +59,16 @@ describe("PeriodCard snapshot", () => {
     expect(screen.getByText("Back", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("workouts")).toBeInTheDocument();
     expect(screen.getByText("vs last week")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: `Muscles hit · 1 of ${MUSCLE_GROUPS.length}` })).toBeInTheDocument();
-    expect(screen.getByText("1 sets")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Not hit yet" })).toBeInTheDocument();
+    // The muscle list now lives in the goals card.
+    expect(screen.queryByText(/Muscles hit/)).toBeNull();
+    expect(screen.queryByText("Not hit yet")).toBeNull();
   });
 
   it("switches to the month", () => {
-    render(<PeriodCard workouts={[]} unit="kg" weekStart={1} />);
+    render(<PeriodCard workouts={[] as never} unit="kg" weekStart={1} />);
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
     expect(screen.getByRole("heading", { name: "This month" })).toBeInTheDocument();
     expect(screen.getByText("vs last month")).toBeInTheDocument();
-    expect(screen.getByText("Nothing logged this month yet.")).toBeInTheDocument();
   });
 
   it("has no skipped workouts section, even with skipped and moved days planned", async () => {
@@ -71,7 +76,7 @@ describe("PeriodCard snapshot", () => {
     await skipDay("2026-10-12", "busy");
     await planDay("2026-10-13", "r2");
     await moveDay("2026-10-13", "2026-10-16", "tired");
-    render(<PeriodCard workouts={[]} unit="kg" weekStart={1} />);
+    render(<PeriodCard workouts={[] as never} unit="kg" weekStart={1} />);
     expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Skipped workouts" })).toBeNull();
     expect(screen.queryByText("Skipped workouts")).toBeNull();

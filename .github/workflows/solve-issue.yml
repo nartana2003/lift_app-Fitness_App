@@ -29,8 +29,11 @@ jobs:
       branch: ${{ steps.result.outputs.branch }}
       pushed: ${{ steps.result.outputs.pushed }}
     steps:
+      # Always start from the current main. Without `ref`, a scheduled run checks out the commit main had when
+      # the run started, so after the first issue merged, every later issue branched from a stale main.
       - uses: actions/checkout@v6
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -48,6 +51,8 @@ jobs:
             REPO: ${{ github.repository }}
             ISSUE: ${{ inputs.issue }}
             FIX BRANCH: ${{ env.BRANCH }}
+
+            This is an unattended CI run. Do all the work yourself in this session: the rule in CLAUDE.md about handing work to the builder, reviewer or other agents does not apply here. Never start background agents or tasks: the run ends when you stop, and anything still running is lost.
 
             Solve GitHub issue number ${{ inputs.issue }}:
 
@@ -111,6 +116,8 @@ jobs:
             ISSUE: ${{ inputs.issue }}
             FIX BRANCH: ${{ env.BRANCH }} (already checked out)
 
+            This is an unattended CI run. Do all the work yourself in this session: the rule in CLAUDE.md about handing work to the builder, reviewer or other agents does not apply here. Never start background agents or tasks: the run ends when you stop, and anything still running is lost.
+
             A first fix for issue ${{ inputs.issue }} is on this branch, but the full test run failed. This is the second and last try.
 
             1. Run `gh issue view ${{ inputs.issue }} --comments` and read CLAUDE.md.
@@ -141,15 +148,27 @@ jobs:
     permissions:
       contents: write
       issues: write
+    # Issues are fixed and tested in parallel, but they reach main one at a time.
+    concurrency:
+      group: merge-main
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: main
           fetch-depth: 0
-      # Fast-forward only: if main moved since the tests ran, nothing is merged and tomorrow's run starts again.
+      # Merge onto the current main, which may have moved while this issue was tested. A real conflict stops the
+      # merge, the issue stays open, and tomorrow's run starts again. Tests also run on every push to main.
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git merge --ff-only "origin/$BRANCH"
+          git config user.name "claude[bot]"
+          git config user.email "claude[bot]@users.noreply.github.com"
+          if ! git merge --no-edit "origin/$BRANCH"; then
+            git merge --abort
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Tests passed, but the fix conflicts with changes already on main, so it was not merged. It will be tried again on the next daily run."
+            exit 1
+          fi
           git push origin HEAD:main
           gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Full tests passed. Merged into main."
           git push origin --delete "$BRANCH"

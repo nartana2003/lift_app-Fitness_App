@@ -15,6 +15,10 @@ import { saveSettings } from "@/lib/settings";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
 import { ExerciseCard } from "@/components/workout/ExerciseCard";
 
+// The last session was 3 days ago: the suggestion treats 14+ days as time off, so history stays recent.
+const LAST_START = new Date(Date.now() - 3 * 864e5).toISOString();
+const LAST_END = new Date(Date.now() - 3 * 864e5 + 3600e3).toISOString();
+
 const info = (id: string, equipment: string, category = "strength"): Exercise => ({
   id,
   name: id,
@@ -52,7 +56,7 @@ async function seedActive(exerciseId: string, sets: ActiveSet[], target_reps = "
 }
 
 async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
-  await db.workouts.put({ id: "w-old", started_at: "2026-10-10T09:00:00.000Z", ended_at: "2026-10-10T10:00:00.000Z", notes: null, routine_id: null });
+  await db.workouts.put({ id: "w-old", started_at: LAST_START, ended_at: LAST_END, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: exerciseId, position: 0 });
   await db.sets.bulkPut(
     rows.map((r, i) => ({
@@ -63,7 +67,7 @@ async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
       weight: 0,
       is_warmup: false,
       rir: null,
-      completed_at: "2026-10-10T10:00:00.000Z",
+      completed_at: LAST_END,
       ...r,
     })),
   );
@@ -71,7 +75,7 @@ async function seedLast(exerciseId: string, rows: Partial<SetRow>[]) {
 
 /** One more finished session `daysAgo` days back, for history beyond the last session. */
 async function seedEarlier(exerciseId: string, daysAgo: number, rows: Partial<SetRow>[]) {
-  const at = new Date(Date.parse("2026-10-10T09:00:00.000Z") - daysAgo * 864e5).toISOString();
+  const at = new Date(Date.parse(LAST_START) - daysAgo * 864e5).toISOString();
   const w = `w-${daysAgo}`;
   await db.workouts.put({ id: w, started_at: at, ended_at: at, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: `we-${daysAgo}`, workout_id: w, exercise_id: exerciseId, position: 0 });
@@ -140,9 +144,10 @@ describe("QA overload: bodyweight past the top of the range", () => {
     await seedActive("Pushups", [set("a"), set("b"), set("c")]);
     render(<Harness ex={PUSHUP} />);
     expect(await screen.findByText(/^Last time: 3×13/)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×14 @ 0kg/ }));
+    const use = await screen.findByRole("button", { name: /Use suggestion: 3×14 @ 0kg/ });
     expect(screen.getByText("Suggestion")).toBeInTheDocument();
     expect(screen.queryByText("Repeat last session")).toBeNull();
+    fireEvent.click(use);
     await waitFor(async () => expect((await liveSets()).every((s) => s.reps === 14)).toBe(true));
     expect(aiCalls(fetchMock)).toHaveLength(0);
   });
@@ -174,6 +179,19 @@ describe("QA overload: lighter week", () => {
     expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
     fireEvent.click(btn);
     await waitFor(async () => expect((await liveSets()).every((s) => s.weight === 60 && s.reps === 8)).toBe(true));
+    // Applied: the card is gone.
+    expect(screen.queryByText("Repeat last session")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Repeat last session/ })).toBeNull();
+  });
+
+  it("the repeat label compares the shown set count: 2 sets today against 3 last time is a plain suggestion", async () => {
+    await seedLast("bench", [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }, { reps: 8, weight: 60 }]);
+    await seedActive("bench", [set("a"), set("b")]);
+    await startLighterWeek("bench", 60);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 2×8 @ 60kg" })).toBeInTheDocument();
+    expect(screen.getByText("Suggestion")).toBeInTheDocument();
+    expect(screen.queryByText("Repeat last session")).toBeNull();
   });
 
   it("the repeat label goes away once every set is done", async () => {
@@ -239,7 +257,7 @@ describe("QA overload: units, offline and setting", () => {
     await seedLast("bench", last3x12);
     await seedActive("bench", [set("a", { is_warmup: true, weight: 40, reps: 10 }), set("b"), set("c", { done: true, weight: 60, reps: 12 })]);
     render(<Harness ex={BENCH} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 2×8 @ 62\.5kg/ }));
     await waitFor(async () => expect((await liveSets())[1]).toMatchObject({ weight: 62.5, reps: 8 }));
     const s = await liveSets();
     expect(s[0]).toMatchObject({ weight: 40, reps: 10 }); // warm-up untouched
@@ -251,7 +269,7 @@ describe("QA overload: units, offline and setting", () => {
     await seedLast("bench", last3x12);
     await seedActive("bench", [set("a")]);
     render(<Harness ex={BENCH} />);
-    await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62\.5kg/ });
+    await screen.findByRole("button", { name: /Use suggestion: 1×8 @ 62\.5kg/ });
     await saveSettings({ suggestions: false });
     await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
     expect(screen.getByText("Last time: 3×12 @ 60kg")).toBeInTheDocument();
@@ -278,6 +296,23 @@ describe("QA overload: the card reads the last sessions, not only the last one",
     render(<Harness ex={BENCH} />);
     expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
     expect(screen.getByText("Last time: 3×7 @ 80kg")).toBeInTheDocument();
+  });
+
+  it("a miss in 2 of the last 3 sessions drops about 5%, even with a good session between", async () => {
+    await seedEarlier("bench", 6, missed(80));
+    await seedEarlier("bench", 3, [{ reps: 9, weight: 80 }, { reps: 9, weight: 80 }, { reps: 9, weight: 80 }]);
+    await seedLast("bench", missed(80));
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeInTheDocument();
+  });
+
+  it("a last session 4 weeks ago starts at about 90% (the card passes the session dates)", async () => {
+    await seedEarlier("bench", 25, [{ reps: 10, weight: 100 }, { reps: 10, weight: 100 }, { reps: 10, weight: 100 }]);
+    await seedActive("bench", [set("a"), set("b"), set("c")]);
+    render(<Harness ex={BENCH} />);
+    expect(await screen.findByText("Last time: 3×10 @ 100kg")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 90kg" })).toBeInTheDocument();
   });
 
   it("a logged RIR with reps to spare adds weight from inside the range", async () => {

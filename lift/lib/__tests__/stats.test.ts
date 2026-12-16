@@ -40,3 +40,11 @@ describe("weekly/monthly recap body", () => {
     expect(ruleRecap(ctx).join(" ")).not.toMatch(/planned day/);
   });
 });
+
+describe("monthTargets", () => {
+  it("scales weekly targets by days in the month / 7", async () => {
+    const { monthTargets } = await import("../stats");
+    expect(monthTargets({ Chest: 10, Back: 12 }, new Date(2026, 9, 14))).toEqual({ Chest: 44, Back: 53 });
+    expect(monthTargets({ Chest: 10 }, new Date(2026, 1, 3))).toEqual({ Chest: 40 });
+  });
+});

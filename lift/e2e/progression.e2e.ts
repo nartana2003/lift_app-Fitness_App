@@ -85,6 +85,9 @@ test("two missed sessions in a row suggest a lighter weight, and no effort promp
   await expect(use).toBeVisible();
   await use.click();
   await expect(page.getByRole("textbox").first()).toHaveValue("75");
+  // Applied: the suggestion card is gone.
+  await expect(use).toHaveCount(0);
+  await expect(page.getByText("Suggestion", { exact: true })).toHaveCount(0);
 
   // Rate effort is off by default: ticking a set asks nothing.
   await page.getByRole("button", { name: "Complete set" }).first().click();
@@ -94,6 +97,41 @@ test("two missed sessions in a row suggest a lighter weight, and no effort promp
 
 test("one missed session holds the weight", async ({ page }) => {
   await seed(page, { sessions: [{ daysAgo: 7, reps: 10, weight: 80 }, { daysAgo: 3, reps: 7, weight: 80 }] });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
+});
+
+test("a miss in 2 of the last 3 sessions suggests a lighter weight, one miss in 3 holds", async ({ page }) => {
+  await seed(page, {
+    sessions: [
+      { daysAgo: 9, reps: 7, weight: 80 },
+      { daysAgo: 6, reps: 9, weight: 80 },
+      { daysAgo: 3, reps: 7, weight: 80 },
+    ],
+  });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 75kg" })).toBeVisible();
+
+  await seed(page, {
+    sessions: [
+      { daysAgo: 9, reps: 9, weight: 80 },
+      { daysAgo: 6, reps: 10, weight: 80 },
+      { daysAgo: 3, reps: 7, weight: 80 },
+    ],
+  });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
+});
+
+test("back after time off starts lighter: 95% after 2 weeks, 90% after 4, 80% after 8", async ({ page }) => {
+  await seed(page, { sessions: [{ daysAgo: 15, reps: 10, weight: 100 }] });
+  await expect(page.getByText("Last time: 3×10 @ 100kg")).toBeVisible();
+  const ninetyFive = page.getByRole("button", { name: "Use suggestion: 3×8 @ 95kg" });
+  await expect(ninetyFive).toBeVisible();
+  await ninetyFive.click();
+  await expect(page.getByRole("textbox").first()).toHaveValue("95");
+
+  await seed(page, { sessions: [{ daysAgo: 30, reps: 10, weight: 100 }] });
+  await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 90kg" })).toBeVisible();
+
+  await seed(page, { sessions: [{ daysAgo: 60, reps: 10, weight: 100 }] });
   await expect(page.getByRole("button", { name: "Use suggestion: 3×8 @ 80kg" })).toBeVisible();
 });
 
@@ -108,4 +146,6 @@ test("a suggestion equal to last session is labelled Repeat last session and sti
   await repeat.click();
   await expect(page.getByRole("textbox").first()).toHaveValue("60");
   await expect(page.getByRole("textbox").nth(1)).toHaveValue("8");
+  await expect(repeat).toHaveCount(0);
+  await expect(page.getByText("Repeat last session", { exact: true })).toHaveCount(0);
 });

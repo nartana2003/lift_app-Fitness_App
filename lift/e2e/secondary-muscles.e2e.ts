@@ -47,12 +47,12 @@ test("detail page lists secondary muscles and Progress credits them half a set",
 
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
-  // The Muscles hit list ("3 sets"); the Weekly goals rows show "3/11" instead.
+  // The Weekly goals rows show done/target, e.g. "3/11".
   const row = (muscle: string) =>
-    page.getByRole("listitem").filter({ has: page.getByText(muscle, { exact: true }) }).filter({ hasText: /\d sets/ });
+    page.getByRole("listitem").filter({ has: page.getByText(muscle, { exact: true }) }).filter({ hasText: /\d\/\d/ });
   // Week or month view, this workout is in both. Chest 3, Triceps and Shoulders 1.5, Abs/Core 3 (no secondary, unchanged).
-  await expect(row("Chest")).toContainText("3 sets");
-  await expect(row("Triceps")).toContainText("1.5 sets");
-  await expect(row("Shoulders")).toContainText("1.5 sets");
-  await expect(row("Abs/Core")).toContainText("3 sets");
+  await expect(row("Chest")).toContainText(/(?<![\d.])3\/\d/);
+  await expect(row("Triceps")).toContainText(/(?<![\d.])1\.5\/\d/);
+  await expect(row("Shoulders")).toContainText(/(?<![\d.])1\.5\/\d/);
+  await expect(row("Abs/Core")).toContainText(/(?<![\d.])3\/\d/);
 });

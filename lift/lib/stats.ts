@@ -52,6 +52,12 @@ export function daysLeftInWeek(now: Date, weekStart: 0 | 1 = 1): number {
   return 7 - ((now.getDay() - weekStart + 7) % 7);
 }
 
+/** Weekly targets scaled to the month of `now` (weekly target x days in month / 7, rounded). */
+export function monthTargets(targets: Record<string, number>, now: Date): Record<string, number> {
+  const weeks = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() / 7;
+  return Object.fromEntries(Object.entries(targets).map(([m, t]) => [m, Math.round(t * weeks)]));
+}
+
 export type GoalStatus = "met" | "partial" | "none";
 
 export type GoalProgress = {

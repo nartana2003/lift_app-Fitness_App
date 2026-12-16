@@ -1,12 +1,17 @@
 name: Daily issue
 
 # Once a day, Claude fixes every open issue not labeled "wontfix", "not planned" or "needs-human",
-# one at a time, oldest first. See solve-issue.yml: a fix reaches main only after the full tests pass.
+# in batches of 3 in parallel, oldest first. See solve-issue.yml: a fix reaches main only after the full tests pass.
 # Repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Cron times are UTC.
 on:
   schedule:
     - cron: "0 9 * * *"
   workflow_dispatch:
+
+# One run at a time: a manual run or a re-run overlapping the daily run would race to push to main.
+concurrency:
+  group: daily-issue
+  cancel-in-progress: false
 
 jobs:
   list:
@@ -14,7 +19,7 @@ jobs:
     permissions:
       issues: read
     outputs:
-      issues: ${{ steps.list.outputs.issues }}
+      issues: ${{ steps.order.outputs.issues || steps.list.outputs.issues }}
     steps:
       - id: list
         env:
@@ -23,12 +28,33 @@ jobs:
           issues=$(gh issue list --repo "${{ github.repository }}" --state open \
             --search 'sort:created-asc -label:wontfix -label:"not planned" -label:needs-human' --limit 100 --json number --jq '[.[].number]')
           echo "issues=$issues" >> "$GITHUB_OUTPUT"
+      # Claude reorders the issues so those likely to touch the same screens or files are not next to each other,
+      # because three at a time run in parallel. Any problem here keeps the oldest-first order from the step above.
+      - id: order
+        name: Order issues to avoid overlap
+        if: steps.list.outputs.issues != '[]' && steps.list.outputs.issues != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ISSUES: ${{ steps.list.outputs.issues }}
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          for n in $(echo "$ISSUES" | jq -r '.[]'); do
+            gh issue view "$n" --repo "${{ github.repository }}" --json number,title,body               --jq '{number, title, body: (.body // "" | .[0:1500])}'
+          done | jq -s '.' > issues.json
+          reply=$(claude -p "Below are open GitHub issues for a Next.js fitness app, as JSON. Three issues are fixed at the same time, in the order you give, so any three in a row must be as unlikely as possible to edit the same files or screens. Put issues that touch the same area far apart, and keep the original order as far as that allows. Reply with only a JSON array holding every issue number exactly once." < issues.json || true)
+          ordered=$(echo "$reply" | grep -o '\[[0-9, ]*\]' | head -1 || true)
+          if [ -n "$ordered" ] && [ "$(echo "$ordered" | jq -c 'sort')" = "$(echo "$ISSUES" | jq -c 'sort')" ]; then
+            echo "issues=$(echo "$ordered" | jq -c '.')" >> "$GITHUB_OUTPUT"
+          else
+            echo "Keeping the oldest-first order."
+          fi
 
   solve:
     needs: list
     if: needs.list.outputs.issues != '[]'
     strategy:
-      max-parallel: 1
+      max-parallel: 3
       fail-fast: false
       matrix:
         issue: ${{ fromJSON(needs.list.outputs.issues) }}

@@ -19,7 +19,8 @@ test("Workout suggestions preference turns the live suggestion off and on", asyn
       r.onerror = () => reject(r.error);
     });
     const tx = db.transaction(["workouts", "workout_exercises", "sets", "active"], "readwrite");
-    const at = "2026-10-10T09:00:00.000Z";
+    // 3 days ago: 14+ days off would start the suggestion lighter.
+    const at = new Date(Date.now() - 3 * 864e5).toISOString();
     tx.objectStore("workouts").put({ id: "e2e-sp-w1", started_at: at, ended_at: at, notes: null, routine_id: null });
     tx.objectStore("workout_exercises").put({ id: "e2e-sp-we1", workout_id: "e2e-sp-w1", exercise_id: exId, position: 0 });
     for (const n of [1, 2, 3]) {
