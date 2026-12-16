@@ -27,6 +27,10 @@ test("deleting a custom exercise removes it from the routine and the workout, ne
   await page.goto("/exercises/new");
   await page.waitForLoadState("networkidle");
   await page.getByPlaceholder("e.g. Lever Hip Abduction").fill(EXERCISE);
+  await page.getByPlaceholder("e.g. Lever Hip Abduction").press("Enter");
+  await expect(page.getByText(/^(Filled in from the name|Could not tell from the name)/)).toBeVisible();
+  await page.getByRole("button", { name: /^Primary muscles/ }).click();
+  await page.getByRole("button", { name: "Chest", exact: true }).click();
   await page.getByRole("button", { name: "Create exercise" }).click();
   await expect(page).toHaveURL(/\/exercises\/custom-/);
   const id = new URL(page.url()).pathname.split("/").pop()!;
