@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db, type RoutineExerciseRow, type RoutineRow } from "@/lib/offline/db";
+import { CARDIO_IDS } from "@/lib/cardio";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
 import { saveSplit, type Split } from "@/lib/splits";
 
@@ -125,7 +126,23 @@ describe("RoutineList menu and filters", () => {
     render(<RoutineList />);
     await screen.findByText("Push day");
     const chips = within(screen.getByRole("group", { name: "Filter by muscle" })).getAllByRole("button");
-    expect(chips).toHaveLength(MUSCLE_GROUPS.length + 1); // plus Favorites
+    expect(chips).toHaveLength(MUSCLE_GROUPS.length + 2); // plus Favorites and Cardio
+  });
+
+  it("Cardio chip keeps only routines with a cardio exercise", async () => {
+    await seed([
+      { ...routine("r1", "Push day", "2026-01-01") },
+      routine("r2", "Run day", "2026-01-02"),
+    ]);
+    await db.routine_exercises.put({ ...rex("r2"), exercise_id: CARDIO_IDS[0], target_sets: 1, target_reps: "20 min" });
+    render(<RoutineList />);
+    await screen.findByText("Push day");
+    const muscles = screen.getByRole("group", { name: "Filter by muscle" });
+    fireEvent.click(within(muscles).getByRole("button", { name: "Cardio" }));
+    expect(screen.queryByText("Push day")).toBeNull();
+    expect(screen.getByText("Run day")).toBeTruthy();
+    fireEvent.click(within(muscles).getByRole("button", { name: "Cardio" }));
+    expect(screen.getByText("Push day")).toBeTruthy();
   });
 
   it("bookmarks a routine and the Favorites chip shows only bookmarked routines", async () => {

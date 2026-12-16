@@ -11,7 +11,8 @@ import { routinesForDay, splitDayIds, unassignedRoutines } from "@/lib/splitRout
 import { startWorkout } from "@/lib/workout";
 import { db } from "@/lib/offline/db";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
-import { FAVORITES, MuscleTab, shortName } from "../ExerciseBrowser";
+import { isCardio } from "@/lib/cardio";
+import { CARDIO, FAVORITES, MuscleTab, shortName } from "../ExerciseBrowser";
 import { useFavorites } from "@/lib/favorites";
 import { MuscleIcon } from "../MuscleIcon";
 import { RoutineMenu } from "./RoutineMenu";
@@ -103,7 +104,10 @@ export function RoutineList() {
   ];
   const platformChips = platformsIn(routines);
   // Same muscle row as the Exercises view, so every group is there to filter by.
-  const muscleChips: string[] = [...MUSCLE_GROUPS];
+  const muscleChips: string[] = [CARDIO, ...MUSCLE_GROUPS];
+  // Cardio counts like a muscle for filtering: the routine has at least one cardio exercise.
+  const filterKeysOf = (r: (typeof routines)[number]) =>
+    r.exercises.some((e) => isCardio(e.exercise_id)) ? [CARDIO, ...musclesOf(r)] : musclesOf(r);
   // A chosen chip that no longer exists (its routines were deleted) stops filtering.
   const active: RoutineFilter = {
     platform: filter.platform !== null && platformChips.includes(filter.platform) ? filter.platform : null,
@@ -111,7 +115,7 @@ export function RoutineList() {
   };
   const needle = query.trim().toLowerCase();
   const filtering = active.platform !== null || active.muscle !== null || needle !== "" || favOnly;
-  const shown = filterRoutines(routines, active, musclesOf).filter((r) => r.name.toLowerCase().includes(needle))
+  const shown = filterRoutines(routines, active, filterKeysOf).filter((r) => r.name.toLowerCase().includes(needle))
     .filter((r) => !favOnly || favorites.includes(r.id));
   const pickPlatform = (p: Platform | null) => setFilter((f) => ({ ...f, platform: f.platform === p ? null : p }));
   const pickMuscle = (m: string | null) => setFilter((f) => ({ ...f, muscle: f.muscle === m ? null : m }));
@@ -218,7 +222,12 @@ export function RoutineList() {
                     <path d="M6 3h12v18l-6-4-6 4z" strokeLinejoin="round" />
                   </svg>
                 </MuscleTab>
-                {muscleChips.map((m) => (
+                <MuscleTab label={CARDIO} active={active.muscle === CARDIO} onClick={() => pickMuscle(CARDIO)}>
+                  <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 12h4l2-5 4 10 2-5h6" />
+                  </svg>
+                </MuscleTab>
+                {MUSCLE_GROUPS.map((m) => (
                   <MuscleTab key={m} label={shortName(m)} active={active.muscle === m} onClick={() => pickMuscle(m)}>
                     <MuscleIcon muscle={m as MuscleGroup} className="h-16" />
                   </MuscleTab>
