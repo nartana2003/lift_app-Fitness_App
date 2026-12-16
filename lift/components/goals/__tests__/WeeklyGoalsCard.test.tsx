@@ -182,12 +182,40 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(plan()).queryByRole("link", { name: "Bench Press" })).not.toBeInTheDocument();
   });
 
-  it("says the plan is already covered when every behind muscle is planned", async () => {
+  it("hides the Catch up section when every behind muscle is already planned", async () => {
     await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 4 } });
     const push = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
     await planDay(FRI, push);
     render(<WeeklyGoalsCard workouts={[]} />);
-    expect(await screen.findByText("Your planned routines already cover your remaining sets.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Weekly goals" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByText("Your planned routines already cover your remaining sets.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Already planned")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Catch up section when nothing can be placed", async () => {
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 4 } });
+    // Today holds a 24-set routine, the only training day left, so no chest sets fit.
+    const big = await createRoutine({ name: "Big", exercises: [{ exercise_id: "row", target_sets: 24 }] });
+    await planDay(WED, big);
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByRole("heading", { name: "Weekly goals" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByText("No exercises could be placed this week.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Could not fit")).not.toBeInTheDocument();
+  });
+
+  it("hides the Catch up section on the next open once every suggestion has been added, keeping the Added ticks until then", async () => {
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
+    await renderCard();
+    fireEvent.click(await within(plan()).findByRole("button", { name: "Add to next workout" }));
+    expect(await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByRole("heading", { name: "Weekly goals" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
   });
 

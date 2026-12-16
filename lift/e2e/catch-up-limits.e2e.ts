@@ -116,14 +116,14 @@ test("a 24-set day gets no catch-up and chest skips the day after it", async ({ 
   expect(sets).toEqual([8, 8, 8]);
 });
 
-test("when the only training day is at the cap, the sets are listed as not fitting", async ({ page }) => {
+test("when the only training day is at the cap, the Catch up section is hidden", async ({ page }) => {
   await seed(page, { sessionsPerWeek: 1, freeDays: [] });
   const c = card(page);
 
-  await expect(c.getByText("Sets to add on your 1 remaining training day.")).toBeVisible();
+  // Nothing can be placed, so the whole Catch up section is hidden.
+  await expect(c.getByRole("heading", { name: "Weekly goals" })).toBeVisible();
+  await expect(c.getByRole("heading", { name: "Catch up" })).toHaveCount(0);
   await expect(c.getByRole("list", { name: "Catch-up plan" })).toHaveCount(0);
-  await expect(c.getByText("No exercises could be placed this week.")).toBeVisible();
-  const unmet = c.getByLabel("Could not fit");
-  await expect(unmet.getByText("Chest")).toBeVisible();
-  await expect(unmet.getByText("3 sets")).toBeVisible();
+  await expect(c.getByText("No exercises could be placed this week.")).toHaveCount(0);
+  await expect(c.getByLabel("Could not fit")).toHaveCount(0);
 });

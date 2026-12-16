@@ -31,6 +31,8 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
   const routines = useLiveQuery(() => listRoutines(), []);
   const from = dayKey(startOfWeek(new Date(), weekStart));
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
+  // Set once an add starts: the frozen plan then stays (with its Added ticks) until the card is next opened.
+  const [adding, setAdding] = useState(false);
   const ready = !!preferred && !!equipment && !!routines && !!planned;
 
   const rows = useMemo(() => {
@@ -106,7 +108,7 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
       </ul>
 
       {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All weekly targets are met.</p>}
-      {focusFirst.length > 0 && (
+      {focusFirst.length > 0 && !(ready && !plan.noSessionsLeft && plan.additions.length === 0 && !adding) && (
         <>
           <h3 className="font-semibold mt-5 mb-1">Catch up</h3>
           {!ready ? null : plan.noSessionsLeft ? (
@@ -118,7 +120,7 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
               <p className="text-xs text-muted mb-2">
                 Sets to add on your {plan.trainingDays.length} remaining training day{plan.trainingDays.length === 1 ? "" : "s"}.
               </p>
-              <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} nameOf={(id) => get(id)?.name ?? id} />
+              <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} onAdd={() => setAdding(true)} nameOf={(id) => get(id)?.name ?? id} />
             </>
           )}
         </>
@@ -247,7 +249,7 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
  * The plan by training day, with a one-tap add per day (or all days). The plan is
  * frozen at the first add, so adding never reshuffles the other days.
  */
-function CatchUpPlan({ plan, week, nameOf }: { plan: CatchUpPlanData; week: string; nameOf: (id: string) => string }) {
+function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; week: string; onAdd: () => void; nameOf: (id: string) => string }) {
   const [frozen, setFrozen] = useState<CatchUpPlanData | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<Record<string, string>>({});
@@ -268,6 +270,7 @@ function CatchUpPlan({ plan, week, nameOf }: { plan: CatchUpPlanData; week: stri
   /** Adds the given exercises, one day at a time. The plan is frozen at the first add. */
   async function add(batches: { date: string; items: GapAddition[] }[]) {
     if (!frozen) setFrozen(plan);
+    onAdd();
     setBusy(true);
     try {
       for (const { date, items } of batches) {
