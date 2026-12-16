@@ -8,6 +8,11 @@ on:
     - cron: "0 9 * * *"
   workflow_dispatch:
 
+# One run at a time: a manual run or a re-run overlapping the daily run would race to push to main.
+concurrency:
+  group: daily-issue
+  cancel-in-progress: false
+
 jobs:
   list:
     runs-on: ubuntu-latest
