@@ -380,7 +380,12 @@ function CatchUpPlan({ plan, week, nameOf }: { plan: CatchUpPlanData; week: stri
         <p className="text-xs text-muted">No exercises could be placed this week.</p>
       )}
       {shown.covered.length > 0 && (
-        <NoteBlock title="Already planned" text="Your planned workouts already bring these to target, so nothing is added." items={shown.covered} check />
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+          <svg viewBox="0 0 24 24" className="size-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12l5 5L20 7" />
+          </svg>
+          Already planned: {shown.covered.length} {shown.covered.length === 1 ? "muscle is" : "muscles are"} on target.
+        </p>
       )}
       {shown.unmet.length > 0 && (
         <NoteBlock title="Could not fit" text="Not enough training days left this week for these." items={shown.unmet} />
@@ -390,7 +395,7 @@ function CatchUpPlan({ plan, week, nameOf }: { plan: CatchUpPlanData; week: stri
 }
 
 /** A short note under the plan: a title, one line of why, and a pill per muscle with its sets. */
-function NoteBlock({ title, text, items, check }: { title: string; text: string; items: { muscle: string; sets: number }[]; check?: boolean }) {
+function NoteBlock({ title, text, items }: { title: string; text: string; items: { muscle: string; sets: number }[] }) {
   return (
     <div className="mt-3 rounded-2xl bg-surface-2 p-3" aria-label={title}>
       <p className="text-sm font-semibold">{title}</p>
@@ -398,11 +403,6 @@ function NoteBlock({ title, text, items, check }: { title: string; text: string;
       <ul className="mt-2 flex flex-wrap gap-1.5">
         {items.map((c) => (
           <li key={c.muscle} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold">
-            {check && (
-              <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12l5 5L20 7" />
-              </svg>
-            )}
             {c.muscle}
             <span className="text-muted font-normal tabular-nums">
               {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}

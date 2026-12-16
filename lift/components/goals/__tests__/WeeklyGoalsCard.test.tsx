@@ -168,9 +168,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const push = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 11 }] });
     await planDay(FRI, push);
     await renderCard();
-    const note = screen.getByLabelText("Already planned");
-    expect(within(note).getByText("Chest")).toBeInTheDocument();
-    expect(within(note).getByText("11 sets")).toBeInTheDocument();
+    expect(screen.getByText("Already planned: 1 muscle is on target.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Already planned")).not.toBeInTheDocument();
     // The Chest bar shows those sets as projected.
     expect(screen.getAllByLabelText("0 of 11 done, 11 more projected").length).toBeGreaterThan(0);
     // No chest sets are suggested on any day.
@@ -184,6 +183,20 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     render(<WeeklyGoalsCard workouts={[]} />);
     expect(await screen.findByText("Your planned routines already cover your remaining sets.")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+  });
+
+  it("uses the plural in the Already planned line when several muscles are covered", async () => {
+    await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 4, Back: 4 } });
+    const day = await createRoutine({
+      name: "Upper",
+      exercises: [
+        { exercise_id: "bench", target_sets: 4 },
+        { exercise_id: "row", target_sets: 4 },
+      ],
+    });
+    await planDay(FRI, day);
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByText("Already planned: 2 muscles are on target.")).toBeInTheDocument();
   });
 
   it("says nothing is added when the week's sessions are already done", async () => {
