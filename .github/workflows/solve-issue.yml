@@ -29,8 +29,11 @@ jobs:
       branch: ${{ steps.result.outputs.branch }}
       pushed: ${{ steps.result.outputs.pushed }}
     steps:
+      # Always start from the current main. Without `ref`, a scheduled run checks out the commit main had when
+      # the run started, so after the first issue merged, every later issue branched from a stale main.
       - uses: actions/checkout@v6
         with:
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -144,6 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: main
           fetch-depth: 0
       # Fast-forward only: if main moved since the tests ran, nothing is merged and tomorrow's run starts again.
       - env:
