@@ -86,17 +86,24 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
         </Link>
       </div>
 
+      {projected.size > 0 && (
+        <p aria-label="Key" className="flex items-center gap-4 text-xs text-muted mb-3">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-2 w-5 rounded-full bg-muted" />
+            Done
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-2 w-5 rounded-full bg-surface-2" style={HATCH} />
+            Planned
+          </span>
+        </p>
+      )}
+
       <ul className="space-y-2">
         {rows.map((r) => (
           <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} />
         ))}
       </ul>
-      {projected.size > 0 && (
-        <p className="flex items-center gap-2 text-xs text-muted mt-3">
-          <span aria-hidden className="inline-block h-2 w-5 rounded-full" style={HATCH} />
-          Striped is projected from your planned routines and catch-up plan.
-        </p>
-      )}
 
       {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All weekly targets are met.</p>}
       {focusFirst.length > 0 && (

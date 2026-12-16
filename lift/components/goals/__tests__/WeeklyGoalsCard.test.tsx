@@ -173,6 +173,11 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(note).getByText("11 sets")).toBeInTheDocument();
     // The Chest bar shows those sets as projected.
     expect(screen.getAllByLabelText("0 of 11 done, 11 more projected").length).toBeGreaterThan(0);
+    // The key above the rows names the solid and striped parts.
+    const key = screen.getByLabelText("Key");
+    expect(within(key).getByText("Done")).toBeInTheDocument();
+    expect(within(key).getByText("Planned")).toBeInTheDocument();
+    expect(screen.queryByText(/Striped is projected/)).not.toBeInTheDocument();
     // No chest sets are suggested on any day.
     expect(within(plan()).queryByRole("link", { name: "Bench Press" })).not.toBeInTheDocument();
   });
@@ -197,6 +202,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await saveGoals({ targets: Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])) });
     render(<WeeklyGoalsCard workouts={[]} />);
     expect(await screen.findByText("All weekly targets are met.")).toBeInTheDocument();
+    // Nothing is planned, so there is no key.
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
   });
 
