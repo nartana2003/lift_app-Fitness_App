@@ -169,8 +169,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await planDay(FRI, push);
     await renderCard();
     const note = screen.getByLabelText("Already planned");
-    expect(within(note).getByText("Chest")).toBeInTheDocument();
-    expect(within(note).getByText("11 sets")).toBeInTheDocument();
+    expect(note).toHaveTextContent("Already planned: 1 muscle is on target.");
+    expect(within(note).queryByRole("listitem")).not.toBeInTheDocument();
     // The Chest bar shows those sets as projected.
     expect(screen.getAllByLabelText("0 of 11 done, 11 more projected").length).toBeGreaterThan(0);
     // The key above the rows names the solid and striped parts.
@@ -180,6 +180,19 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.queryByText(/Striped is projected/)).not.toBeInTheDocument();
     // No chest sets are suggested on any day.
     expect(within(plan()).queryByRole("link", { name: "Bench Press" })).not.toBeInTheDocument();
+  });
+
+  it("says how many muscles are already planned, in the plural for more than one", async () => {
+    const both = await createRoutine({
+      name: "Both",
+      exercises: [
+        { exercise_id: "bench", target_sets: 11 },
+        { exercise_id: "row", target_sets: 11 },
+      ],
+    });
+    await planDay(FRI, both);
+    await renderCard();
+    expect(screen.getByLabelText("Already planned")).toHaveTextContent(/^Already planned: 2 muscles are on target\.$/);
   });
 
   it("says the plan is already covered when every behind muscle is planned", async () => {
