@@ -129,3 +129,42 @@ test("when the only training day is at the cap, the Catch up section is hidden",
   // The chest sets left over show as one quiet line, not a box.
   await expect(c.getByLabel("No room this week")).toBeVisible();
 });
+
+test("a workout already logged today without a plan keeps today out of the catch-up plan", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift"))).toBe(true);
+  await page.evaluate(
+    async ({ row, muscles }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open("lift");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      // Today 09:00: a Back workout that was never planned. Two sessions a week, so one is left.
+      const start = new Date("2026-10-14T09:00:00").toISOString();
+      const tx = db.transaction(["meta", "workouts", "workout_exercises", "sets"], "readwrite");
+      tx.objectStore("meta").put({ key: "goals", value: { sessionsPerWeek: 2, targets: Object.fromEntries(muscles.map((m) => [m, m === "Chest" ? 11 : 0])) } });
+      tx.objectStore("workouts").put({ id: "e2e-cap-w", started_at: start, ended_at: start, notes: null, routine_id: null });
+      tx.objectStore("workout_exercises").put({ id: "e2e-cap-we", workout_id: "e2e-cap-w", exercise_id: row, position: 0 });
+      for (let i = 0; i < 3; i++)
+        tx.objectStore("sets").put({ id: `e2e-cap-s${i}`, workout_exercise_id: "e2e-cap-we", set_no: i + 1, reps: 8, weight: 40, is_warmup: false, rir: null, completed_at: start });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { row: ROW, muscles: MUSCLES },
+  );
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const c = card(page);
+  const [wed, thu] = [await weekday(page, WED), await weekday(page, THU)];
+
+  await expect(c.getByText("Sets to add on your 1 remaining training day.")).toBeVisible();
+  const plan = c.getByRole("list", { name: "Catch-up plan" });
+  await expect(plan.getByRole("listitem", { name: thu, exact: true })).toBeVisible();
+  await expect(plan.getByRole("listitem", { name: wed, exact: true })).toHaveCount(0);
+});

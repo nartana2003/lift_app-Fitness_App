@@ -48,6 +48,8 @@ export type CatchUpInput = {
   dislikedIds?: string[];
   /** Equipment the user has; empty or missing means no restriction. */
   equipment?: Equipment[];
+  /** Day key (YYYY-MM-DD) -> exercise ids logged that day this week, planned or not. A day with a workout is already used. */
+  logged?: Map<string, string[]>;
 };
 
 export type CatchUpPlan = {
@@ -58,8 +60,10 @@ export type CatchUpPlan = {
   unmet: { muscle: MuscleGroup; sets: number }[];
   /** Sets per muscle that the routines already planned on the training days cover, so they are not added again. */
   covered: { muscle: MuscleGroup; sets: number }[];
-  /** True when the user has already reached their sessions this week and nothing is planned. */
+  /** True when no day is left to plan on (see sessionsReached for why). */
   noSessionsLeft: boolean;
+  /** True when the user has already done their sessions per week. */
+  sessionsReached: boolean;
 };
 
 /** Names of the routines the catch-up plan creates, so they can be told apart from the user's own. */
@@ -86,18 +90,37 @@ export function sessionsThisWeek(workouts: { started_at: string }[], weekStart: 
   return days.size;
 }
 
+/** Exercise ids logged on each local day (YYYY-MM-DD) this week (from weekStart). */
+export function loggedByDay(
+  workouts: { started_at: string; exercises: { exercise_id: string }[] }[],
+  weekStart: 0 | 1,
+  now = new Date(),
+): Map<string, string[]> {
+  const from = startOfWeek(now, weekStart);
+  const to = addDays(from, 7);
+  const out = new Map<string, string[]>();
+  for (const w of workouts) {
+    const d = new Date(w.started_at);
+    if (d < from || d >= to) continue;
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    out.set(key, [...(out.get(key) ?? []), ...w.exercises.map((e) => e.exercise_id)]);
+  }
+  return out;
+}
+
 const dayNumber = (key: string) => Math.round(Date.parse(`${key}T00:00:00Z`) / 86_400_000);
 const shiftDay = (key: string, n: number) => new Date((dayNumber(key) + n) * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * The days to plan on: every planned day left this week (the user chose them),
  * then free days, spread as far from the others as possible, until the sessions
- * left are reached. Done, skipped and moved days are never used.
+ * left are reached. Done, skipped and moved days, and days with a workout already
+ * logged, are never used.
  */
-export function pickTrainingDays(days: string[], planned: PlannedDayRow[], sessionsLeft: number): string[] {
+export function pickTrainingDays(days: string[], planned: PlannedDayRow[], sessionsLeft: number, trained: Set<string> = new Set()): string[] {
   const row = new Map(planned.map((p) => [p.date, p]));
-  const chosen = days.filter((d) => row.get(d)?.status === "planned");
-  const free = days.filter((d) => !row.has(d));
+  const chosen = days.filter((d) => row.get(d)?.status === "planned" && !trained.has(d));
+  const free = days.filter((d) => !row.has(d) && !trained.has(d));
   while (chosen.length < sessionsLeft && free.length > 0) {
     let best = 0;
     let bestGap = -1;
@@ -125,8 +148,10 @@ export function splitSets(n: number): number[] {
 
 export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const sessionsLeft = Math.max(0, Math.round(input.sessionsPerWeek) - input.sessionsDone);
-  const trainingDays = pickTrainingDays(input.days, input.planned, sessionsLeft);
-  if (trainingDays.length === 0) return { trainingDays, additions: [], unmet: [], covered: [], noSessionsLeft: true };
+  const sessionsReached = sessionsLeft === 0;
+  const logged = input.logged ?? new Map<string, string[]>();
+  const trainingDays = pickTrainingDays(input.days, input.planned, sessionsLeft, new Set(logged.keys()));
+  if (trainingDays.length === 0) return { trainingDays, additions: [], unmet: [], covered: [], noSessionsLeft: true, sessionsReached };
 
   const byId = new Map(input.catalogue.map((e) => [e.id, e]));
   const disliked = new Set(input.dislikedIds ?? []);
@@ -141,10 +166,11 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   /** Sets on a training day: its routine's target sets plus what this plan has added there. */
   const setsOn = (d: string) =>
     (dayRoutine.get(d)?.exercises.reduce((n, e) => n + e.target_sets, 0) ?? 0) + added.get(d)!.reduce((n, a) => n + a.sets, 0);
-  // Days already done this week count for recovery too, through the routine they used.
+  // Days already done this week count for recovery too, through the routine they used and any workout logged that day.
   const doneRoutine = new Map(input.planned.filter((p) => p.status === "done").map((p) => [p.date, input.routines.get(p.routine_id ?? "")]));
   const trainsOn = (d: string, m: MuscleGroup) =>
-    [...((dayRoutine.get(d) ?? doneRoutine.get(d))?.exercises ?? []), ...(added.get(d) ?? [])].some((e) => trains(byId.get(e.exercise_id), m));
+    [...((dayRoutine.get(d) ?? doneRoutine.get(d))?.exercises ?? []), ...(added.get(d) ?? [])].some((e) => trains(byId.get(e.exercise_id), m)) ||
+    (logged.get(d) ?? []).some((id) => trains(byId.get(id), m));
   // The user's own routines only: earlier catch-up copies must not feed the next plan.
   const routineIds = [...new Set([...input.routines.values()].filter((r) => !isCatchUpRoutine(r.name)).flatMap((r) => r.exercises.map((e) => e.exercise_id)))];
 
@@ -183,6 +209,52 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const scarce = pieces > slots;
   const alsoOf = new Map<CatchUpAddition, Set<MuscleGroup>>();
 
+  /** Puts up to `sets` sets for a muscle on the best day with room; `whole` only takes a day with room for all of them. */
+  const place = (muscle: MuscleGroup, picks: string[], sets: number, whole: boolean): { item: CatchUpAddition; gave: number } | null => {
+    // Days whose routine already trains the muscle come first, then free days, then other routines,
+    // then days next to a day that trains the muscle (recovery; still used when nothing else fits).
+    const open = trainingDays
+      .map((d, i) => {
+        const r = dayRoutine.get(d);
+        const has = r?.exercises.some((e) => trains(byId.get(e.exercise_id), muscle));
+        const near = trainsOn(shiftDay(d, -1), muscle) || trainsOn(shiftDay(d, 1), muscle);
+        return { d, i, rank: has ? 0 : near ? 3 : r ? 2 : 1, load: added.get(d)!.length };
+      })
+      .sort((a, b) => a.rank - b.rank || a.load - b.load || a.i - b.i);
+
+    for (const { d } of open) {
+      // A day at the set cap takes nothing more, not even extra sets.
+      const room = MAX_SETS_PER_DAY - setsOn(d);
+      if (room <= 0 || (whole && room < sets)) continue;
+      const list = added.get(d)!;
+      const mineHere = dayRoutine.get(d)?.exercises.find((e) => trains(byId.get(e.exercise_id), muscle) && usable(byId.get(e.exercise_id)));
+      // A full day (routine plus additions) only takes more sets on an exercise it already has for this muscle.
+      const full = onDay.get(d)!.size + list.filter((a) => !a.in_routine).length >= MAX_PER_DAY;
+      let id: string | undefined;
+      if (full) id = list.find((a) => a.muscle === muscle && a.sets < MAX_SETS)?.exercise_id ?? mineHere?.exercise_id;
+      else if (mineHere) id = mineHere.exercise_id;
+      else {
+        // Among the first few fresh picks, prefer equipment the day does not use yet, for variety.
+        const fresh = picks.filter((p) => !onDay.get(d)!.has(p) && !list.some((a) => a.exercise_id === p));
+        const used = new Set([...onDay.get(d)!, ...list.map((a) => a.exercise_id)].map((x) => byId.get(x)?.equipment));
+        id = fresh.slice(0, 3).find((p) => !used.has(byId.get(p)?.equipment)) ?? fresh[0];
+      }
+      if (!id) continue;
+      const want = Math.min(sets, room);
+      const prior = list.find((a) => a.exercise_id === id);
+      if (prior) {
+        if (prior.sets >= MAX_SETS) continue;
+        const gave = Math.min(want, MAX_SETS - prior.sets);
+        prior.sets += gave;
+        return { item: prior, gave };
+      }
+      const item: CatchUpAddition = { exercise_id: id, muscle, date: d, sets: want, reason: "", in_routine: onDay.get(d)!.has(id) };
+      list.push(item);
+      return { item, gave: want };
+    }
+    return null;
+  };
+
   for (const need of needs) {
     let picks = candidates(need.muscle);
     if (scarce) {
@@ -190,66 +262,32 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
       const extra = (id: string) => (byId.get(id)?.muscle_groups ?? []).filter((g) => g !== need.muscle && (left.get(g) ?? 0) > 0).length;
       picks = picks.map((id, i) => ({ id, i, n: extra(id) })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.id);
     }
-    for (const sets of splitSets(left.get(need.muscle) ?? 0)) {
-      // Days whose routine already trains the muscle come first, then free days, then other routines,
-      // then days next to a day that trains the muscle (recovery; still used when nothing else fits).
-      const open = trainingDays
-        .map((d, i) => {
-          const r = dayRoutine.get(d);
-          const has = r?.exercises.some((e) => trains(byId.get(e.exercise_id), need.muscle));
-          const near = trainsOn(shiftDay(d, -1), need.muscle) || trainsOn(shiftDay(d, 1), need.muscle);
-          return { d, i, rank: has ? 0 : near ? 3 : r ? 2 : 1, load: added.get(d)!.length };
-        })
-        .sort((a, b) => a.rank - b.rank || a.load - b.load || a.i - b.i);
-
-      let gave = 0;
-      let item: CatchUpAddition | null = null;
-      for (const { d } of open) {
-        // A day at the set cap takes nothing more, not even extra sets; the piece goes to the next day.
-        if (setsOn(d) >= MAX_SETS_PER_DAY) continue;
-        const list = added.get(d)!;
-        const mineHere = dayRoutine.get(d)?.exercises.find((e) => trains(byId.get(e.exercise_id), need.muscle) && usable(byId.get(e.exercise_id)));
-        // A full day (routine plus additions) only takes more sets on an exercise it already has for this muscle.
-        const full = onDay.get(d)!.size + list.filter((a) => !a.in_routine).length >= MAX_PER_DAY;
-        let id: string | undefined;
-        if (full) id = list.find((a) => a.muscle === need.muscle && a.sets < MAX_SETS)?.exercise_id ?? mineHere?.exercise_id;
-        else if (mineHere) id = mineHere.exercise_id;
-        else {
-          // Among the first few fresh picks, prefer equipment the day does not use yet, for variety.
-          const fresh = picks.filter((p) => !onDay.get(d)!.has(p) && !list.some((a) => a.exercise_id === p));
-          const used = new Set([...onDay.get(d)!, ...list.map((a) => a.exercise_id)].map((x) => byId.get(x)?.equipment));
-          id = fresh.slice(0, 3).find((p) => !used.has(byId.get(p)?.equipment)) ?? fresh[0];
+    for (const piece of splitSets(left.get(need.muscle) ?? 0)) {
+      // A piece goes whole to the first day with room for it; if no day has, what fits goes on, and the rest
+      // to the next day with room. No day ever goes past MAX_SETS_PER_DAY.
+      let rest = piece;
+      while (rest > 0) {
+        const placed = place(need.muscle, picks, rest, true) ?? place(need.muscle, picks, rest, false);
+        if (!placed) break;
+        const { item, gave } = placed;
+        rest -= gave;
+        // Credit every primary muscle of the exercise that is still behind.
+        const also = alsoOf.get(item) ?? new Set<MuscleGroup>();
+        for (const g of byId.get(item.exercise_id)?.muscle_groups ?? []) {
+          const cur = left.get(g);
+          if (cur === undefined || cur <= 0) continue;
+          left.set(g, Math.max(0, cur - gave));
+          if (g !== need.muscle) also.add(g);
         }
-        if (!id) continue;
-        const prior = list.find((a) => a.exercise_id === id);
-        if (prior) {
-          if (prior.sets >= MAX_SETS) continue;
-          gave = Math.min(sets, MAX_SETS - prior.sets);
-          prior.sets += gave;
-          item = prior;
-        } else {
-          gave = sets;
-          item = { exercise_id: id, muscle: need.muscle, date: d, sets, reason: "", in_routine: onDay.get(d)!.has(id) };
-          list.push(item);
-        }
-        break;
+        alsoOf.set(item, also);
+        item.reason = reasonFor(need.muscle, [...also]);
       }
-      if (!item || gave === 0) break;
-      // Credit every primary muscle of the exercise that is still behind.
-      const also = alsoOf.get(item) ?? new Set<MuscleGroup>();
-      for (const g of byId.get(item.exercise_id)?.muscle_groups ?? []) {
-        const cur = left.get(g);
-        if (cur === undefined || cur <= 0) continue;
-        left.set(g, Math.max(0, cur - gave));
-        if (g !== need.muscle) also.add(g);
-      }
-      alsoOf.set(item, also);
-      item.reason = reasonFor(need.muscle, [...also]);
+      if (rest > 0) break;
     }
   }
 
   const unmet: CatchUpPlan["unmet"] = needs.map((n) => ({ muscle: n.muscle, sets: left.get(n.muscle) ?? 0 })).filter((u) => u.sets > 0);
-  return { trainingDays, additions: trainingDays.flatMap((d) => added.get(d)!), unmet, covered, noSessionsLeft: false };
+  return { trainingDays, additions: trainingDays.flatMap((d) => added.get(d)!), unmet, covered, noSessionsLeft: false, sessionsReached };
 }
 
 function reasonFor(muscle: MuscleGroup, also: MuscleGroup[]): string {

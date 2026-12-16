@@ -15,7 +15,7 @@ import { fmtSets } from "@/lib/muscleCredit";
 import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/routines";
-import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
+import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addExercises, getActive } from "@/lib/workout";
 import { applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
@@ -73,6 +73,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     favorites: preferred ?? [],
     dislikedIds: goals.dislikedIds,
     equipment: equipment ?? [],
+    logged: loggedByDay(workouts, weekStart),
   });
 
   // Sets still to come this week: what the planned routines cover plus the catch-up additions.
@@ -120,10 +121,12 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
       {plan && focusFirst.length > 0 && !(ready && !plan.noSessionsLeft && plan.additions.length === 0 && !adding) && (
         <>
           <h3 className="font-semibold mt-5 mb-1">Catch up</h3>
-          {!ready ? null : plan.noSessionsLeft ? (
+          {!ready ? null : plan.noSessionsLeft && plan.sessionsReached ? (
             <p className="text-xs text-muted">
               You have done your {goals.sessionsPerWeek} session{goals.sessionsPerWeek === 1 ? "" : "s"} this week, so no more are added.
             </p>
+          ) : plan.noSessionsLeft ? (
+            <p className="text-xs text-muted">No training days are left this week to add sets to.</p>
           ) : (
             <>
               <p className="text-xs text-muted mb-2">

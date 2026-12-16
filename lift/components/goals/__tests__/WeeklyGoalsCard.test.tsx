@@ -235,6 +235,23 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
   });
 
+  it("says no days are left, not that the sessions are done, when the rest of the week is skipped", async () => {
+    // One session done of three, but every remaining day is skipped.
+    await db.planned_days.bulkAdd(
+      DAYS.map((date) => ({ id: `row-${date}`, date, routine_id: null, status: "skipped" as const, workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() })),
+    );
+    render(<WeeklyGoalsCard workouts={[workoutOn(MON)]} />);
+    expect(await screen.findByText("No training days are left this week to add sets to.")).toBeInTheDocument();
+    expect(screen.queryByText(/so no more are added/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+  });
+
+  it("does not plan on today when a workout is already logged today without a plan", async () => {
+    await renderCard([workoutOn(WED)]);
+    expect(within(plan()).queryByRole("listitem", { name: short(WED) })).not.toBeInTheDocument();
+    expect(within(plan()).getAllByRole("listitem").length).toBeGreaterThan(0);
+  });
+
   it("says all targets are met when no muscle is behind", async () => {
     await saveGoals({ targets: Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])) });
     render(<WeeklyGoalsCard workouts={[]} />);
