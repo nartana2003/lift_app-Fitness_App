@@ -125,7 +125,25 @@ export function WeeklyGoalsCard({ workouts }: { workouts: WorkoutLite[] }) {
           )}
         </>
       )}
+      {ready && !plan.noSessionsLeft && plan.unmet.length > 0 && <NoRoomLine items={plan.unmet} />}
     </section>
+  );
+}
+
+/** One quiet line for sets that no remaining training day has room for. */
+function NoRoomLine({ items }: { items: { muscle: string; sets: number }[] }) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="No room this week">
+      <span>No room this week for</span>
+      {items.map((c) => (
+        <span key={c.muscle} className="rounded-full border border-border px-2 py-0.5 text-text">
+          {c.muscle}{" "}
+          <span className="text-muted tabular-nums">
+            {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
+          </span>
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -384,42 +402,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
             </button>
           )}
         </>
-      ) : shown.covered.length > 0 && shown.unmet.length === 0 ? (
-        <p className="text-xs text-muted">Your planned routines already cover your remaining sets.</p>
-      ) : (
-        <p className="text-xs text-muted">No exercises could be placed this week.</p>
-      )}
-      {shown.covered.length > 0 && (
-        <NoteBlock title="Already planned" text="Your planned workouts already bring these to target, so nothing is added." items={shown.covered} check />
-      )}
-      {shown.unmet.length > 0 && (
-        <NoteBlock title="Could not fit" text="Not enough training days left this week for these." items={shown.unmet} />
-      )}
-    </div>
-  );
-}
-
-/** A short note under the plan: a title, one line of why, and a pill per muscle with its sets. */
-function NoteBlock({ title, text, items, check }: { title: string; text: string; items: { muscle: string; sets: number }[]; check?: boolean }) {
-  return (
-    <div className="mt-3 rounded-2xl bg-surface-2 p-3" aria-label={title}>
-      <p className="text-sm font-semibold">{title}</p>
-      <p className="text-xs text-muted mt-0.5">{text}</p>
-      <ul className="mt-2 flex flex-wrap gap-1.5">
-        {items.map((c) => (
-          <li key={c.muscle} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold">
-            {check && (
-              <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 12l5 5L20 7" />
-              </svg>
-            )}
-            {c.muscle}
-            <span className="text-muted font-normal tabular-nums">
-              {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
-            </span>
-          </li>
-        ))}
-      </ul>
+      ) : null}
     </div>
   );
 }

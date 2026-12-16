@@ -163,14 +163,13 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(day(THU)).getByText("Brings Back to target")).toBeInTheDocument();
   });
 
-  it("counts sets already planned in a routine: says so, and suggests no more for that muscle", async () => {
+  it("counts sets already planned in a routine: shows them as projected, and suggests no more for that muscle", async () => {
     // Chest defaults to 11 sets a week; this routine plans all 11, so chest is already covered.
     const push = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 11 }] });
     await planDay(FRI, push);
     await renderCard();
-    const note = screen.getByLabelText("Already planned");
-    expect(within(note).getByText("Chest")).toBeInTheDocument();
-    expect(within(note).getByText("11 sets")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Already planned")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your planned routines already cover your remaining sets.")).not.toBeInTheDocument();
     // The Chest bar shows those sets as projected.
     expect(screen.getAllByLabelText("0 of 11 done, 11 more projected").length).toBeGreaterThan(0);
     // The key above the rows names the solid and striped parts.
@@ -204,6 +203,16 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
     expect(screen.queryByText("No exercises could be placed this week.")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Could not fit")).not.toBeInTheDocument();
+    // What could not be placed is one quiet line with a pill per muscle, not a box.
+    const line = screen.getByLabelText("No room this week");
+    expect(line).toHaveTextContent("No room this week for");
+    expect(within(line).getByText(/Chest/)).toHaveTextContent("Chest 4 sets");
+  });
+
+  it("shows no 'no room' line when everything fits", async () => {
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
+    await renderCard();
+    expect(screen.queryByLabelText("No room this week")).not.toBeInTheDocument();
   });
 
   it("hides the Catch up section on the next open once every suggestion has been added, keeping the Added ticks until then", async () => {

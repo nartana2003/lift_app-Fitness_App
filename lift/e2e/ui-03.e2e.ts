@@ -92,9 +92,8 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
   await expect(todayBlock.getByText("Brings Chest to target")).toBeVisible();
 
   // The routine's 4 planned bench sets already count toward chest, so they are not asked for again.
-  const planned = c.getByLabel("Already planned");
-  await expect(planned.getByText("Chest")).toBeVisible();
-  await expect(planned.getByText("4 sets")).toBeVisible();
+  await expect(c.getByLabel("Already planned")).toHaveCount(0);
+  await expect(c.getByText("Your planned routines already cover your remaining sets.")).toHaveCount(0);
   // Chest shows the planned sets as a striped projection on its bar.
   await expect(c.getByLabel(/done, \d+ more projected$/).first()).toBeVisible();
   // Catch-up copies never show up under My routines.
