@@ -168,9 +168,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const push = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 11 }] });
     await planDay(FRI, push);
     await renderCard();
-    const note = screen.getByLabelText("Already planned");
-    expect(within(note).getByText("Chest")).toBeInTheDocument();
-    expect(within(note).getByText("11 sets")).toBeInTheDocument();
+    expect(screen.getByText(/^Already planned: 1 muscle is on target\.$/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Already planned")).not.toBeInTheDocument();
     // The Chest bar shows those sets as projected.
     expect(screen.getAllByLabelText("0 of 11 done, 11 more projected").length).toBeGreaterThan(0);
     // The key above the rows names the solid and striped parts.

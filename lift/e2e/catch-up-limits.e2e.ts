@@ -85,7 +85,7 @@ test("a 24-set day gets no catch-up and chest skips the day after it", async ({ 
 
   await expect(c.getByText("Sets to add on your 3 remaining training days.")).toBeVisible();
   // The routine's 8 bench sets count toward chest's 11, so 3 are still needed.
-  await expect(c.getByLabel("Already planned").getByText("8 sets")).toBeVisible();
+  await expect(c.getByText("Already planned: 1 muscle is on target.")).toBeVisible();
 
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   // Wednesday is at the cap, Thursday is the day after Wednesday's chest work, so the sets go to Saturday.
