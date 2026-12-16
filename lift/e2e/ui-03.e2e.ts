@@ -93,7 +93,7 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
 
   // The routine's 4 planned bench sets already count toward chest, so they are not asked for again.
   const planned = c.getByLabel("Already planned");
-  await expect(planned).toContainText("Already planned: 1 muscle is on target.");
+  await expect(planned).toContainText("Already planned: 3 muscles are on target.");
   // Chest shows the planned sets as a striped projection on its bar.
   await expect(c.getByLabel(/done, \d+ more projected$/).first()).toBeVisible();
   // Catch-up copies never show up under My routines.
