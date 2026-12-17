@@ -6,14 +6,17 @@ import { db } from "@/lib/offline/db";
 // Background sync and photo sync are stubbed; only the banner is under test.
 vi.mock("@/lib/offline/sync", async (orig) => ({ ...(await orig<typeof import("@/lib/offline/sync")>()), startSync: () => () => {} }));
 vi.mock("@/lib/offline/photoSync", () => ({ syncPhotos: async () => ({ uploaded: 0, downloaded: 0, deleted: 0 }) }));
+const tidy = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/lib/catchUpWeek", () => ({ tidyCatchUp: tidy }));
 
 const { SyncStatus, ERASE_LABEL, ERASE_CONFIRM, ERASE_TITLE } = await import("@/components/SyncStatus");
 const { ConfirmDialogHost } = await import("@/components/ConfirmDialog");
-const { DEAD_LETTER_KEY } = await import("@/lib/offline/sync");
+const { DEAD_LETTER_KEY, PULLED_EVENT } = await import("@/lib/offline/sync");
 const { OWNER_MISMATCH_EVENT } = await import("@/lib/offline/owner");
 const { OWNER_MISMATCH_TEXT } = await import("@/lib/offline/syncLabel");
 
 beforeEach(async () => {
+  tidy.mockClear();
   await Promise.all(db.tables.map((t) => t.clear()));
 });
 
@@ -49,5 +52,17 @@ describe("SyncStatus", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(del).not.toHaveBeenCalled();
     del.mockRestore();
+  });
+
+  it("tidies Catch up at start (not as pulled), again after each pull, and stops listening when gone", () => {
+    const { unmount } = render(<SyncStatus />);
+    expect(tidy).toHaveBeenCalledTimes(1);
+    expect(tidy.mock.calls[0]).toEqual([]);
+    act(() => void window.dispatchEvent(new CustomEvent(PULLED_EVENT)));
+    expect(tidy).toHaveBeenCalledTimes(2);
+    expect((tidy.mock.calls[1] as unknown[])[1]).toBe(true);
+    unmount();
+    window.dispatchEvent(new CustomEvent(PULLED_EVENT));
+    expect(tidy).toHaveBeenCalledTimes(2);
   });
 });

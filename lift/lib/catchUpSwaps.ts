@@ -1,34 +1,12 @@
-// Exercises the user picked to replace a catch-up suggestion, kept for the current
-// week so they survive the trip to the Exercises tab and back. Browser storage only.
+// Exercises the user picked to replace a catch-up suggestion. They are saved with
+// the week's plan (lib/catchUpWeek.ts), so they survive the trip to the Exercises
+// tab and back, a reload and another device.
 import { MAX_SETS } from "./catchUp";
-
-const KEY = "lift.catchUpSwaps";
 
 /** "date|original exercise id" -> the exercise the user picked instead. */
 export type Swaps = Record<string, string>;
 
 export const swapKey = (date: string, exerciseId: string) => `${date}|${exerciseId}`;
-
-export function loadSwaps(week: string): Swaps {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return raw && raw.week === week && raw.swaps && typeof raw.swaps === "object" ? raw.swaps : {};
-  } catch {
-    return {};
-  }
-}
-
-export function saveSwap(week: string, date: string, exerciseId: string, pickedId: string) {
-  try {
-    const swaps = loadSwaps(week);
-    // Picking the original back removes the swap.
-    if (pickedId === exerciseId) delete swaps[swapKey(date, exerciseId)];
-    else swaps[swapKey(date, exerciseId)] = pickedId;
-    localStorage.setItem(KEY, JSON.stringify({ week, swaps }));
-  } catch {
-    // Storage can be unavailable; the swap is then simply not remembered.
-  }
-}
 
 type Addition = { exercise_id: string; date: string; sets: number; reason: string; in_routine?: boolean; muscle: string };
 

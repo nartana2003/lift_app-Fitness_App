@@ -4,7 +4,12 @@
  * No Dexie, no network: shared by sync.ts and photoSync.ts and unit tested.
  */
 import { cleanThumbnail, MAX_URL } from "../social/oembed";
+import { MUSCLE_GROUPS } from "../muscles";
 import type {
+  CatchUpAddedDay,
+  CatchUpPlanItem,
+  CatchUpWeekData,
+  CatchUpWeekRow,
   CustomExerciseRow,
   ExerciseMediaRow,
   ExerciseRenameRow,
@@ -25,9 +30,13 @@ type Row = Record<string, unknown>;
  * - planned_days: `was_marked` always explicit (the app deletes the field to clear it); `reminder_time` only when set or cleared (null);
  * - routines: `split_day_id` always explicit (absent = unassigned);
  * - exercise_renames: only its own columns, owned by the user, `name` null for a reset;
- * - exercise_media: only its own columns, owned by the user, unsafe fields sent as null.
+ * - exercise_media: only its own columns, owned by the user, unsafe fields sent as null;
+ * - catch_up_weeks: only its own columns, owned by the user, the plan cleaned (cleanCatchUpData).
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
+  if (table === "catch_up_weeks") {
+    return { user_id: uid, week: row.week, data: cleanCatchUpData(row.data), updated_at: row.updated_at };
+  }
   if (table === "exercise_renames") {
     return { user_id: uid, exercise_id: row.exercise_id, name: typeof row.name === "string" && row.name ? row.name : null, updated_at: row.updated_at };
   }
@@ -272,11 +281,14 @@ export function renameMap(rows: readonly ExerciseRenameRow[]): Record<string, st
 // ---------- Exercise pictures and video links ----------
 
 /**
- * Tables with one row per exercise id (no `id` column), merged by change time
- * and never deleted: exercise_renames (0006) and exercise_media (0007).
+ * Tables with one row per key (no `id` column), merged by change time and
+ * never deleted: exercise_renames (0006) and exercise_media (0007), keyed by
+ * exercise id, and catch_up_weeks (0009), keyed by week.
  */
-export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media"];
+export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media", "catch_up_weeks"];
 export const isPerExercise = (table: unknown): boolean => (PER_EXERCISE_TABLES as readonly unknown[]).includes(table);
+/** The key column of a per-key table (isPerExercise). */
+export const perKeyColumn = (table: unknown): "week" | "exercise_id" => (table === "catch_up_weeks" ? "week" : "exercise_id");
 
 /** Largest stored picture as a data URL, in characters: the same cap as downloaded covers. */
 export const MAX_MEDIA_IMAGE = 300_000;
@@ -345,6 +357,109 @@ export function mediaMap(rows: readonly ExerciseMediaRow[]): Record<string, Medi
 export function isMissingTable(error: { code?: unknown } | null | undefined, status?: number): boolean {
   const code = typeof error?.code === "string" ? error.code : "";
   return code === "PGRST205" || code === "42P01" || status === 404;
+}
+
+// ---------- Catch up weeks ----------
+
+/** Caps that keep a stored week small whatever a device or a file sends. */
+const MAX_PLAN_ITEMS = 60;
+const MAX_KEYS = 200;
+const MAX_ID = 200;
+const MAX_SETS_STORED = 100;
+/**
+ * Most a week's data may take as JSON text on the device. The database refuses
+ * more than 64 KiB (0009); stored binary JSON can be larger than its text, so the
+ * device keeps well under that and never writes or imports a bigger week.
+ */
+export const MAX_WEEK_BYTES = 32_768;
+export const weekTooBig = (data: unknown): boolean => new TextEncoder().encode(JSON.stringify(data)).length > MAX_WEEK_BYTES;
+
+const shortStr = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= MAX_ID ? v : null);
+const count = (v: unknown, max = MAX_SETS_STORED): number | null => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : null);
+const isMuscle = (v: unknown): v is string => (MUSCLE_GROUPS as readonly unknown[]).includes(v);
+const entries = (v: unknown): [string, unknown][] => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v as Row).slice(0, MAX_KEYS) : []);
+
+function cleanPlanItem(v: unknown): CatchUpPlanItem | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Row;
+  const exercise_id = shortStr(r.exercise_id);
+  const d = date(r.date);
+  const sets = count(r.sets);
+  if (!exercise_id || !d || !sets || !isMuscle(r.muscle)) return null;
+  return {
+    exercise_id,
+    muscle: r.muscle,
+    date: d,
+    sets,
+    reason: typeof r.reason === "string" ? r.reason.slice(0, MAX_ID) : "",
+    in_routine: r.in_routine === true,
+    also: Array.isArray(r.also) ? r.also.filter(isMuscle) : [],
+  };
+}
+
+function cleanAddedDay(v: unknown): CatchUpAddedDay | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Row;
+  const routine_id = shortStr(r.routine_id);
+  const sets = count(r.sets, 1000);
+  if (!routine_id || sets === null) return null;
+  const out: CatchUpAddedDay = { routine_id, sets };
+  const base = shortStr(r.base_id);
+  if (base) {
+    out.base_id = base;
+    if (typeof r.base_sig === "string" && r.base_sig.length <= 20_000) out.base_sig = r.base_sig;
+    if (typeof r.copy_sig === "string" && r.copy_sig.length <= 20_000) out.copy_sig = r.copy_sig;
+    if (Array.isArray(r.extra)) {
+      out.extra = r.extra.slice(0, MAX_PLAN_ITEMS).flatMap((e) => {
+        const x = e && typeof e === "object" ? (e as Row) : {};
+        const exercise_id = shortStr(x.exercise_id);
+        const target_sets = count(x.target_sets);
+        const target_reps = shortStr(x.target_reps);
+        if (!exercise_id || !target_sets || !target_reps) return [];
+        return [x.plus === true ? { exercise_id, target_sets, target_reps, plus: true } : { exercise_id, target_sets, target_reps }];
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * A Catch up week's data with only what the app can use: unknown fields, bad
+ * entries and anything past the caps are dropped, never the whole week.
+ */
+export function cleanCatchUpData(v: unknown): CatchUpWeekData {
+  const r = v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : {};
+  let plan: CatchUpWeekData["plan"] = null;
+  if (r.plan && typeof r.plan === "object") {
+    const p = r.plan as Row;
+    const trainingDays = Array.isArray(p.trainingDays) ? [...new Set(p.trainingDays.map(date).filter((d): d is string => !!d))].slice(0, 7) : [];
+    const additions = Array.isArray(p.additions) ? p.additions.slice(0, MAX_PLAN_ITEMS).map(cleanPlanItem).filter((a): a is CatchUpPlanItem => !!a) : [];
+    plan = { trainingDays, additions };
+    if (Array.isArray(p.unmet)) {
+      plan.unmet = p.unmet.slice(0, MUSCLE_GROUPS.length).flatMap((u) => {
+        const x = u && typeof u === "object" ? (u as Row) : {};
+        const sets = typeof x.sets === "number" && Number.isFinite(x.sets) && x.sets > 0 && x.sets <= MAX_SETS_STORED ? x.sets : 0;
+        return isMuscle(x.muscle) && sets ? [{ muscle: x.muscle, sets }] : [];
+      });
+    }
+  }
+  const swaps: Record<string, string> = {};
+  for (const [k, pick] of entries(r.swaps)) if (k.length <= MAX_ID && shortStr(pick)) swaps[k] = pick as string;
+  const added: Record<string, CatchUpAddedDay> = {};
+  for (const [k, day] of entries(r.added)) {
+    const a = date(k) === k ? cleanAddedDay(day) : null;
+    if (a) added[k] = a;
+  }
+  const done = Array.isArray(r.done) ? [...new Set(r.done.filter((k): k is string => typeof k === "string" && k.length <= 2 * MAX_ID))].slice(0, MAX_KEYS) : [];
+  return { plan, swaps, added, done };
+}
+
+/** Server catch_up_weeks row to the local shape, or null when unusable. */
+export function catchUpWeekFromRemote(r: Row): CatchUpWeekRow | null {
+  const week = date(r.week);
+  const updated_at = isoTime(r.updated_at);
+  if (!week || !updated_at) return null;
+  return { week, data: cleanCatchUpData(r.data), updated_at };
 }
 
 // ---------- Progress photos ----------
@@ -460,8 +575,8 @@ export function obsoleteDeadLetters<T extends QueueItem>(
     return typeof v === "string" || typeof v === "number" ? String(v) : null;
   };
   const tableOf = (x: unknown) => (x && typeof x === "object" ? (x as { table?: unknown }).table : undefined);
-  // A rename or picture row is identified by its exercise id (one row per exercise), not an id field.
-  const rowId = (x: unknown) => (isPerExercise(tableOf(x)) ? field(x, "exercise_id") : field(x, "id"));
+  // A rename, picture or Catch up week row is identified by its key (exercise id or week), not an id field.
+  const rowId = (x: unknown) => (isPerExercise(tableOf(x)) ? field(x, perKeyColumn(tableOf(x))) : field(x, "id"));
   const items = newer.filter((i) => i && typeof i === "object");
   const valid = letters.filter((d) => d && typeof d === "object");
   const key = (table: unknown, id: string) => `${String(table)}\u0000${id}`;

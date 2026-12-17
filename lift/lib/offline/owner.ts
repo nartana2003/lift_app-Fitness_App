@@ -73,6 +73,7 @@ export const ACCOUNT_META_KEYS = [
   "split_undo",
   "goals",
   "favorites",
+  // Catch up additions before db version 8; now the catch_up_weeks table (cleared with the other tables).
   "catchUpAdded",
 ] as const;
 
@@ -106,6 +107,7 @@ async function clearPreviousAccount() {
     db.planned_days.clear(),
     db.exercise_renames.clear(),
     db.exercise_media.clear(),
+    db.catch_up_weeks.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -157,6 +159,7 @@ async function takeOver(uid: string): Promise<boolean> {
     db.planned_days,
     db.exercise_renames,
     db.exercise_media,
+    db.catch_up_weeks,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;
@@ -171,8 +174,8 @@ async function takeOver(uid: string): Promise<boolean> {
   });
 }
 
-/** localStorage keys the app owns (rest timer, theme mirror). Literal to avoid importing client UI modules. */
-export const APP_LOCAL_STORAGE_KEYS = ["lift:rest", "lift-theme"] as const;
+/** localStorage keys the app owns (rest timer, theme mirror, Catch up swaps from before db version 8). Literal to avoid importing client UI modules. */
+export const APP_LOCAL_STORAGE_KEYS = ["lift:rest", "lift-theme", "lift.catchUpSwaps"] as const;
 
 /**
  * Remove every localStorage key the app owns: the known keys plus anything

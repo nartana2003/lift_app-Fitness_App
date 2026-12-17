@@ -8,7 +8,7 @@ import { ExerciseBrowser } from "@/components/ExerciseBrowser";
 import { RoutineList } from "@/components/routines/RoutineList";
 import { LibrarySwitch, ROUTINES_HREF, parseLibraryView } from "@/components/routines/LibrarySwitch";
 import { useCatalogue } from "@/lib/catalogue";
-import { saveSwap } from "@/lib/catchUpSwaps";
+import { saveSwap } from "@/lib/catchUpWeek";
 
 function ExercisesInner() {
   const router = useRouter();
@@ -63,8 +63,9 @@ function ExercisesInner() {
           }
           onPick={
             swapping
-              ? (e) => {
-                  saveSwap(week, swapDate, swapId, e.id);
+              ? async (e) => {
+                  // Saved before going back, so the plan shows the pick at once. A failed save keeps the suggestion.
+                  await saveSwap(week, swapDate, swapId, e.id).catch(() => undefined);
                   router.push(returnTo);
                 }
               : undefined

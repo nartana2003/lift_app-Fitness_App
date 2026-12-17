@@ -86,7 +86,7 @@ export const CATCH_UP_NAME = "Catch up";
 export const CATCH_UP_SUFFIX = " + catch up";
 export const isCatchUpRoutine = (name: string) => name === CATCH_UP_NAME || name.endsWith(CATCH_UP_SUFFIX);
 
-/** meta key of the CatchUpAdded record. Local only. */
+/** meta key that held the CatchUpAdded record before db version 8; now it is kept with the week (lib/catchUpWeek.ts). */
 export const CATCH_UP_ADDED_KEY = "catchUpAdded";
 
 /** Day key -> the routine Catch up planned there and how many sets it added in all. */

@@ -1,0 +1,453 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { db, type CatchUpWeekData, type PlannedDayRow } from "../offline/db";
+import { LEGACY_RENAME_TIME } from "../offline/remote";
+import { CATCH_UP_ADDED_KEY, type CatchUpAddition } from "../catchUp";
+import {
+  addedStands,
+  clearPlanStash,
+  copyExercises,
+  emptyWeek,
+  LEGACY_SWAPS_KEY,
+  livePlan,
+  markDone,
+  mergeExtra,
+  moveLegacyCatchUp,
+  rebuildCopiesOf,
+  recordAdded,
+  routineSig,
+  savePlan,
+  saveSwap,
+  stashPlan,
+  tidyCatchUp,
+  tidyCopies,
+  weekOf,
+} from "../catchUpWeek";
+import { createRoutine, getRoutine, updateRoutine } from "../routines";
+import { clearDay, getDay, planDay } from "../planner";
+import { saveSettings } from "../settings";
+import { startWorkout } from "../workout";
+
+// The week's Catch up plan (catch_up_weeks): saved once, swaps and adds kept
+// with it, the old browser-only data moved in, and "+ catch up" copies rebuilt
+// when their routine is edited and tidied away once the week is over.
+
+const NOW = new Date(2026, 9, 14, 12, 0, 0); // Wed 14 Oct 2026, week from Mon 12th
+const MON = "2026-10-12";
+const WED = "2026-10-14";
+const THU = "2026-10-15";
+const FRI = "2026-10-16";
+const NEXT_WED = new Date(2026, 9, 21, 12, 0, 0);
+
+const item = (exercise_id: string, date: string, sets = 3): CatchUpAddition => ({ exercise_id, muscle: "Chest", date, sets, reason: "Brings Chest to target", in_routine: false, also: [] });
+const day = (date: string, status: PlannedDayRow["status"] = "planned", routine_id: string | null = null): PlannedDayRow => ({
+  id: `d-${date}`, date, routine_id, status, workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString(),
+});
+const row = (week = MON) => db.catch_up_weeks.get(week);
+const queued = async () => (await db.outbox.toArray()).filter((i) => i.table === "catch_up_weeks").map((i) => i.row.week);
+
+beforeEach(async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe("saving the week", () => {
+  it("saves the suggestions once; later calls keep the first ones", async () => {
+    await savePlan(MON, { trainingDays: [WED, FRI], additions: [{ ...item("bench", WED), orig: "x", parts: [] } as CatchUpAddition] });
+    await savePlan(MON, { trainingDays: [THU], additions: [item("row", THU)] });
+    const saved = (await row())!;
+    // Only the suggestion's own fields are stored.
+    expect(saved.data.plan).toEqual({ trainingDays: [WED, FRI], additions: [item("bench", WED)], unmet: [] });
+    expect(await queued()).toEqual([MON]);
+  });
+
+  it("a fresh plan replaces a used-up one with its swaps and marks, keeping what was added per day", async () => {
+    await savePlan(MON, { trainingDays: [WED], additions: [item("bench", WED)] });
+    await saveSwap(MON, WED, "bench", "fly");
+    await markDone(MON, [`${WED}|fly|bench`]);
+    await recordAdded(WED, (await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] })), [{ exercise_id: "fly", target_sets: 3, target_reps: "8" }], null);
+    await savePlan(MON, { trainingDays: [FRI], additions: [item("row", FRI)], unmet: [{ muscle: "Back", sets: 2 }] }, true);
+    const d = (await row())!.data;
+    expect(d.plan).toEqual({ trainingDays: [FRI], additions: [item("row", FRI)], unmet: [{ muscle: "Back", sets: 2 }] });
+    expect(d.swaps).toEqual({});
+    expect(d.done).toEqual([]);
+    expect(d.added[WED].sets).toBe(3);
+  });
+
+  it("never writes a week bigger than the size cap", async () => {
+    await markDone(MON, ["a"]);
+    const before = await row();
+    await markDone(MON, Array.from({ length: 150 }, (_, i) => `${"k".repeat(300)}${i}`));
+    expect(await row()).toEqual(before);
+    expect(await queued()).toEqual([MON]);
+  });
+
+  it("keeps swaps: a pick, a new pick for the same one, and picking the original back", async () => {
+    await saveSwap(MON, FRI, "curl", "hammer");
+    expect((await row())!.data.swaps).toEqual({ [`${FRI}|curl`]: "hammer" });
+    await saveSwap(MON, FRI, "curl", "preacher");
+    expect((await row())!.data.swaps).toEqual({ [`${FRI}|curl`]: "preacher" });
+    await saveSwap(MON, FRI, "curl", "curl");
+    expect((await row())!.data.swaps).toEqual({});
+    // Nothing changes, nothing is written.
+    const before = (await row())!.updated_at;
+    await saveSwap(MON, FRI, "curl", "curl");
+    expect((await row())!.updated_at).toBe(before);
+  });
+
+  it("a picked swap saves the plan it was picked from; looking and backing out saves nothing", async () => {
+    stashPlan(MON, { trainingDays: [FRI], additions: [item("curl", FRI)] }, false);
+    clearPlanStash();
+    await saveSwap(MON, FRI, "curl", "curl");
+    expect(await row()).toBeUndefined();
+    stashPlan(MON, { trainingDays: [FRI], additions: [item("curl", FRI)] }, false);
+    await saveSwap(MON, FRI, "curl", "hammer");
+    const d = (await row())!.data;
+    expect(d.plan?.additions.map((a) => a.exercise_id)).toEqual(["curl"]);
+    expect(d.swaps).toEqual({ [`${FRI}|curl`]: "hammer" });
+    // The stash is used once, and only for its own week.
+    expect(sessionStorage.length).toBe(0);
+    stashPlan("2026-10-19", { trainingDays: ["2026-10-20"], additions: [item("curl", "2026-10-20")] }, true);
+    await saveSwap(MON, FRI, "curl", "preacher");
+    expect((await row())!.data.plan?.additions.map((a) => a.exercise_id)).toEqual(["curl"]);
+  });
+
+  it("a week of its own for each week; a key that is not a day is never stored", async () => {
+    await saveSwap(MON, FRI, "curl", "hammer");
+    expect(await row("2026-10-19")).toBeUndefined();
+    await saveSwap("../x", FRI, "curl", "hammer");
+    expect(await db.catch_up_weeks.count()).toBe(1);
+  });
+
+  it("remembers added parts once each", async () => {
+    await markDone(MON, ["a", "b"]);
+    await markDone(MON, ["b", "c"]);
+    expect((await row())!.data.done).toEqual(["a", "b", "c"]);
+  });
+
+  it("each change is later than the one before, even with the clock behind", async () => {
+    await markDone(MON, ["a"]);
+    const first = (await row())!.updated_at;
+    vi.setSystemTime(new Date(NOW.getTime() - 60_000));
+    await markDone(MON, ["b"]);
+    expect(Date.parse((await row())!.updated_at)).toBeGreaterThan(Date.parse(first));
+  });
+
+  it("weekOf follows the week start setting", () => {
+    expect(weekOf(FRI, 1)).toBe(MON);
+    expect(weekOf(FRI, 0)).toBe("2026-10-11");
+  });
+});
+
+describe("livePlan", () => {
+  const data: CatchUpWeekData = { ...emptyWeek(), plan: { trainingDays: [MON, WED, THU, FRI], additions: [item("a", MON), item("b", WED), item("c", THU), item("d", FRI)] } };
+
+  it("drops days before today and days trained, done, skipped or moved", () => {
+    const out = livePlan(data, WED, [day(THU, "skipped")], new Map([[FRI, ["bench"]]]));
+    expect(out).toEqual({ trainingDays: [WED], additions: [item("b", WED)] });
+    expect(livePlan(data, WED, [day(WED, "done"), day(THU, "moved")], new Map())!.trainingDays).toEqual([FRI]);
+  });
+
+  it("is null with no saved plan", () => {
+    expect(livePlan(undefined, WED, [], new Map())).toBeNull();
+    expect(livePlan(emptyWeek(), WED, [], new Map())).toBeNull();
+  });
+});
+
+describe("copies", () => {
+  it("mergeExtra adds sets to listed exercises and appends new ones", () => {
+    expect(mergeExtra([{ exercise_id: "a", target_sets: 2, target_reps: "8" }], [{ exercise_id: "a", target_sets: 1, target_reps: "5" }, { exercise_id: "b", target_sets: 3, target_reps: "10" }])).toEqual([
+      { exercise_id: "a", target_sets: 3, target_reps: "8" },
+      { exercise_id: "b", target_sets: 3, target_reps: "10" },
+    ]);
+  });
+
+  it("copyExercises keeps the routine's order and reps, then the new exercises", () => {
+    expect(copyExercises([{ exercise_id: "a", target_sets: 3, target_reps: "6" }], [{ exercise_id: "b", target_sets: 2, target_reps: "10" }, { exercise_id: "a", target_sets: 1, target_reps: "8" }])).toEqual([
+      { exercise_id: "a", target_sets: 4, target_reps: "6" },
+      { exercise_id: "b", target_sets: 2, target_reps: "10" },
+    ]);
+  });
+
+  it("routineSig changes with the name, the exercises or their targets", () => {
+    const r = { name: "Push", exercises: [{ exercise_id: "a", target_sets: 3, target_reps: "8" }] } as Parameters<typeof routineSig>[0];
+    expect(routineSig(r)).toBe(routineSig({ ...r }));
+    expect(routineSig({ ...r, name: "Push 2" })).not.toBe(routineSig(r));
+    expect(routineSig({ ...r, exercises: [{ ...r.exercises[0], target_sets: 4 }] } as typeof r)).not.toBe(routineSig(r));
+  });
+});
+
+/** The user's routine planned on a day, then a "+ catch up" copy of it made for that day, as the card does. */
+async function copyOn(date: string, extra = [{ exercise_id: "row", target_sets: 3, target_reps: "10" }]) {
+  const base = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4, target_reps: "6-8" }] });
+  await planDay(date, base);
+  const routine = (await getRoutine(base))!;
+  const copy = await createRoutine({ name: "Push + catch up", source: "ai", favorite: false, exercises: copyExercises(routine.exercises, extra) });
+  await planDay(date, copy);
+  await recordAdded(date, copy, extra, routine);
+  return { base, copy };
+}
+
+describe("recordAdded", () => {
+  it("records the original routine, its signature and the exercises added", async () => {
+    const { base, copy } = await copyOn(FRI);
+    const rec = (await row())!.data.added[FRI];
+    expect(rec).toEqual({
+      routine_id: copy,
+      sets: 3,
+      base_id: base,
+      base_sig: routineSig((await getRoutine(base))!),
+      copy_sig: routineSig((await getRoutine(copy))!),
+      extra: [{ exercise_id: "row", target_sets: 3, target_reps: "10" }],
+    });
+  });
+
+  it("marks extra sets on an exercise the original has (plus)", async () => {
+    await copyOn(FRI, [{ exercise_id: "bench", target_sets: 2, target_reps: "8" }, { exercise_id: "row", target_sets: 3, target_reps: "10" }]);
+    expect((await row())!.data.added[FRI].extra).toEqual([
+      { exercise_id: "bench", target_sets: 2, target_reps: "8", plus: true },
+      { exercise_id: "row", target_sets: 3, target_reps: "10" },
+    ]);
+  });
+
+  it("a copy of a copy the user changed is never rebuilt", async () => {
+    const { copy } = await copyOn(FRI);
+    await updateRoutine(copy, { exercises: [{ exercise_id: "squat" }] });
+    const next = await createRoutine({ name: "Push + catch up", source: "ai", favorite: false, exercises: [{ exercise_id: "squat" }, { exercise_id: "fly" }] });
+    await recordAdded(FRI, next, [{ exercise_id: "fly", target_sets: 2, target_reps: "12" }], (await getRoutine(copy))!);
+    expect((await row())!.data.added[FRI].copy_sig).toBeUndefined();
+  });
+
+  it("a later copy of the copy carries the sets, the original and all the exercises added", async () => {
+    const { base, copy } = await copyOn(FRI);
+    const next = await createRoutine({ name: "Push + catch up", source: "ai", favorite: false, exercises: [] });
+    await recordAdded(FRI, next, [{ exercise_id: "row", target_sets: 1, target_reps: "8" }, { exercise_id: "fly", target_sets: 2, target_reps: "12" }], (await getRoutine(copy))!);
+    const rec = (await row())!.data.added[FRI];
+    expect(rec.routine_id).toBe(next);
+    expect(rec.sets).toBe(6);
+    expect(rec.base_id).toBe(base);
+    expect(rec.extra).toEqual([{ exercise_id: "row", target_sets: 4, target_reps: "10" }, { exercise_id: "fly", target_sets: 2, target_reps: "12" }]);
+  });
+
+  it("a free day's Catch up routine has no original", async () => {
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [{ exercise_id: "row" }] });
+    await recordAdded(THU, id, [{ exercise_id: "row", target_sets: 3, target_reps: "8-12" }], null);
+    expect((await row())!.data.added[THU]).toEqual({ routine_id: id, sets: 3 });
+  });
+
+  it("files a day under the week of the user's week start", async () => {
+    await saveSettings({ weekStart: 0 });
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] });
+    await recordAdded(FRI, id, [{ exercise_id: "row", target_sets: 2, target_reps: "8" }], null);
+    expect((await row("2026-10-11"))!.data.added[FRI].sets).toBe(2);
+  });
+});
+
+describe("moving the old browser-only data in", () => {
+  it("moves this week's swaps and additions into the week, stamped oldest, queued, and removes the old copies", async () => {
+    localStorage.setItem(LEGACY_SWAPS_KEY, JSON.stringify({ week: MON, swaps: { [`${FRI}|curl`]: "hammer" } }));
+    await db.meta.put({ key: CATCH_UP_ADDED_KEY, value: { [FRI]: { routine_id: "r1", sets: 4 }, "2026-10-05": { routine_id: "old", sets: 2 }, [THU]: "junk" } });
+    await moveLegacyCatchUp(NOW);
+    const saved = (await row())!;
+    expect(saved.data).toEqual({ plan: null, swaps: { [`${FRI}|curl`]: "hammer" }, added: { [FRI]: { routine_id: "r1", sets: 4 } }, done: [] });
+    expect(saved.updated_at).toBe(LEGACY_RENAME_TIME);
+    expect(await queued()).toEqual([MON]);
+    expect(localStorage.getItem(LEGACY_SWAPS_KEY)).toBeNull();
+    expect(await db.meta.get(CATCH_UP_ADDED_KEY)).toBeUndefined();
+  });
+
+  it("drops swaps of another week and writes nothing when nothing is left", async () => {
+    localStorage.setItem(LEGACY_SWAPS_KEY, JSON.stringify({ week: "2026-10-05", swaps: { "2026-10-09|curl": "hammer" } }));
+    await moveLegacyCatchUp(NOW);
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+    expect(localStorage.getItem(LEGACY_SWAPS_KEY)).toBeNull();
+  });
+
+  it("adds to a week already saved here without overwriting it", async () => {
+    await saveSwap(MON, FRI, "curl", "preacher");
+    const before = (await row())!.updated_at;
+    localStorage.setItem(LEGACY_SWAPS_KEY, JSON.stringify({ week: MON, swaps: { [`${FRI}|curl`]: "hammer", [`${THU}|fly`]: "dip" } }));
+    await moveLegacyCatchUp(NOW);
+    const saved = (await row())!;
+    expect(saved.data.swaps).toEqual({ [`${FRI}|curl`]: "preacher", [`${THU}|fly`]: "dip" });
+    expect(Date.parse(saved.updated_at)).toBeGreaterThan(Date.parse(before));
+  });
+
+  it("does nothing with no old data, and survives broken storage", async () => {
+    await moveLegacyCatchUp(NOW);
+    localStorage.setItem(LEGACY_SWAPS_KEY, "{not json");
+    await moveLegacyCatchUp(NOW);
+    expect(await db.catch_up_weeks.count()).toBe(0);
+  });
+});
+
+describe("addedStands", () => {
+  it("is true while the routine Catch up planned on the day is still planned there", async () => {
+    const { copy } = await copyOn(FRI);
+    const data = (await row())!.data;
+    expect(addedStands(data, await db.planned_days.toArray(), FRI)).toBe(true);
+    expect(addedStands(data, await db.planned_days.toArray(), THU)).toBe(false);
+    await clearDay(FRI);
+    expect(addedStands(data, await db.planned_days.toArray(), FRI)).toBe(false);
+    await planDay(FRI, copy);
+    await db.planned_days.update((await getDay(FRI))!.id, { status: "skipped" });
+    expect(addedStands(data, await db.planned_days.toArray(), FRI)).toBe(false);
+    expect(addedStands(null, [], FRI)).toBe(false);
+  });
+});
+
+describe("rebuilding a copy when its routine is edited", () => {
+  it("rebuilds the copy from the edited routine plus the extra sets, and records it", async () => {
+    const { base, copy } = await copyOn(FRI, [{ exercise_id: "bench", target_sets: 2, target_reps: "8" }, { exercise_id: "row", target_sets: 3, target_reps: "10" }]);
+    await updateRoutine(base, { name: "Push A", exercises: [{ exercise_id: "fly", target_sets: 3, target_reps: "12" }, { exercise_id: "bench", target_sets: 5, target_reps: "5" }] });
+    const rebuilt = (await getRoutine(copy))!;
+    expect(rebuilt.name).toBe("Push A + catch up");
+    expect(rebuilt.source).toBe("ai");
+    expect(rebuilt.exercises.map((e) => [e.exercise_id, e.target_sets, e.target_reps])).toEqual([["fly", 3, "12"], ["bench", 7, "5"], ["row", 3, "10"]]);
+    expect((await row())!.data.added[FRI].base_sig).toBe(routineSig((await getRoutine(base))!));
+    // The day still plans the copy; the original is unchanged by the rebuild.
+    expect((await getDay(FRI))!.routine_id).toBe(copy);
+    expect((await getRoutine(base))!.name).toBe("Push A");
+  });
+
+  it("leaves the copy alone for a link-only change, a day already trained or past, or another routine", async () => {
+    const { base, copy } = await copyOn(FRI);
+    const before = (await getRoutine(copy))!.exercises.map((e) => e.id);
+    await updateRoutine(base, { split_day_id: "day-1" });
+    expect((await getRoutine(copy))!.exercises.map((e) => e.id)).toEqual(before);
+    await db.planned_days.update((await getDay(FRI))!.id, { status: "done" });
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly" }] });
+    expect((await getRoutine(copy))!.exercises.map((e) => e.id)).toEqual(before);
+    await db.planned_days.update((await getDay(FRI))!.id, { status: "planned" });
+    await rebuildCopiesOf(base, new Date(2026, 9, 17, 9));
+    expect((await getRoutine(copy))!.exercises.map((e) => e.id)).toEqual(before);
+    await rebuildCopiesOf("other", NOW);
+    expect((await getRoutine(copy))!.exercises.map((e) => e.id)).toEqual(before);
+  });
+
+  it("rebuilds a copy that was moved to another day", async () => {
+    const { base, copy } = await copyOn(THU);
+    // Moved from Thursday to Saturday: the copy now sits on Saturday.
+    await db.planned_days.update((await getDay(THU))!.id, { status: "moved", moved_to: "2026-10-17" });
+    await db.planned_days.put({ ...day("2026-10-17", "planned", copy), id: "d-sat" });
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly", target_sets: 3, target_reps: "12" }] });
+    expect((await getRoutine(copy))!.exercises.map((e) => e.exercise_id)).toEqual(["fly", "row"]);
+  });
+
+  it("leaves a copy the user changed themselves as they made it", async () => {
+    const { base, copy } = await copyOn(FRI);
+    await updateRoutine(copy, { exercises: [{ exercise_id: "squat", target_sets: 5, target_reps: "5" }] });
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly" }] });
+    expect((await getRoutine(copy))!.exercises.map((e) => e.exercise_id)).toEqual(["squat"]);
+  });
+
+  it("extra sets on an exercise removed from the original go with it; added exercises stay", async () => {
+    const { base, copy } = await copyOn(FRI, [{ exercise_id: "bench", target_sets: 2, target_reps: "8" }, { exercise_id: "row", target_sets: 3, target_reps: "10" }]);
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly", target_sets: 3, target_reps: "12" }] });
+    expect((await getRoutine(copy))!.exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["fly", 3], ["row", 3]]);
+    // Rebuilt again after another edit: the record follows the rebuilt copy.
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly", target_sets: 4, target_reps: "12" }] });
+    expect((await getRoutine(copy))!.exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["fly", 4], ["row", 3]]);
+  });
+
+  it("never touches a routine of the user's own named like a copy", async () => {
+    const base = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench" }] });
+    const mine = await createRoutine({ name: "Push + catch up", source: "manual", exercises: [{ exercise_id: "row" }] });
+    await planDay(FRI, mine);
+    await recordAdded(FRI, mine, [{ exercise_id: "row", target_sets: 3, target_reps: "8" }], (await getRoutine(base))!);
+    await updateRoutine(base, { exercises: [{ exercise_id: "fly" }] });
+    expect((await getRoutine(mine))!.exercises.map((e) => e.exercise_id)).toEqual(["row"]);
+  });
+
+  it("an edit inside a caller's transaction rebuilds once that commits", async () => {
+    const { base, copy } = await copyOn(FRI);
+    await db.transaction("rw", [db.routines, db.routine_exercises, db.outbox, db.meta], async () => {
+      await updateRoutine(base, { exercises: [{ exercise_id: "fly", target_sets: 2, target_reps: "10" }] });
+    });
+    await vi.waitFor(async () => expect((await getRoutine(copy))!.exercises.map((e) => e.exercise_id)).toEqual(["fly", "row"]));
+  });
+});
+
+describe("tidying copies once the week is over", () => {
+  it("points the days back to the original, deletes the copy and keeps the logged workout", async () => {
+    const { base, copy } = await copyOn(FRI);
+    const moved = { ...day("2026-10-17", "planned", copy), id: "d-sat" };
+    await db.planned_days.put(moved);
+    await db.workouts.put({ id: "w1", started_at: new Date(2026, 9, 16, 9).toISOString(), ended_at: new Date(2026, 9, 16, 10).toISOString(), notes: "Push", routine_id: copy });
+    await db.outbox.clear();
+    await tidyCopies(NEXT_WED);
+    expect((await getDay(FRI))!.routine_id).toBe(base);
+    expect((await getDay("2026-10-17"))!.routine_id).toBe(base);
+    expect(await getRoutine(copy)).toBeUndefined();
+    expect(await getRoutine(base)).toBeDefined();
+    expect(await db.workouts.get("w1")).toBeDefined();
+    const sent = (await db.outbox.toArray()).map((i) => `${i.op} ${i.table}`);
+    expect(sent).toContain("upsert planned_days");
+    expect(sent).toContain("delete routines");
+    // Running again changes nothing.
+    await db.outbox.clear();
+    await tidyCopies(NEXT_WED);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("never rewrites a day trained, skipped or moved, keeps the copy while one names it, and leaves a day moved into a later week", async () => {
+    const { base, copy } = await copyOn(FRI);
+    await db.planned_days.update((await getDay(FRI))!.id, { status: "done", workout_id: "w1" });
+    await db.planned_days.put({ ...day("2026-10-20", "planned", copy), id: "d-next" });
+    await db.planned_days.put({ ...day(THU, "skipped", copy), id: "d-thu" });
+    await db.outbox.clear();
+    await tidyCopies(NEXT_WED);
+    expect((await getDay(FRI))!).toMatchObject({ routine_id: copy, status: "done" });
+    expect((await getDay(THU))!.routine_id).toBe(copy);
+    expect((await getDay("2026-10-20"))!.routine_id).toBe(copy);
+    expect(await getRoutine(copy)).toBeDefined();
+    expect((await db.outbox.toArray()).filter((i) => i.table === "planned_days")).toEqual([]);
+    expect(await getRoutine(base)).toBeDefined();
+  });
+
+  it("does nothing while the week is still on", async () => {
+    const { copy } = await copyOn(FRI);
+    await tidyCopies(new Date(2026, 9, 18, 23, 59));
+    expect(await getRoutine(copy)).toBeDefined();
+    expect((await getDay(FRI))!.routine_id).toBe(copy);
+  });
+
+  it("keeps the copy when its original was deleted, or a workout in progress was started from it", async () => {
+    const { base, copy } = await copyOn(FRI);
+    await startWorkout({ routineId: copy, name: "Push + catch up" });
+    await tidyCopies(NEXT_WED);
+    expect(await getRoutine(copy)).toBeDefined();
+    await db.active.clear();
+    await db.routines.delete(base);
+    await tidyCopies(NEXT_WED);
+    expect(await getRoutine(copy)).toBeDefined();
+    expect((await getDay(FRI))!.routine_id).toBe(copy);
+  });
+
+  it("leaves old copies with no record alone", async () => {
+    const copy = await createRoutine({ name: "Legs + catch up", source: "ai", favorite: false, exercises: [{ exercise_id: "squat" }] });
+    await planDay(FRI, copy);
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [{ exercise_id: "row" }] });
+    await planDay(THU, id);
+    await recordAdded(THU, id, [{ exercise_id: "row", target_sets: 3, target_reps: "8" }], null);
+    await tidyCatchUp(NEXT_WED);
+    expect(await getRoutine(copy)).toBeDefined();
+    expect(await getRoutine(id)).toBeDefined();
+    expect((await getDay(FRI))!.routine_id).toBe(copy);
+  });
+
+  it("tidyCatchUp moves the old data in first and never rejects", async () => {
+    localStorage.setItem(LEGACY_SWAPS_KEY, JSON.stringify({ week: MON, swaps: { [`${FRI}|curl`]: "hammer" } }));
+    await tidyCatchUp(NOW);
+    expect((await row())!.data.swaps).toEqual({ [`${FRI}|curl`]: "hammer" });
+    const spy = vi.spyOn(db.catch_up_weeks, "toArray").mockRejectedValueOnce(new Error("boom"));
+    await expect(tidyCatchUp(NOW)).resolves.toBeUndefined();
+    spy.mockRestore();
+  });
+});

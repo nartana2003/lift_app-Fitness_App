@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 import { createRoutine, getRoutine, listRoutines } from "@/lib/routines";
-import { getDay, planDay } from "@/lib/planner";
+import { clearDay, getDay, planDay } from "@/lib/planner";
 import { finishWorkout, getActive, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "@/lib/workout";
 import { saveGoals } from "@/lib/goals";
 import type { WorkoutLite } from "@/lib/progress";
 import type { Exercise } from "@/lib/exercises";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
-import { CATCH_UP_ADDED_KEY, MAX_ADDED_SETS_PER_DAY, usedByDay, type CatchUpAdded } from "@/lib/catchUp";
+import { MAX_ADDED_SETS_PER_DAY, usedByDay } from "@/lib/catchUp";
+import { savePlan, saveSwap } from "@/lib/catchUpWeek";
 
 const { CATALOGUE } = vi.hoisted(() => {
   const ex = (id: string, name: string, muscle: string) => ({
@@ -123,7 +124,7 @@ describe("WeeklyGoalsCard catch-up swap", () => {
     const swap = (await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0];
     const key = new URL(swap.getAttribute("href")!, "http://x").searchParams.get("swap")!;
     const [date] = key.split("|");
-    localStorage.setItem("lift.catchUpSwaps", JSON.stringify({ week: MON, swaps: { [key]: "row" } }));
+    await saveSwap(MON, date, key.split("|")[1], "row");
     cleanup();
     await renderCard();
     await waitFor(() => expect(within(day(date)).getByRole("link", { name: "Barbell Row" })).toBeInTheDocument());
@@ -142,7 +143,7 @@ describe("WeeklyGoalsCard catch-up swap", () => {
     const swap = (await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0];
     const key = new URL(swap.getAttribute("href")!, "http://x").searchParams.get("swap")!;
     const [date] = key.split("|");
-    localStorage.setItem("lift.catchUpSwaps", JSON.stringify({ week: MON, swaps: { [key]: "row" } }));
+    await saveSwap(MON, date, key.split("|")[1], "row");
     cleanup();
     await renderCard();
     fireEvent.click(await within(day(date)).findByRole("button", { name: `Add Barbell Row to ${short(date)}` }));
@@ -540,7 +541,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await within(day(WED)).findByRole("button", { name: "Bench Press added" });
     const glutes = within(day(WED)).getByRole("link", { name: /^Swap (Hip Thrust|Glute Bridge)$/ });
     const key = new URL(glutes.getAttribute("href")!, "http://x").searchParams.get("swap")!;
-    localStorage.setItem("lift.catchUpSwaps", JSON.stringify({ week: MON, swaps: { [key]: "bench" } }));
+    await saveSwap(MON, key.split("|")[0], key.split("|")[1], "bench");
     cleanup();
     await renderCard();
 
@@ -661,13 +662,113 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
   });
 
+  it("keeps the saved plan after a reload: an added day shows Added, the others stay as they were", async () => {
+    await saveGoals({ sessionsPerWeek: 3 });
+    await planGymDay();
+    await renderCard();
+    const before = within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.textContent);
+    expect(before.length).toBeGreaterThan(1);
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    const saved = (await db.catch_up_weeks.get(MON))!.data;
+    expect(saved.plan!.trainingDays).toContain(WED);
+    expect(saved.done.length).toBeGreaterThan(0);
+    cleanup();
+
+    // Without the saved week the plan would now differ (Wednesday's sets count as used); it shows as it was.
+    await renderCard();
+    await waitFor(() => expect(within(day(WED)).getByText("Added")).toBeInTheDocument());
+    const after = within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ });
+    expect(after).toHaveLength(before.length);
+    expect(after.slice(1).some((li) => within(li).queryAllByRole("button", { name: /^Add/ }).length > 0)).toBe(true);
+  });
+
+  it("drops a saved day once a workout is logged on it, and a day that has passed", async () => {
+    await saveGoals({ sessionsPerWeek: 3 });
+    await planGymDay();
+    await renderCard();
+    const days = within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.getAttribute("aria-label"));
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    cleanup();
+    // Trained today, then the next day: today's entry is gone either way.
+    render(<WeeklyGoalsCard workouts={[workoutOn(WED)]} />);
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    expect(within(plan()).queryByRole("listitem", { name: short(WED) })).not.toBeInTheDocument();
+    cleanup();
+    vi.setSystemTime(new Date(2026, 9, 15, 12));
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.getAttribute("aria-label"))).toEqual(days.slice(1));
+  });
+
+  it("plans afresh when every day of the saved plan was skipped, instead of going quiet", async () => {
+    await saveGoals({ sessionsPerWeek: 3 });
+    await planGymDay(FRI);
+    await savePlan(MON, { trainingDays: [THU], additions: [{ exercise_id: "bench", muscle: "Chest", date: THU, sets: 3, reason: "", in_routine: false, also: [] }] });
+    await db.planned_days.add({ id: "row-thu", date: THU, routine_id: null, status: "skipped", workout_id: null, skip_reason: "busy", skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
+    await renderCard();
+    expect(within(plan()).getByRole("listitem", { name: short(FRI) })).toBeInTheDocument();
+    expect(within(plan()).queryByRole("listitem", { name: short(THU) })).not.toBeInTheDocument();
+    // Adding from the new plan saves it in place of the used-up one.
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    expect(await within(plan()).findByRole("status")).toHaveTextContent(`Planned a catch-up workout on ${short(WED)}.`);
+    await waitFor(async () => expect((await db.catch_up_weeks.get(MON))!.data.done.length).toBeGreaterThan(0));
+    expect((await db.catch_up_weeks.get(MON))!.data.plan!.trainingDays).not.toContain(THU);
+  });
+
+  it("opening Swap and coming back without a pick saves no plan", async () => {
+    await planGymDay();
+    await renderCard();
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    fireEvent.click((await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0]);
+    expect(sessionStorage.getItem("lift.catchUpPlanStash")).not.toBeNull();
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    cleanup();
+    await renderCard();
+    // Back on the plan, the stash kept for the pick is gone, so a later pick cannot bring it back.
+    expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull();
+    expect(await db.catch_up_weeks.count()).toBe(0);
+  });
+
+  it("frees an Added mark when its day is re-planned with another routine", async () => {
+    await saveGoals({ sessionsPerWeek: 3 });
+    await planGymDay();
+    await renderCard();
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    cleanup();
+    await renderCard();
+    await waitFor(() => expect(within(day(WED)).getByText("Added")).toBeInTheDocument());
+    cleanup();
+    await clearDay(WED);
+    await planDay(WED, await createRoutine({ name: "Legs", exercises: [{ exercise_id: "hip-thrust" }] }));
+    await renderCard();
+    await waitFor(() => expect(within(plan()).getByRole("button", { name: "Add to next workout" })).toBeInTheDocument());
+    expect(within(day(WED)).queryByText("Added")).not.toBeInTheDocument();
+  });
+
+  it("the bars and Didn't fit follow the saved plan, not a new one", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 10, Back: 5 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 4, reason: "", in_routine: false, also: [] }],
+      unmet: [{ muscle: "Back", sets: 5 }],
+    });
+    await renderCard();
+    expect(screen.getByLabelText("0 of 10 done, 4 more projected")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^0 of 5 done/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Back 5"]);
+  });
+
   it("records added sets per day, carries them over to a later copy, and frees them when the day is re-planned", async () => {
     const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
     await planDay(FRI, id);
     await addToDay(FRI, [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 2, reason: "" }], NOW);
     await addToDay(FRI, [{ exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "" }], NOW);
     await addToDay(THU, [{ exercise_id: "hip-thrust", muscle: "Glutes", date: THU, sets: 2, reason: "" }], NOW);
-    const rec = (await db.meta.get(CATCH_UP_ADDED_KEY))!.value as CatchUpAdded;
+    const rec = (await db.catch_up_weeks.get(MON))!.data.added;
     expect(usedByDay(rec, await db.planned_days.toArray())).toEqual(new Map([[FRI, 5], [THU, 2]]));
     // Re-planning Friday with the user's own routine frees its allowance.
     await planDay(FRI, id);

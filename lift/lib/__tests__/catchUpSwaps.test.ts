@@ -1,37 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadOpenDays, saveOpenDays, addParts, applySwaps, loadSwaps, saveSwap, swapKey } from "../catchUpSwaps";
+import { loadOpenDays, saveOpenDays, addParts, applySwaps, swapKey } from "../catchUpSwaps";
 
 const WEEK = "2026-10-12";
 const SAT = "2026-10-17";
 const add = (exercise_id: string, sets = 3, date = SAT) => ({ exercise_id, date, sets, muscle: "Biceps", reason: "Brings Biceps to target", in_routine: false });
 
 beforeEach(() => localStorage.clear());
-
-describe("catch-up swaps storage", () => {
-  it("remembers a pick for the week and nothing for another week", () => {
-    saveSwap(WEEK, SAT, "curl", "hammer-curl");
-    expect(loadSwaps(WEEK)).toEqual({ [swapKey(SAT, "curl")]: "hammer-curl" });
-    expect(loadSwaps("2026-10-19")).toEqual({});
-  });
-
-  it("picking the original back removes the swap", () => {
-    saveSwap(WEEK, SAT, "curl", "hammer-curl");
-    saveSwap(WEEK, SAT, "curl", "curl");
-    expect(loadSwaps(WEEK)).toEqual({});
-  });
-
-  it("a second pick for the same suggestion replaces the first", () => {
-    saveSwap(WEEK, SAT, "curl", "hammer-curl");
-    saveSwap(WEEK, SAT, "curl", "preacher");
-    expect(loadSwaps(WEEK)).toEqual({ [swapKey(SAT, "curl")]: "preacher" });
-  });
-
-  it("survives broken storage", () => {
-    localStorage.setItem("lift.catchUpSwaps", "{not json");
-    expect(loadSwaps(WEEK)).toEqual({});
-  });
-});
 
 describe("applySwaps", () => {
   it("replaces the exercise but keeps its muscle and sets, and remembers the original", () => {

@@ -6,6 +6,7 @@
 import {
   db,
   LEGACY_RENAMES_KEY,
+  type CatchUpWeekRow,
   type CustomExerciseRow,
   type ExerciseMediaRow,
   type ExerciseRenameRow,
@@ -18,7 +19,7 @@ import {
   type WorkoutExerciseRow,
   type WorkoutRow,
 } from "./offline/db";
-import { cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, hasMedia, legacyRenames } from "./offline/remote";
+import { catchUpWeekFromRemote, weekTooBig, cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, hasMedia, legacyRenames } from "./offline/remote";
 import { enqueue } from "./offline/sync";
 import { MAX_DISTANCE_KM, MAX_DURATION_SEC } from "./cardio";
 
@@ -69,6 +70,8 @@ export type BackupTables = {
    * files, which keep them as the meta entry "renames" (id -> name) instead.
    */
   exercise_renames: ExerciseRenameRow[];
+  /** Each week's Catch up plan (lib/catchUpWeek.ts). Left out of older files. */
+  catch_up_weeks: CatchUpWeekRow[];
 };
 /**
  * The tables counted on the restore screen. Renames are counted under meta
@@ -90,6 +93,7 @@ export const BACKUP_TABLES: BackupTable[] = [
   "routine_exercises",
   "planned_days",
   "exercise_media",
+  "catch_up_weeks",
   "meta",
 ];
 
@@ -104,6 +108,7 @@ export const TABLE_LABELS: Record<BackupTable, string> = {
   routine_exercises: "Routine exercises",
   planned_days: "Planned days",
   exercise_media: "Exercise pictures",
+  catch_up_weeks: "Catch up plans",
   meta: "Settings and goals",
 };
 
@@ -156,6 +161,7 @@ export async function exportBackup(now: Date = new Date()): Promise<Backup> {
       meta,
       exercise_media: (await db.exercise_media.toArray()).filter((r) => hasMedia(r)),
       exercise_renames: (await db.exercise_renames.toArray()).filter((r) => !!r.name),
+      catch_up_weeks: await db.catch_up_weeks.toArray(),
     },
   };
 }
@@ -192,7 +198,7 @@ type Kind =
 
 type Schema = Record<string, Kind>;
 
-type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media">;
+type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media" | "catch_up_weeks">;
 
 const SCHEMAS: Record<RowTable, Schema> = {
   workouts: { id: "string", started_at: "string", ended_at: "string?", notes: "string?", routine_id: "string?" },
@@ -417,7 +423,17 @@ export function parseBackup(text: string): ParseResult {
       }
     });
 
-    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media } as unknown as BackupTables;
+    if (t.catch_up_weeks !== undefined && !Array.isArray(t.catch_up_weeks)) throw new Error(`"catch_up_weeks" must be a list`);
+    // The plan inside is cleaned the same way as a pulled one: bad entries are dropped, never stored.
+    const catch_up_weeks = ((t.catch_up_weeks as unknown[] | undefined) ?? []).map((r, i) => {
+      const row = isObj(r) ? catchUpWeekFromRemote(r) : null;
+      if (!row) throw new Error(`catch_up_weeks row ${i + 1} has no valid week or change time`);
+      if (weekTooBig(row.data)) throw new Error(`catch_up_weeks row ${i + 1} is too big`);
+      return row;
+    });
+    uniqueBy("catch_up_weeks", catch_up_weeks, (r) => r.week, "week");
+
+    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media, catch_up_weeks } as unknown as BackupTables;
     // Mirrors the local store's own rules: one measurement per type per day, one plan per day.
     uniqueBy("measurements", tables.measurements, (m) => `${m.type} ${m.date}`, "type and date");
     uniqueBy("planned_days", tables.planned_days, (d) => d.date, "date");
@@ -464,7 +480,9 @@ async function missing<T extends { id: string }>(table: { bulkGet(keys: string[]
  *   its change time (export time for older files), so a newer name on the
  *   server still wins after sync;
  * - exercise pictures are added only for exercises with no picture row here
- *   (a picture or removal made on this device wins), keeping their change time.
+ *   (a picture or removal made on this device wins), keeping their change time;
+ * - a Catch up week is added only when this device has none for that week,
+ *   keeping its change time.
  * Everything is written in one transaction. Importing the same file twice adds
  * nothing the second time.
  */
@@ -491,6 +509,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       db.meta,
       db.exercise_renames,
       db.exercise_media,
+      db.catch_up_weeks,
       db.outbox,
     ],
     async () => {
@@ -555,7 +574,12 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         .filter((_, i) => localMedia[i] === undefined)
         .map((r) => ({ ...r, updated_at: new Date(Date.parse(r.updated_at)).toISOString() }));
 
+      const weekRows = t.catch_up_weeks ?? [];
+      const localWeeks = await db.catch_up_weeks.bulkGet(weekRows.map((r) => r.week));
+      const weeks = weekRows.filter((_, i) => localWeeks[i] === undefined);
+
       await db.meta.bulkAdd(meta);
+      await db.catch_up_weeks.bulkAdd(weeks);
       await db.exercise_renames.bulkAdd(renames);
       await db.exercise_media.bulkAdd(media);
 
@@ -570,6 +594,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         routine_exercises: res,
         planned_days: days,
         exercise_media: media,
+        catch_up_weeks: weeks,
         meta,
       };
       for (const name of BACKUP_TABLES) {
@@ -589,6 +614,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       up("planned_days", days);
       up("exercise_renames", renames);
       up("exercise_media", media);
+      up("catch_up_weeks", weeks);
       // A user's own exercises live in the shared `exercises` table; `custom` is a local-only marker.
       for (const c of customs) {
         const row: Record<string, unknown> = { ...c };

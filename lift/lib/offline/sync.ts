@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { classifySyncError, customExerciseFromRemote, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
 import { db, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -46,6 +46,9 @@ import { claimOwner, OWNER_KEY } from "./owner";
  *   exactly the same rules as renames (isPerExercise): later change wins, a
  *   removal is a row with nothing in it, and a server without 0007 leaves them
  *   queued without holding back anything else (renames included).
+ * - The week's Catch up plan (catch_up_weeks, migration 0009, one row per
+ *   week) follows the same rules too: later change wins, never deleted, and a
+ *   server without 0009 leaves it queued without holding back anything else.
  */
 
 const now = () => new Date().toISOString();
@@ -325,7 +328,7 @@ export async function deadLetters(): Promise<DeadLetter[]> {
 /** Stable id of a dead letter for the Profile > Sync list (table, op, row id, time, plus the letter id when present). */
 export function deadLetterKey(d: Pick<DeadLetter, "table" | "op" | "row" | "at"> & { id?: string }): string {
   if (!d || typeof d !== "object") return "";
-  const base = [d.table, d.op, String(d.row?.id ?? d.row?.exercise_id ?? ""), d.at].join("|");
+  const base = [d.table, d.op, String(d.row?.id ?? d.row?.exercise_id ?? d.row?.week ?? ""), d.at].join("|");
   return typeof d.id === "string" && d.id ? `${base}|${d.id}` : base;
 }
 
@@ -400,6 +403,7 @@ const attempts = new Map<number, number>();
 
 const RENAMES: SyncTable = "exercise_renames";
 const MEDIA: SyncTable = "exercise_media";
+const CATCH_UP: SyncTable = "catch_up_weeks";
 
 /**
  * Queued items a pull must wait for. Renames and pictures are left out: they
@@ -597,8 +601,14 @@ export async function pull(days = 365) {
   });
   if (!applied) return;
   await db.meta.put({ key: "lastPull", value: now() });
-  await pullTables();
+  // This device is now up to date with the server: work that must not run on a stale copy may start.
+  if ((await pullTables()) && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent(PULLED_EVENT));
+  }
 }
+
+/** Fired on window after pull() has applied the server's rows (lib/catchUpWeek.ts tidies then). */
+export const PULLED_EVENT = "lift:pulled";
 
 type Client = ReturnType<typeof supabaseBrowser>;
 
@@ -645,27 +655,28 @@ async function pullMedia(supabase: Client) {
 
 /**
  * Sync across devices for the rest of the local store: the user's planned days,
- * routines (+ their exercises), measurements, custom exercises, exercise renames
- * and exercise pictures.
+ * routines (+ their exercises), measurements, custom exercises, exercise renames,
+ * exercise pictures and Catch up weeks.
  *
  * Upsert only: rows on the server are written locally, local rows are never
  * deleted here (a delete made on another device does not remove a row on this
  * one; last write wins, no tombstones). Runs only with an empty outbox (queued
  * renames and pictures aside), so it never overwrites unsent edits. Renames and
  * pictures are merged row by row instead: the later change wins, a reset or
- * removal included. A table that fails to load is skipped, the others still
- * apply (so are the renames and pictures tables on a server without migration
- * 0006 or 0007).
+ * removal included (Catch up weeks too). A table that fails to load is skipped,
+ * the others still apply (so are the renames, pictures and Catch up tables on a
+ * server without migration 0006, 0007 or 0009). True when the rows were applied
+ * and planned_days, routines and routine_exercises all loaded.
  */
-export async function pullTables(): Promise<void> {
-  if (!supabaseConfigured || !navigator.onLine) return;
-  if ((await unsentForPull()) > 0) return;
+export async function pullTables(): Promise<boolean> {
+  if (!supabaseConfigured || !navigator.onLine) return false;
+  if ((await unsentForPull()) > 0) return false;
   const supabase = supabaseBrowser();
   const { data: auth } = await supabase.auth.getSession();
   const uid = auth.session?.user.id;
-  if (!uid || !(await claimOwner(uid))) return;
+  if (!uid || !(await claimOwner(uid))) return false;
 
-  const [planned, routines, routineExercises, measurements, custom, renames, media] = await Promise.all([
+  const [planned, routines, routineExercises, measurements, custom, renames, media, weeks] = await Promise.all([
     pullPlannedDays(supabase),
     selectAll(supabase, "routines", "id, name, day_label, source, kind, source_url, platform, thumbnail_url, creator, notes, created_at, split_day_id"),
     selectAll(supabase, "routine_exercises", "id, routine_id, exercise_id, position, target_sets, target_reps"),
@@ -675,6 +686,7 @@ export async function pullTables(): Promise<void> {
     ),
     selectAll(supabase, RENAMES, "exercise_id, name, updated_at"),
     pullMedia(supabase),
+    selectAll(supabase, CATCH_UP, "week, data, updated_at"),
   ]);
 
   const days = clean(planned, plannedDayFromRemote);
@@ -684,14 +696,15 @@ export async function pullTables(): Promise<void> {
   const cs = clean(custom, customExerciseFromRemote);
   const rn = clean(renames, renameFromRemote);
   const md = clean(media, mediaFromRemote);
+  const cw = clean(weeks, catchUpWeekFromRemote);
 
-  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.exercise_renames, db.exercise_media, db.outbox, db.meta], async () => {
+  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.exercise_renames, db.exercise_media, db.catch_up_weeks, db.outbox, db.meta], async () => {
     // Re-check inside the transaction: a write may have been queued meanwhile.
     // Local writes and their queue entries commit together (writeAndQueue), so
     // an empty outbox here means no local edit is newer than the server.
-    if ((await unsentForPull()) > 0) return false;
+    if ((await unsentForPull()) > 0) return null;
     // Another account took the device over while the requests were in flight.
-    if ((await db.meta.get(OWNER_KEY))?.value !== uid) return false;
+    if ((await db.meta.get(OWNER_KEY))?.value !== uid) return null;
     let queued = false;
     if (days) {
       const { keep: unique, losers, relinked } = splitPlannedDays(days);
@@ -734,9 +747,17 @@ export async function pullTables(): Promise<void> {
       const local = await db.exercise_media.bulkGet(md.map((r) => r.exercise_id));
       await db.exercise_media.bulkPut(md.filter((r, i) => isNewerRename(r, local[i])));
     }
+    if (cw?.length) {
+      // Catch up weeks merge the same way: the later change wins, a queued newer one here stays.
+      const local = await db.catch_up_weeks.bulkGet(cw.map((r) => r.week));
+      await db.catch_up_weeks.bulkPut(cw.filter((r, i) => isNewerRename(r, local[i])));
+    }
     return queued;
   });
+  if (queuedLoserDeletes === null) return false;
   if (queuedLoserDeletes) void flush();
+  // Up to date only when the days and the routines they name all loaded.
+  return !!(days && rs && res);
 }
 
 async function deleteWorkoutsLocal(ids: string[]) {

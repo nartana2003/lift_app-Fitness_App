@@ -49,7 +49,8 @@ export type SyncTable =
   | "routine_exercises"
   | "planned_days"
   | "exercise_renames"
-  | "exercise_media";
+  | "exercise_media"
+  | "catch_up_weeks";
 
 /**
  * The user's own name for an exercise (catalogue or custom), one row per
@@ -74,6 +75,44 @@ export type ExerciseMediaRow = {
   video_url: string | null;
   updated_at: string;
 };
+
+/**
+ * One exercise Catch up added to a day's routine copy, as written into the copy.
+ * `plus`: extra sets on an exercise the original routine had, so they go when the
+ * user removes that exercise from the original.
+ */
+export type CatchUpExtra = { exercise_id: string; target_sets: number; target_reps: string; plus?: boolean };
+
+/**
+ * What Catch up added on one day: the routine planned there now and the sets it added in all.
+ * For a copy of the user's own routine ("+ catch up") also the routine it was copied from
+ * (`base_id`), that routine as it was when copied (`base_sig`, routineSig in lib/catchUpWeek.ts),
+ * the copy as Catch up wrote it (`copy_sig`: a copy the user changed since is never rebuilt)
+ * and the exercises added (`extra`), so the copy can be rebuilt when the original is edited
+ * and removed once the week is over. Older records have only routine_id and sets.
+ */
+export type CatchUpAddedDay = { routine_id: string; sets: number; base_id?: string; base_sig?: string; copy_sig?: string; extra?: CatchUpExtra[] };
+
+/** One week's Catch up plan as saved (lib/catchUpWeek.ts). */
+export type CatchUpWeekData = {
+  /** The suggestions, saved at the first add or swap so they stay put. null: not saved yet. */
+  plan: { trainingDays: string[]; additions: CatchUpPlanItem[]; unmet?: { muscle: string; sets: number }[] } | null;
+  /** "date|original exercise id" -> the exercise picked instead (lib/catchUpSwaps.ts). */
+  swaps: Record<string, string>;
+  /** Day key -> what Catch up added there. */
+  added: Record<string, CatchUpAddedDay>;
+  /** Keys of the plan parts already added (addParts in lib/catchUpSwaps.ts). */
+  done: string[];
+};
+
+/** A saved suggestion: the same fields as CatchUpAddition in lib/catchUp.ts. */
+export type CatchUpPlanItem = { exercise_id: string; muscle: string; date: string; sets: number; reason: string; in_routine: boolean; also: string[] };
+
+/**
+ * One row per week (`week` = the week's first day, YYYY-MM-DD), synced like
+ * renames: `updated_at` is when it last changed and the later change wins.
+ */
+export type CatchUpWeekRow = { week: string; data: CatchUpWeekData; updated_at: string };
 
 export type SkipReason = "busy" | "tired" | "sore" | "sick" | "injury" | "travel" | "rest" | "other";
 
@@ -218,6 +257,7 @@ class LiftDB extends Dexie {
   planned_days!: Table<PlannedDayRow, string>;
   exercise_renames!: Table<ExerciseRenameRow, string>;
   exercise_media!: Table<ExerciseMediaRow, string>;
+  catch_up_weeks!: Table<CatchUpWeekRow, string>;
 
   constructor() {
     super("lift");
@@ -265,6 +305,12 @@ class LiftDB extends Dexie {
     // The user's own exercise pictures and video links (synced, like renames).
     this.version(7).stores({
       exercise_media: "exercise_id",
+    });
+    // The week's Catch up plan (synced, later change wins). The old browser-only
+    // copies (swaps in localStorage, meta "catchUpAdded") move in at app start
+    // (moveLegacyCatchUp in lib/catchUpWeek.ts: the week key needs the settings).
+    this.version(8).stores({
+      catch_up_weeks: "week",
     });
   }
 }

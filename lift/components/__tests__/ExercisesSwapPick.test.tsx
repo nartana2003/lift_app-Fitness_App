@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Exercise } from "@/lib/exercises";
-import { loadSwaps, swapKey } from "@/lib/catchUpSwaps";
+import { swapKey } from "@/lib/catchUpSwaps";
+import { db } from "@/lib/offline/db";
 
 const { CATALOGUE, state } = vi.hoisted(() => {
   const ex = (id: string, name: string, muscle: string) => ({
@@ -30,29 +31,42 @@ vi.mock("@/lib/catalogue", () => {
 
 import ExercisesPage from "@/app/(tabs)/exercises/page";
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  await Promise.all(db.tables.map((t) => t.clear()));
   push.mockReset();
   replace.mockReset();
 });
 
 describe("Exercises tab in swap mode", () => {
-  it("lists the muscle's exercises, saves the pick and returns to the plan", () => {
+  it("lists the muscle's exercises, saves the pick with the week and returns to the plan", async () => {
     state.query = "m=Biceps&swap=2026-10-17%7Ccurl&week=2026-10-12&back=%2Fprogress";
     render(<ExercisesPage />);
     expect(screen.getByRole("heading", { name: "Pick a replacement" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Choose an exercise to use instead of Dumbbell Curl on");
     expect(screen.queryByText("Bench Dip")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Hammer Curl"));
-    expect(loadSwaps("2026-10-12")).toEqual({ [swapKey("2026-10-17", "curl")]: "hammer" });
-    expect(push).toHaveBeenCalledWith("/progress");
+    // Saved before going back, so the plan shows the pick at once.
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/progress"));
+    expect((await db.catch_up_weeks.get("2026-10-12"))?.data.swaps).toEqual({ [swapKey("2026-10-17", "curl")]: "hammer" });
+    // Queued for sync like any other change.
+    expect((await db.outbox.toArray()).map((i) => [i.table, i.row.week])).toEqual([["catch_up_weeks", "2026-10-12"]]);
   });
 
-  it("only returns to a path inside the app", () => {
+  it("only returns to a path inside the app", async () => {
     state.query = "m=Biceps&swap=2026-10-17%7Ccurl&week=2026-10-12&back=%2F%2Fevil.example";
     render(<ExercisesPage />);
     fireEvent.click(screen.getByText("Hammer Curl"));
-    expect(push).toHaveBeenCalledWith("/progress");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/progress"));
+  });
+
+  it("a week that is not a day key saves nothing but still goes back", async () => {
+    state.query = "m=Biceps&swap=2026-10-17%7Ccurl&week=nonsense&back=%2Fprogress";
+    render(<ExercisesPage />);
+    fireEvent.click(screen.getByText("Hammer Curl"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/progress"));
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
   });
 
   it("without swap params it is the normal browser: cards open the exercise", () => {

@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/offline/db";
-import { DEAD_LETTER_KEY, startSync } from "@/lib/offline/sync";
+import { DEAD_LETTER_KEY, PULLED_EVENT, startSync } from "@/lib/offline/sync";
 import { clearAppLocalStorage, OWNER_MISMATCH_EVENT, OWNER_OK_EVENT } from "@/lib/offline/owner";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { syncPhotos } from "@/lib/offline/photoSync";
+import { tidyCatchUp } from "@/lib/catchUpWeek";
 import { isNeutralLabel, STUCK_AFTER_MS, syncLabel } from "@/lib/offline/syncLabel";
 import { confirmDialog } from "@/components/ConfirmDialog";
 
@@ -53,6 +54,11 @@ export function SyncStatus() {
   useEffect(() => {
     setOnline(navigator.onLine);
     const stop = startSync();
+    // Catch up: move the old browser-only data in and tidy the copies of weeks that are over
+    // (on a device that syncs, only after a pull has brought it up to date).
+    void tidyCatchUp();
+    const pulled = () => void tidyCatchUp(new Date(), true);
+    window.addEventListener(PULLED_EVENT, pulled);
     // Progress photo cloud backup (no-op unless signed in with Supabase).
     const photos = () => void syncPhotos().catch(() => {});
     photos();
@@ -87,6 +93,7 @@ export function SyncStatus() {
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
       window.removeEventListener("lift:synced", synced);
+      window.removeEventListener(PULLED_EVENT, pulled);
     };
   }, []);
 

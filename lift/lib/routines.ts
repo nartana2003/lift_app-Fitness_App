@@ -2,6 +2,7 @@
 
 // Saved routines: a named list of exercises with a target number of sets and a rep range.
 // Stored on-device first and queued for sync, like workouts.
+import Dexie from "dexie";
 import { db, uuid, type ActiveWorkout, type RoutineExerciseRow, type RoutineRow } from "./offline/db";
 import { enqueue } from "./offline/sync";
 import { addFavorites } from "./favorites";
@@ -120,10 +121,10 @@ export async function createRoutine(input: {
   return row.id;
 }
 
-/** Change the name/notes and/or replace the exercise list. */
+/** Change the name/notes and/or replace the exercise list. `favorite: false` leaves the exercises unstarred. */
 export async function updateRoutine(
   id: string,
-  patch: { name?: string; notes?: string | null; exercises?: RoutineExerciseInput[]; split_day_id?: string | null },
+  patch: { name?: string; notes?: string | null; exercises?: RoutineExerciseInput[]; split_day_id?: string | null; favorite?: boolean },
 ) {
   const cur = await db.routines.get(id);
   if (!cur) return;
@@ -150,7 +151,19 @@ export async function updateRoutine(
     }
     await enqueue(items);
   });
-  if (patch.exercises) await addFavorites(patch.exercises.map((e) => e.exercise_id));
+  if (patch.exercises && patch.favorite !== false) await addFavorites(patch.exercises.map((e) => e.exercise_id));
+  // A Catch up copy of this routine planned later this week follows the edit (lib/catchUpWeek.ts).
+  // Loaded on demand (that module imports this one); a failure there never fails the save.
+  // Inside a caller's transaction it runs once that commits (it uses other tables).
+  if (patch.exercises || patch.name !== undefined) {
+    const rebuild = () => import("./catchUpWeek").then((m) => m.rebuildCopiesOf(id)).catch(() => undefined);
+    let t = Dexie.currentTransaction;
+    if (!t) await rebuild();
+    else {
+      while (t.parent) t = t.parent;
+      t.on("complete", () => void rebuild());
+    }
+  }
 }
 
 /** Link a routine to a split day, or unlink it with null. Never touches its exercises. */

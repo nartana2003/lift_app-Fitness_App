@@ -184,8 +184,9 @@ describe("export", () => {
       routines: 1,
       routine_exercises: 1,
       planned_days: 1,
-      // No exercise pictures in this seed.
+      // No exercise pictures or Catch up weeks in this seed.
       exercise_media: 0,
+      catch_up_weeks: 0,
       meta: 2,
     });
     expect(b.tables.meta.map((m) => m.key).sort()).toEqual(["favorites", "settings"]);
@@ -715,5 +716,54 @@ describe("exercise pictures (own table since db version 7)", () => {
     const b = parsed(file({}));
     expect(b.tables.exercise_media).toEqual([]);
     expect((await importBackup(b)).added.exercise_media).toBe(0);
+  });
+});
+
+describe("Catch up weeks (own table since db version 8)", () => {
+  const file = (tables: Record<string, unknown>) => JSON.stringify({ format: BACKUP_FORMAT, version: 1, exported_at: "2026-10-16T12:00:00.000Z", tables });
+  const data = (pick: string) => ({ plan: null, swaps: { "2026-10-16|curl": pick }, added: { "2026-10-16": { routine_id: "r2", sets: 3, base_id: "r1", base_sig: "[]", extra: [{ exercise_id: "fly", target_sets: 3, target_reps: "10" }] } }, done: ["k"] });
+  const wk = (week: string, pick = "hammer", updated_at = "2026-10-14T08:00:00.000Z") => ({ week, data: data(pick), updated_at });
+
+  it("round-trips after a wipe and queues each week for sync with its change time", async () => {
+    await db.catch_up_weeks.bulkPut([wk("2026-10-12"), wk("2026-10-05", "preacher")]);
+    const text = await exportedText();
+    expect(backupCounts(parsed(text)).catch_up_weeks).toBe(2);
+    await clearAll();
+    const summary = await importBackup(parsed(text));
+    expect(await db.catch_up_weeks.get("2026-10-12")).toEqual(wk("2026-10-12"));
+    expect(summary.added.catch_up_weeks).toBe(2);
+    const out = (await db.outbox.toArray()).filter((o) => o.table === "catch_up_weeks");
+    expect(out.map((o) => o.row.week).sort()).toEqual(["2026-10-05", "2026-10-12"]);
+  });
+
+  it("a week already on this device wins; importing twice adds nothing", async () => {
+    await db.catch_up_weeks.put(wk("2026-10-12", "mine"));
+    const text = file({ catch_up_weeks: [wk("2026-10-12", "theirs"), wk("2026-10-19")] });
+    const summary = await importBackup(parsed(text));
+    expect((await db.catch_up_weeks.get("2026-10-12"))?.data.swaps).toEqual({ "2026-10-16|curl": "mine" });
+    expect(summary.added.catch_up_weeks).toBe(1);
+    expect(summary.skipped.catch_up_weeks).toBe(1);
+    expect((await importBackup(parsed(text))).added.catch_up_weeks).toBe(0);
+  });
+
+  it("cleans the plan inside and rejects rows with no week or change time before anything is written", async () => {
+    const b = parsed(file({ catch_up_weeks: [{ ...wk("2026-10-12"), data: { ...data("x"), swaps: { a: 5 }, junk: 1 } }] }));
+    expect(b.tables.catch_up_weeks[0].data).toEqual({ ...data("x"), swaps: {} });
+    const bad = (rows: unknown) => {
+      const r = parseBackup(file({ catch_up_weeks: rows }));
+      return r.ok ? "" : r.error;
+    };
+    expect(bad("nope")).toMatch(/"catch_up_weeks" must be a list/);
+    expect(bad([{ ...wk("2026-10-12"), week: "soon" }])).toMatch(/catch_up_weeks row 1 has no valid week/);
+    expect(bad([wk("2026-10-12", "a", "never")])).toMatch(/catch_up_weeks row 1 has no valid week or change time/);
+    expect(bad([wk("2026-10-12"), wk("2026-10-12")])).toMatch(/same week/);
+    expect(bad([{ ...wk("2026-10-12"), data: { ...data("x"), added: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`2026-0${1 + (i % 9)}-${String(1 + (i % 28)).padStart(2, "0")}`, { routine_id: "r".repeat(190) + i, sets: 1 }])) } }])).toMatch(/catch_up_weeks row 1 is too big/);
+    expect(await db.catch_up_weeks.count()).toBe(0);
+  });
+
+  it("older files without the table still parse and restore", async () => {
+    const b = parsed(file({}));
+    expect(b.tables.catch_up_weeks).toEqual([]);
+    expect((await importBackup(b)).added.catch_up_weeks).toBe(0);
   });
 });
