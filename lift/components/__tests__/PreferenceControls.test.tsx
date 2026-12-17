@@ -139,7 +139,8 @@ describe("Profile Preferences persist", () => {
       expect(s.unit).toBe("lb");
       expect(s.weekStart).toBe(0);
     });
-    expect(screen.getByRole("radio", { name: "Pounds (lb)" })).toHaveAttribute("aria-checked", "true");
+    // The radios follow the saved settings through a live query, which can re-render a tick after the write.
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Pounds (lb)" })).toHaveAttribute("aria-checked", "true"));
     expect(screen.getByRole("radio", { name: "Sunday" })).toHaveAttribute("aria-checked", "true");
   });
 
