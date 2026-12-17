@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { addParts, applySwaps, loadSwaps, saveSwap, swapKey } from "../catchUpSwaps";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadOpenDays, saveOpenDays, addParts, applySwaps, loadSwaps, saveSwap, swapKey } from "../catchUpSwaps";
 
 const WEEK = "2026-10-12";
 const SAT = "2026-10-17";
@@ -95,5 +95,24 @@ describe("scroll memory", () => {
     restoreScroll();
     expect(to).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("open days", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("remembers the open days, and starts closed with nothing, junk or no storage", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+    expect(loadOpenDays()).toEqual([]);
+    saveOpenDays(["2026-10-14"]);
+    expect(loadOpenDays()).toEqual(["2026-10-14"]);
+    store.set("lift.catchUpOpen", "{}");
+    expect(loadOpenDays()).toEqual([]);
+    store.set("lift.catchUpOpen", "not json");
+    expect(loadOpenDays()).toEqual([]);
+    vi.stubGlobal("sessionStorage", undefined);
+    expect(() => saveOpenDays(["2026-10-14"])).not.toThrow();
+    expect(loadOpenDays()).toEqual([]);
   });
 });

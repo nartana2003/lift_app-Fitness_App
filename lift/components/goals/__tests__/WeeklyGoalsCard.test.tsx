@@ -65,6 +65,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   localStorage.clear();
+  sessionStorage.clear();
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   await Promise.all(db.tables.map((t) => t.clear()));
   fetchMock = vi.fn();
@@ -82,8 +83,14 @@ const planGymDay = (date = WED) =>
 
 async function renderCard(workouts: WorkoutLite[] = []) {
   render(<WeeklyGoalsCard workouts={workouts} />);
-  return screen.findByRole("list", { name: "Catch-up plan" });
+  const list = await screen.findByRole("list", { name: "Catch-up plan" });
+  openDays();
+  return list;
 }
+
+const toggles = () => within(plan()).getAllByRole("button").filter((b) => b.hasAttribute("aria-expanded"));
+/** Days start closed; opens every one so its exercises can be read. */
+const openDays = () => toggles().forEach((b) => b.getAttribute("aria-expanded") === "false" && fireEvent.click(b));
 
 const plan = () => screen.getByRole("list", { name: "Catch-up plan" });
 const day = (key: string) => within(plan()).getByRole("listitem", { name: short(key) });
@@ -145,6 +152,36 @@ describe("WeeklyGoalsCard catch-up swap", () => {
 });
 
 describe("WeeklyGoalsCard catch-up plan", () => {
+  it("starts every day closed with its counts, and a tap on the header opens and closes it", async () => {
+    await planGymDay();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    const header = within(day(WED)).getByRole("button", { name: /\d+ sets? · \d+ exercises?$/ });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(within(day(WED)).queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    expect(within(day(WED)).getAllByRole("link").length).toBeGreaterThan(0);
+    // Left for the Exercises tab and back: still open.
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    const again = within(day(WED)).getByRole("button", { name: /exercises?$/ });
+    expect(again).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(again);
+    expect(again).toHaveAttribute("aria-expanded", "false");
+    expect(within(day(WED)).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("adds a closed day from its header button without opening it", async () => {
+    await planGymDay();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    expect(await within(day(WED)).findByRole("status")).toHaveTextContent(`Planned a catch-up workout on ${short(WED)}.`);
+    expect(within(day(WED)).getByRole("button", { name: /exercises?$/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("shows the plan on your training days with no AI call, and keeps the card", async () => {
     await planGymDay();
     await renderCard();
@@ -216,21 +253,34 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
     expect(screen.queryByText("No exercises could be placed this week.")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Could not fit")).not.toBeInTheDocument();
-    // What could not be placed is one quiet line that opens to list the muscles.
-    const line = screen.getByLabelText("No room this week");
-    const toggle = within(line).getByRole("button", { name: /No room this week for 1 muscle$/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(line).not.toHaveTextContent("Chest 4 sets");
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(line).toHaveTextContent("Chest 4 sets");
+    // What could not be placed is listed as chips.
+    const box = screen.getByRole("group", { name: "Didn't fit this week" });
+    expect(within(box).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 4"]);
+    expect(within(box).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("shows no 'no room' line when everything fits", async () => {
+  it("shows the three muscles with most sets missing, and the rest behind a more chip", async () => {
+    await planGymDay();
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20, Back: 18, Glutes: 16, Neck: 3, Calves: 2 } });
+    await renderCard();
+    const box = screen.getByRole("group", { name: "Didn't fit this week" });
+    const chips = () => within(box).getAllByRole("listitem").map((li) => li.textContent!).filter((x) => !/more|less/.test(x));
+    const top = chips();
+    expect(top.map((x) => x.replace(/ [\d.]+$/, ""))).toEqual(["Chest", "Back", "Glutes"]);
+    const more = within(box).getByRole("button", { name: "2 more" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(chips()).toEqual([...top, "Neck 3", "Calves 2"]);
+    fireEvent.click(within(box).getByRole("button", { name: "Show less" }));
+    expect(chips()).toEqual(top);
+  });
+
+  it("shows no 'didn't fit' box when everything fits", async () => {
     await planGymDay();
     await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
     await renderCard();
-    expect(screen.queryByLabelText("No room this week")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Didn't fit this week" })).not.toBeInTheDocument();
   });
 
   it("hides the Catch up section on the next open once every suggestion has been added, keeping the Added ticks until then", async () => {
@@ -278,7 +328,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("No room this week")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Didn't fit this week")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
   });
 
@@ -599,7 +649,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await saveGoals({ sessionsPerWeek: 1 });
     await planGymDay();
     await renderCard();
-    const first = Number(within(day(WED)).getByText(/^\d+ sets?$/).textContent!.match(/\d+/)![0]);
+    const first = Number(within(day(WED)).getByText(/^\d+ sets? · \d+ exercises?$/).textContent!.match(/\d+/)![0]);
     expect(first).toBe(MAX_ADDED_SETS_PER_DAY);
     fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
     await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
@@ -607,7 +657,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
 
     // Opened again (as after a reload), the plan counts what was added: nothing more for Wednesday.
     render(<WeeklyGoalsCard workouts={[]} />);
-    await screen.findByLabelText("No room this week");
+    await screen.findByLabelText("Didn't fit this week");
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
   });
 

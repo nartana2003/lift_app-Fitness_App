@@ -73,6 +73,26 @@ export function applySwaps<A extends Addition>(additions: A[], swaps: Swaps): (A
   return out;
 }
 
+const OPEN_KEY = "lift.catchUpOpen";
+
+/** The days left open in the Catch up plan, for this browser tab. */
+export function loadOpenDays(): string[] {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(OPEN_KEY) ?? "null");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOpenDays(days: string[]) {
+  try {
+    sessionStorage.setItem(OPEN_KEY, JSON.stringify(days));
+  } catch {
+    // Storage can be unavailable; the days then start closed again.
+  }
+}
+
 const SCROLL_KEY = "lift.catchUpScroll";
 
 /** Remembers where the page is scrolled, so coming back from the Exercises tab lands in the same place. */

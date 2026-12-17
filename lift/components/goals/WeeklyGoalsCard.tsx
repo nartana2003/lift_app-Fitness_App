@@ -18,7 +18,7 @@ import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines } from "@/lib/routines";
 import { bigFirst, CATCH_UP_ADDED_KEY, CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, usedByDay, type CatchUpAdded, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
-import { addParts, applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type AddPart, type Swaps } from "@/lib/catchUpSwaps";
+import { addParts, applySwaps, loadOpenDays, loadSwaps, rememberScroll, restoreScroll, saveOpenDays, swapKey, type AddPart, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
 /**
@@ -148,32 +148,35 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
           )}
         </>
       )}
-      {plan && ready && !plan.noSessionsLeft && !emptyWeek && plan.unmet.length > 0 && <NoRoomLine items={plan.unmet} />}
+      {plan && ready && !plan.noSessionsLeft && !emptyWeek && plan.unmet.length > 0 && <DidNotFit items={plan.unmet} />}
     </section>
   );
 }
 
-/** One quiet line for sets that no remaining training day has room for; tap it to see which muscles. */
-function NoRoomLine({ items }: { items: { muscle: string; sets: number }[] }) {
+/** Sets that no remaining training day has room for: the three biggest, with the rest one tap away. */
+function DidNotFit({ items }: { items: { muscle: string; sets: number }[] }) {
   const [open, setOpen] = useState(false);
+  const sorted = [...items].sort((a, b) => b.sets - a.sets);
+  const more = sorted.length - 3;
   return (
-    <div className="mt-4 text-xs text-muted" aria-label="No room this week">
-      <button type="button" className="inline-flex min-h-11 items-center gap-1" aria-expanded={open} onClick={() => setOpen(!open)}>
-        No room this week for {items.length} muscle{items.length === 1 ? "" : "s"}
-        <svg viewBox="0 0 24 24" className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </button>
-      {open && (
-        <p>
-          {items.map((c, i) => (
-            <span key={c.muscle}>
-              {i > 0 && ", "}
-              <span className="text-text">{c.muscle}</span> {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
+    <div role="group" aria-label="Didn't fit this week" className="mt-4 rounded-2xl bg-surface-2 p-3">
+      <p className="text-sm font-semibold">Didn&apos;t fit this week</p>
+      <ul className="mt-1 flex flex-wrap items-center gap-x-1.5">
+        {(open ? sorted : sorted.slice(0, 3)).map((c) => (
+          <li key={c.muscle} className="flex min-h-11 items-center">
+            <span className="rounded-full bg-surface px-2.5 py-1 text-xs">
+              {c.muscle} <span className="text-muted tabular-nums">{fmtSets(c.sets)}</span>
             </span>
-          ))}
-        </p>
-      )}
+          </li>
+        ))}
+        {more > 0 && (
+          <li>
+            <button type="button" className="inline-flex min-h-11 min-w-11 items-center" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <span className="rounded-full bg-surface px-2.5 py-1 text-xs text-muted">{open ? "Show less" : `${more} more`}</span>
+            </button>
+          </li>
+        )}
+      </ul>
     </div>
   );
 }
@@ -334,6 +337,14 @@ function CatchUpPlan({ plan, week, onAdd, get }: { plan: CatchUpPlanData; week: 
   // Exercises picked on the Exercises tab to replace a suggestion (read after mount: browser storage).
   const [swaps, setSwaps] = useState<Swaps>({});
   useEffect(() => setSwaps(loadSwaps(week)), [week]);
+  // Days are closed until tapped; the open ones are remembered for the trip to the Exercises tab and back.
+  // Read on the first render (this only renders in the browser), so restored scroll finds them open.
+  const [open, setOpen] = useState(loadOpenDays);
+  function toggle(date: string) {
+    const next = open.includes(date) ? open.filter((d) => d !== date) : [...open, date];
+    setOpen(next);
+    saveOpenDays(next);
+  }
   // Back from picking a swap, the Progress tab opens where it was left instead of at the top.
   useEffect(() => restoreScroll(), []);
 
@@ -390,21 +401,27 @@ function CatchUpPlan({ plan, week, onAdd, get }: { plan: CatchUpPlanData; week: 
               const wd = weekdayLabel(g.date);
               const total = g.items.reduce((n, a) => n + a.sets, 0);
               const rest = left(g);
+              const expanded = open.includes(g.date);
               return (
                 <li key={g.date} aria-label={wd} className="rounded-2xl bg-surface-2 p-3">
                   <div className="flex items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className={`size-10 shrink-0 rounded-full bg-accent text-accent-ink grid place-items-center text-sm font-bold ${g.date === todayKey ? "ring-2 ring-accent ring-offset-2 ring-offset-surface-2" : ""}`}
-                    >
-                      {wd.charAt(0)}
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold">{wd}</p>
-                      <p className="text-xs text-muted">
-                        {total} set{total === 1 ? "" : "s"}
-                      </p>
-                    </div>
+                    <button type="button" className="flex min-h-11 flex-1 min-w-0 items-center gap-3 text-left" aria-expanded={expanded} onClick={() => toggle(g.date)}>
+                      <span
+                        aria-hidden="true"
+                        className={`size-10 shrink-0 rounded-full bg-accent text-accent-ink grid place-items-center text-sm font-bold ${g.date === todayKey ? "ring-2 ring-accent ring-offset-2 ring-offset-surface-2" : ""}`}
+                      >
+                        {wd.charAt(0)}
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold">{wd}</span>
+                        <span className="block text-xs text-muted">
+                          {total} set{total === 1 ? "" : "s"} · {g.items.length} exercise{g.items.length === 1 ? "" : "s"}
+                        </span>
+                      </span>
+                      <svg viewBox="0 0 24 24" className={`size-[18px] shrink-0 text-muted transition-transform ${expanded ? "" : "-rotate-90"}`} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
                     {rest.length === 0 ? (
                       <span className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-surface border border-border px-3 py-2 text-sm font-semibold">
                         <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -413,53 +430,55 @@ function CatchUpPlan({ plan, week, onAdd, get }: { plan: CatchUpPlanData; week: 
                         Added
                       </span>
                     ) : (
-                      <button className="btn-primary shrink-0 px-3.5 py-2 text-sm" disabled={busy} aria-label={i === 0 ? "Add to next workout" : `Add to ${wd}`} onClick={() => add([{ date: g.date, items: rest.map(pending) }])}>
+                      <button className="btn-primary shrink-0 min-h-11 px-3.5 py-2 text-sm" disabled={busy} aria-label={i === 0 ? "Add to next workout" : `Add to ${wd}`} onClick={() => add([{ date: g.date, items: rest.map(pending) }])}>
                         Add
                       </button>
                     )}
                   </div>
-                  <ul className="mt-2.5 space-y-1.5">
-                    {g.items.map((a) => (
-                      <li key={a.exercise_id} className="flex items-center gap-2.5 rounded-xl bg-surface px-2.5 py-2">
-                        <span aria-hidden="true" className="size-8 shrink-0 rounded-[10px] bg-surface-2 grid place-items-center text-muted">
-                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" />
-                          </svg>
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <Link href={`/exercises/${a.exercise_id}`} className="block text-[13px] font-semibold leading-tight">
-                            {nameOf(a.exercise_id)}
-                          </Link>
-                          <p className="text-xs text-muted leading-snug tabular-nums">
-                            {a.in_routine ? "+" : ""}
-                            {a.sets} set{a.sets === 1 ? "" : "s"} · {(a.orig ? [a.muscle] : [a.muscle, ...a.also]).join(", ")}
-                          </p>
-                        </div>
-                        {!addParts(a).some(partDone) && (
-                          <Link
-                            href={`/exercises?m=${encodeURIComponent(a.muscle)}&swap=${encodeURIComponent(swapKey(a.date, a.orig ?? a.exercise_id))}&week=${week}&back=/progress`}
-                            className="shrink-0 size-11 -mx-1.5 grid place-items-center rounded-full text-muted"
-                            aria-label={`Swap ${nameOf(a.exercise_id)}`}
-                            onClick={rememberScroll}
-                          >
-                            <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d="M7 7h13l-3-3M17 17H4l3 3" />
+                  {expanded && (
+                    <ul className="mt-2.5 space-y-1.5">
+                      {g.items.map((a) => (
+                        <li key={a.exercise_id} className="flex items-center gap-2.5 rounded-xl bg-surface px-2.5 py-2">
+                          <span aria-hidden="true" className="size-8 shrink-0 rounded-[10px] bg-surface-2 grid place-items-center text-muted">
+                            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" />
                             </svg>
-                          </Link>
-                        )}
-                        <button
-                          className="btn-ghost shrink-0 size-8 rounded-full p-0 border border-border"
-                          disabled={busy || isDone(a)}
-                          aria-label={isDone(a) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
-                          onClick={() => add([{ date: g.date, items: [pending(a)] }])}
-                        >
-                          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
-                          </svg>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <Link href={`/exercises/${a.exercise_id}`} className="block text-[13px] font-semibold leading-tight">
+                              {nameOf(a.exercise_id)}
+                            </Link>
+                            <p className="text-xs text-muted leading-snug tabular-nums">
+                              {a.in_routine ? "+" : ""}
+                              {a.sets} set{a.sets === 1 ? "" : "s"} · {(a.orig ? [a.muscle] : [a.muscle, ...a.also]).join(", ")}
+                            </p>
+                          </div>
+                          {!addParts(a).some(partDone) && (
+                            <Link
+                              href={`/exercises?m=${encodeURIComponent(a.muscle)}&swap=${encodeURIComponent(swapKey(a.date, a.orig ?? a.exercise_id))}&week=${week}&back=/progress`}
+                              className="shrink-0 size-11 -mx-1.5 grid place-items-center rounded-full text-muted"
+                              aria-label={`Swap ${nameOf(a.exercise_id)}`}
+                              onClick={rememberScroll}
+                            >
+                              <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M7 7h13l-3-3M17 17H4l3 3" />
+                              </svg>
+                            </Link>
+                          )}
+                          <button
+                            className="btn-ghost shrink-0 size-8 rounded-full p-0 border border-border"
+                            disabled={busy || isDone(a)}
+                            aria-label={isDone(a) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
+                            onClick={() => add([{ date: g.date, items: [pending(a)] }])}
+                          >
+                            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
+                            </svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {msg[g.date] && (
                     <p role="status" className="text-xs text-muted mt-2">
                       {msg[g.date]}

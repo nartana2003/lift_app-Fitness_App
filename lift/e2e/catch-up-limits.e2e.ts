@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 
 // Catch-up plan limits on the Progress tab's Weekly goals card: a day at the set cap
 // (24 sets) takes nothing more, a muscle's sets avoid the day next to a day that
@@ -16,6 +16,14 @@ const MUSCLES = [
 ];
 
 const card = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Weekly goals" }) });
+
+/** Days in the Catch up plan start closed: taps the header so the exercises show. */
+async function openDay(block: Locator) {
+  const header = block.locator("button[aria-expanded]");
+  await expect(header).toBeVisible();
+  if ((await header.getAttribute("aria-expanded")) === "false") await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+}
 
 /** Opens the app so the db exists, then seeds goals, a 24-set routine planned today, and the given free days. */
 async function seed(page: Page, opts: { sessionsPerWeek: number; freeDays: string[] }) {
@@ -91,6 +99,7 @@ test("a 24-set day gets no catch-up and chest skips the day after it", async ({ 
   // Wednesday is at the cap, Thursday is the day after Wednesday's chest work, so the sets go to Saturday.
   const satBlock = plan.getByRole("listitem", { name: sat, exact: true });
   // One muted line per exercise: its sets and the muscle they count for.
+  await openDay(satBlock);
   await expect(satBlock.getByText("3 sets · Chest", { exact: true })).toBeVisible();
   await expect(plan.getByRole("listitem", { name: wed, exact: true })).toHaveCount(0);
   await expect(plan.getByRole("listitem", { name: thu, exact: true })).toHaveCount(0);
@@ -126,11 +135,10 @@ test("when the only training day is at the cap, the Catch up section is hidden",
   await expect(c.getByRole("list", { name: "Catch-up plan" })).toHaveCount(0);
   await expect(c.getByText("No exercises could be placed this week.")).toHaveCount(0);
   await expect(c.getByLabel("Could not fit")).toHaveCount(0);
-  // The chest sets left over show as one quiet line, not a box; tapping it lists them.
-  const noRoom = c.getByLabel("No room this week");
-  await expect(noRoom).toBeVisible();
-  await noRoom.getByRole("button", { name: "No room this week for 1 muscle" }).click();
-  await expect(noRoom).toContainText("Chest 3 sets");
+  // The chest sets left over show as a chip.
+  const noRoom = c.getByRole("group", { name: "Didn't fit this week" });
+  await expect(noRoom.getByRole("listitem")).toHaveText(["Chest 3"]);
+  await expect(noRoom.getByRole("button")).toHaveCount(0);
 });
 
 test("a workout already logged today without a plan keeps today out of the catch-up plan", async ({ page }) => {
@@ -203,10 +211,11 @@ test("catch-up plans only the top 3 muscles, adds at most 6 sets a day, and give
 
   // One day takes at most 6 added sets, shared 2, 2 and 2 by the top 3 muscles; everything else is listed as no room.
   await expect(c.getByText("6 sets over 1 day", { exact: true })).toBeVisible();
-  const noRoom = c.getByLabel("No room this week");
-  await noRoom.getByRole("button", { name: /^No room this week for \d+ muscles$/ }).click();
-  await expect(noRoom).toContainText("Glutes 11 sets");
-  await expect(noRoom).toContainText("Biceps 3 sets");
+  const noRoom = c.getByRole("group", { name: "Didn't fit this week" });
+  await expect(noRoom).toContainText("Glutes 11");
+  await expect(noRoom).not.toContainText("Biceps 3");
+  await noRoom.getByRole("button", { name: /^\d+ more$/ }).click();
+  await expect(noRoom).toContainText("Biceps 3");
 
   await c.getByRole("list", { name: "Catch-up plan" }).getByRole("button", { name: "Add to next workout" }).click();
   await expect(c.getByRole("status")).toHaveText(`Planned a catch-up workout on ${await weekday(page, WED)}.`);

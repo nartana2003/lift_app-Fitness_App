@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 
 // UI-03: weekly goals card on Progress. A fresh profile has no workouts, so every
 // muscle is under its default target. Catch up needs something planned or logged this
@@ -7,6 +7,19 @@ import { test, expect, type Page } from "@playwright/test";
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 
 const card = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Weekly goals" }) });
+
+/** Days in the Catch up plan start closed: taps the header so the exercises show. */
+async function openDay(block: Locator) {
+  const header = block.locator("button[aria-expanded]");
+  await expect(header).toBeVisible();
+  if ((await header.getAttribute("aria-expanded")) === "false") await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+}
+
+async function openDays(plan: Locator) {
+  await expect(plan.getByRole("listitem").first()).toBeVisible();
+  for (const block of await plan.getByRole("listitem", { name: /^\w{3}$/ }).all()) await openDay(block);
+}
 
 async function openDb(page: Page) {
   // A Wednesday at noon: from 20:00 Catch up adds nothing to today, and late in a week few days are left.
@@ -111,6 +124,7 @@ test("weekly goals card shows the rule-based catch-up plan with no AI step", asy
   // The plan is rule-based: exercise links per training day, with a one-tap add.
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   await expect(plan).toBeVisible();
+  await openDays(plan);
   await expect(plan.locator('a[href^="/exercises/"]').first()).toBeVisible();
   await expect(plan.getByRole("button", { name: "Add to next workout" })).toBeVisible();
   await expect(c.getByRole("button", { name: "Add all to my week" })).toBeVisible();
@@ -130,6 +144,7 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   // Chest work lands on the day whose routine already trains chest, as more sets on that exercise.
   const todayBlock = plan.getByRole("listitem", { name: today, exact: true });
+  await openDay(todayBlock);
   await expect(todayBlock.getByText(/^\+\d+ sets? · Chest$/)).toBeVisible();
 
   // The routine's 4 planned bench sets already count toward chest, so they are not asked for again.
@@ -202,6 +217,7 @@ test("each exercise in the catch-up plan can be added on its own", async ({ page
 
   const c = card(page);
   const plan = c.getByRole("list", { name: "Catch-up plan" });
+  await openDays(plan);
   const one = plan.getByRole("button", { name: /^Add .+ to \w{3}$/ }).first();
   const label = (await one.getAttribute("aria-label"))!;
   const name = label.replace(/^Add /, "").replace(/ to \w{3}$/, "");
@@ -237,6 +253,7 @@ test("with a workout in progress, catch-up adds the planned sets to it once", as
   const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
   const todayBlock = c.getByRole("list", { name: "Catch-up plan" }).getByRole("listitem", { name: today, exact: true });
   // The first suggestion for today: its exercise and its planned sets.
+  await openDay(todayBlock);
   const first = todayBlock.getByRole("button", { name: new RegExp(`^Add .+ to ${today}$`) }).first();
   const name = (await first.getAttribute("aria-label"))!.replace(/^Add /, "").replace(` to ${today}`, "");
   const href = (await todayBlock.getByRole("link", { name, exact: true }).getAttribute("href"))!;
@@ -339,6 +356,7 @@ test("an exercise removed from the workout in progress can be added from catch-u
   await page.waitForLoadState("networkidle");
   const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
   const block = card(page).getByRole("list", { name: "Catch-up plan" }).getByRole("listitem", { name: today, exact: true });
+  await openDay(block);
   const first = block.getByRole("button", { name: new RegExp(`^Add .+ to ${today}$`) }).first();
   const name = (await first.getAttribute("aria-label"))!.replace(/^Add /, "").replace(` to ${today}`, "");
   await first.click();
@@ -356,4 +374,33 @@ test("an exercise removed from the workout in progress can be added from catch-u
   await block.getByRole("button", { name: `Add ${name} to ${today}` }).click();
   await expect(block.getByRole("button", { name: `${name} added` })).toBeDisabled();
   await expect.poll(async () => Object.keys((await activeSets(page)) ?? {}).length).toBe(1);
+});
+
+test("a closed day adds from its header, and stays open through a swap on the Exercises tab", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
+  const plan = card(page).getByRole("list", { name: "Catch-up plan" });
+  const block = plan.getByRole("listitem", { name: today, exact: true });
+  const header = block.locator("button[aria-expanded]");
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await expect(block.getByRole("link")).toHaveCount(0);
+
+  await openDay(block);
+  await block.getByRole("link", { name: /^Swap / }).first().click();
+  await expect(page).toHaveURL(/\/exercises\?.*swap=/);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await expect(page).toHaveURL(/\/progress$/);
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(block.getByRole("link", { name: /^Swap / }).first()).toBeVisible();
+
+  // Closed again, the header's Add still works.
+  await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await plan.getByRole("button", { name: "Add to next workout" }).click();
+  await expect(block.getByRole("status")).toBeVisible();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
 });
