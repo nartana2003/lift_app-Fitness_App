@@ -9,6 +9,8 @@ const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 const card = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Weekly goals" }) });
 
 async function openDb(page: Page) {
+  // A Wednesday at noon: from 20:00 Catch up adds nothing to today, and late in a week few days are left.
+  await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift"))).toBe(true);
@@ -280,4 +282,73 @@ test("with a workout in progress, catch-up adds the planned sets to it once", as
   await expect(todayBlock.getByRole("button", { name: `${name} added` })).toBeDisabled();
   await expect(todayBlock.getByRole("button", { name: "Add to next workout" })).toHaveCount(0);
   expect(await activeSets(page)).toEqual(after);
+});
+
+test("from 20:00 catch-up adds nothing to today, unless a workout is in progress", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
+  await page.clock.setFixedTime(new Date("2026-10-14T20:30:00"));
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const plan = card(page).getByRole("list", { name: "Catch-up plan" });
+  const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
+  await expect(plan.getByRole("button", { name: "Add to next workout" })).toBeVisible();
+  await expect(plan.getByRole("listitem", { name: today, exact: true })).toHaveCount(0);
+
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const tx = db.transaction("active", "readwrite");
+    tx.objectStore("active").put({ key: "active", id: "e2e-ui03-late", started_at: new Date().toISOString(), routine_id: null, name: "E2E", exercises: [] });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(plan.getByRole("listitem", { name: today, exact: true })).toBeVisible();
+});
+
+test("an exercise removed from the workout in progress can be added from catch-up again", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const tx = db.transaction("active", "readwrite");
+    tx.objectStore("active").put({ key: "active", id: "e2e-ui03-w2", started_at: new Date().toISOString(), routine_id: null, name: "E2E", exercises: [] });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
+  const block = card(page).getByRole("list", { name: "Catch-up plan" }).getByRole("listitem", { name: today, exact: true });
+  const first = block.getByRole("button", { name: new RegExp(`^Add .+ to ${today}$`) }).first();
+  const name = (await first.getAttribute("aria-label"))!.replace(/^Add /, "").replace(` to ${today}`, "");
+  await first.click();
+  await expect(block.getByRole("button", { name: `${name} added` })).toBeDisabled();
+
+  // Take it out of the workout through the workout screen, then come back.
+  await page.goto("/workout");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Options" }).first().click();
+  await page.getByRole("button", { name: "Remove exercise" }).click();
+  await expect.poll(() => activeSets(page)).toEqual({});
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  await block.getByRole("button", { name: `Add ${name} to ${today}` }).click();
+  await expect(block.getByRole("button", { name: `${name} added` })).toBeDisabled();
+  await expect.poll(async () => Object.keys((await activeSets(page)) ?? {}).length).toBe(1);
 });

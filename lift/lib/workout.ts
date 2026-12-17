@@ -78,17 +78,28 @@ export async function addExercises(exerciseIds: string[]): Promise<string[]> {
 }
 
 /**
+ * True while the workout still holds sets that the catch-up addition `key` put in ("date|exercise id",
+ * or "date|exercise id|replaced id" for a swapped-in part). Removing or swapping them all away frees it.
+ */
+export function isAdded(w: Pick<ActiveWorkout, "exercises" | "added_keys" | "added_sets">, key: string): boolean {
+  const ids = w.added_sets?.[key];
+  if (w.added_keys?.includes(key)) return !ids || w.exercises.some((e) => e.sets.some((s) => ids.includes(s.id)));
+  // A workout begun before set ids were kept recorded a swapped-in pick without the replaced id.
+  const short = key.split("|").slice(0, 2).join("|");
+  return short !== key && !!w.added_keys?.includes(short) && !w.added_sets?.[short];
+}
+
+/**
  * Puts planned sets into the live workout: an exercise already in it gets that many more sets
  * (weight and reps copied from its last set, as Add set does), a new one is appended with that
- * many sets pre-filled from last time. Each item's key is kept on the workout and an item whose
- * key is already there is skipped, so a repeat tap never adds the same sets twice.
+ * many sets pre-filled from last time. Each item's key is kept on the workout with the sets it
+ * put in, and an item still there (isAdded) is skipped, so a repeat tap never adds the same sets twice.
  * Returns the number of sets added.
  */
 export async function addPlannedSets(items: { key: string; exercise_id: string; sets: number }[]): Promise<number> {
   const w = await getActive();
   if (!w) return 0;
-  const seen = new Set(w.added_keys ?? []);
-  const todo = items.filter((i) => !seen.has(i.key) && i.sets > 0);
+  const todo = items.filter((i) => !isAdded(w, i.key) && i.sets > 0);
   // Rows for exercises not in the workout yet are built first: they read history outside the transaction.
   const fresh = new Map(
     await Promise.all(
@@ -97,21 +108,23 @@ export async function addPlannedSets(items: { key: string; exercise_id: string; 
   );
   let added = 0;
   await mutate((cur) => {
-    const keys = new Set(cur.added_keys ?? []);
     for (const i of todo) {
-      if (keys.has(i.key)) continue;
-      keys.add(i.key);
+      if (isAdded(cur, i.key)) continue;
       const ex = cur.exercises.findLast((e) => e.exercise_id === i.exercise_id);
       const row = fresh.get(i.key);
+      let put: ActiveSet[];
       if (ex) {
+        const before = ex.sets.length;
         for (let n = 0; n < i.sets; n++) ex.sets.push(blankSet(ex.sets[ex.sets.length - 1]));
-        added += i.sets;
+        put = ex.sets.slice(before);
       } else if (row) {
         cur.exercises.push(row);
-        added += row.sets.length;
-      }
+        put = row.sets;
+      } else continue; // The exercise was removed while the others were being read: not recorded, so a later tap adds it.
+      added += put.length;
+      cur.added_keys = [...new Set([...(cur.added_keys ?? []), i.key])];
+      cur.added_sets = { ...cur.added_sets, [i.key]: put.map((s) => s.id) };
     }
-    cur.added_keys = [...keys];
   });
   return added;
 }

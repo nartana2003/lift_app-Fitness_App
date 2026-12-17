@@ -196,6 +196,8 @@ export type ActiveWorkout = {
   exercises: ActiveExercise[];
   /** Catch-up additions already put into this workout ("date|exercise id"), so a repeat tap adds nothing. Local only. */
   added_keys?: string[];
+  /** The sets each added_keys entry put in: once all of them are removed, it can be added again. Local only. */
+  added_sets?: Record<string, string[]>;
 };
 
 /** meta key that held the renames map before db version 6 (still found in older backups). */

@@ -32,20 +32,43 @@ export function saveSwap(week: string, date: string, exerciseId: string, pickedI
 
 type Addition = { exercise_id: string; date: string; sets: number; reason: string; in_routine?: boolean; muscle: string };
 
+/** A share of one entry's sets that is added, and remembered as added, on its own. */
+export type AddPart = { key: string; sets: number };
+
+/** The parts of one entry: a swapped or merged entry lists them, any other is a single part. */
+export const addParts = (a: { date: string; exercise_id: string; sets: number; parts?: AddPart[] }): AddPart[] =>
+  a.parts ?? [{ key: swapKey(a.date, a.exercise_id), sets: a.sets }];
+
 /**
  * The plan with the user's picks put in place. A swapped item keeps its muscle and
  * sets, remembers the exercise it replaced (`orig`) and, if the pick is already on
- * that day, its sets join that exercise instead of listing it twice.
+ * that day, its sets join that exercise instead of listing it twice. Each pick stays
+ * a part of its own (`parts`), so sets joining an exercise already added can still be added.
  */
-export function applySwaps<A extends Addition>(additions: A[], swaps: Swaps): (A & { orig?: string })[] {
-  const out: (A & { orig?: string })[] = [];
+export function applySwaps<A extends Addition>(additions: A[], swaps: Swaps): (A & { orig?: string; parts?: AddPart[] })[] {
+  const out: (A & { orig?: string; parts?: AddPart[] })[] = [];
   for (const a of additions) {
     const pick = swaps[swapKey(a.date, a.exercise_id)];
-    const item: A & { orig?: string } = pick ? { ...a, exercise_id: pick, orig: a.exercise_id, in_routine: false, reason: `Your pick for ${a.muscle}` } : a;
+    const item: A & { orig?: string; parts?: AddPart[] } = pick
+      ? { ...a, exercise_id: pick, orig: a.exercise_id, in_routine: false, reason: `Your pick for ${a.muscle}`, parts: [{ key: `${swapKey(a.date, pick)}|${a.exercise_id}`, sets: a.sets }] }
+      : a;
     // The pick may already be on that day, before or after this item: one entry, sets added up.
     const twin = out.find((o) => o.date === item.date && o.exercise_id === item.exercise_id);
-    if (twin) twin.sets = Math.min(MAX_SETS, twin.sets + item.sets);
-    else out.push(item);
+    if (!twin) {
+      out.push(item);
+      continue;
+    }
+    // The exercise's own suggestion keeps its sets first; the cap trims what joins it.
+    const [first, second] = item.orig ? [twin, item] : [item, twin];
+    const parts: AddPart[] = [];
+    let total = 0;
+    for (const p of [...addParts(first), ...addParts(second)]) {
+      const sets = Math.min(p.sets, MAX_SETS - total);
+      if (sets > 0) parts.push({ key: p.key, sets });
+      total += sets;
+    }
+    twin.parts = parts;
+    twin.sets = total;
   }
   return out;
 }

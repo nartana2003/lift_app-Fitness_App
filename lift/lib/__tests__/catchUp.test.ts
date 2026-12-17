@@ -172,6 +172,38 @@ describe("planCatchUp: training days", () => {
   });
 });
 
+describe("planCatchUp: a closed day (today, late)", () => {
+  const routines = new Map([["push", routine("Push", ["bench"], 4)]]);
+  const base = { routines, planned: [row(WED, "push")], sessionsPerWeek: 2, behind: [{ muscle: "Chest" as const, remaining: 4 }, { muscle: "Back" as const, remaining: 3 }] };
+
+  it("still counts its planned routine and session, and places nothing on it", () => {
+    const open = planCatchUp(input(base));
+    const late = planCatchUp(input({ ...base, closed: WED }));
+    expect(late.covered).toEqual(open.covered);
+    expect(late.covered).toEqual([{ muscle: "Chest", sets: 4 }]);
+    expect(late.trainingDays).toEqual(open.trainingDays);
+    expect(late.additions.length).toBeGreaterThan(0);
+    expect(late.additions.some((a) => a.date === WED)).toBe(false);
+  });
+
+  it("still counts for recovery spacing", () => {
+    const planned = [row(WED, "push"), row(THU, null), row(SAT, null)];
+    const plan = planCatchUp(input({ routines, planned, sessionsPerWeek: 3, closed: WED, behind: [{ muscle: "Chest", remaining: 7 }] }));
+    expect(plan.additions.map((a) => a.date)).toEqual([SAT]);
+  });
+
+  it("is never picked as a free day", () => {
+    expect(pickTrainingDays(DAYS, [], 1, new Set(), WED)).toEqual([THU]);
+    expect(planCatchUp(input({ days: [SUN], closed: SUN }))).toMatchObject({ trainingDays: [], noSessionsLeft: true, sessionsReached: false });
+  });
+
+  it("leaves what does not fit as unmet when it is the only day", () => {
+    const plan = planCatchUp(input({ ...base, sessionsPerWeek: 1, closed: WED }));
+    expect(plan.additions).toEqual([]);
+    expect(plan.unmet).toEqual([{ muscle: "Back", sets: 3 }]);
+  });
+});
+
 describe("planCatchUp: using the user's routines", () => {
   it("puts chest work on the day whose routine trains chest and adds sets to the exercise already there", () => {
     const routines = new Map([

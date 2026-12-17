@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { db } from "@/lib/offline/db";
 import { createRoutine, getRoutine, listRoutines } from "@/lib/routines";
 import { getDay, planDay } from "@/lib/planner";
-import { getActive, startWorkout } from "@/lib/workout";
+import { getActive, removeExercise, removeSet, startWorkout, swapExercise } from "@/lib/workout";
 import { saveGoals } from "@/lib/goals";
 import type { WorkoutLite } from "@/lib/progress";
 import type { Exercise } from "@/lib/exercises";
@@ -47,7 +47,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { WeeklyGoalsCard, addToDay, daysLeftKeys } from "@/components/goals/WeeklyGoalsCard";
+import { WeeklyGoalsCard, addToDay, closedDay, daysLeftKeys } from "@/components/goals/WeeklyGoalsCard";
 
 // "Today" is Wednesday 14 Oct 2026 (local); the week starts Monday.
 const NOW = new Date(2026, 9, 14, 12, 0, 0);
@@ -451,6 +451,94 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(await sets()).toEqual(after);
   });
 
+  /** A workout in progress and one day to plan (today), with Chest and Glutes behind by 3 sets each. */
+  async function liveDay() {
+    await planGymDay();
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 3, Glutes: 3 } });
+    await startWorkout({ name: "Now", exercises: [{ exercise_id: "row", target_sets: 2 }] });
+    await renderCard();
+  }
+  const liveSets = () => getActive().then((w) => w!.exercises.map((e) => [e.exercise_id, e.sets.length]));
+  const benchButton = () => within(day(WED)).findByRole("button", { name: `Add Bench Press to ${short(WED)}` });
+  const bench = () => getActive().then((w) => w!.exercises.find((e) => e.exercise_id === "bench")!);
+
+  it.each([
+    ["the exercise is removed", async () => removeExercise((await bench()).id)],
+    ["the exercise is swapped out", async () => swapExercise((await bench()).id, "hip-thrust")],
+    ["its sets are removed", async () => {
+      const ex = await bench();
+      for (const s of ex.sets) await removeSet(ex.id, s.id);
+    }],
+  ])("offers an added exercise again once %s", async (_, takeOut) => {
+    await liveDay();
+    fireEvent.click(await benchButton());
+    expect(await within(day(WED)).findByRole("button", { name: "Bench Press added" })).toBeDisabled();
+    await takeOut();
+    // Still the same open card, and again after reopening it.
+    expect(await benchButton()).toBeEnabled();
+    cleanup();
+    await renderCard();
+    fireEvent.click(await benchButton());
+    expect(await within(day(WED)).findByRole("button", { name: "Bench Press added" })).toBeDisabled();
+    expect((await bench()).sets).toHaveLength(3);
+  });
+
+  it.each(["its own button", "the day's Add"])("adds the sets a swap moves onto an added exercise once, with %s", async (how) => {
+    await liveDay();
+    fireEvent.click(await benchButton());
+    await within(day(WED)).findByRole("button", { name: "Bench Press added" });
+    const glutes = within(day(WED)).getByRole("link", { name: /^Swap (Hip Thrust|Glute Bridge)$/ });
+    const key = new URL(glutes.getAttribute("href")!, "http://x").searchParams.get("swap")!;
+    localStorage.setItem("lift.catchUpSwaps", JSON.stringify({ week: MON, swaps: { [key]: "bench" } }));
+    cleanup();
+    await renderCard();
+
+    // The picks are read after the first render.
+    expect(await within(day(WED)).findByText("6 sets · Chest")).toBeInTheDocument();
+    const button = await benchButton();
+    // Part of it is in the workout already, so it can no longer be swapped.
+    await waitFor(() => expect(within(day(WED)).queryByRole("link", { name: "Swap Bench Press" })).not.toBeInTheDocument());
+    fireEvent.click(how === "its own button" ? button : within(plan()).getByRole("button", { name: "Add to next workout" }));
+    expect(await within(day(WED)).findByText("Added 3 sets to your current workout.")).toBeInTheDocument();
+    expect(await within(day(WED)).findByRole("button", { name: "Bench Press added" })).toBeDisabled();
+    expect(await liveSets()).toEqual([["row", 2], ["bench", 6]]);
+    cleanup();
+    await renderCard();
+    expect(await within(day(WED)).findByRole("button", { name: "Bench Press added" })).toBeDisabled();
+  });
+
+  it.each([
+    ["19:59", 19, 59, false, true],
+    ["20:00", 20, 0, false, false],
+    ["20:00 with a workout in progress", 20, 0, true, true],
+  ])("at %s plans on today: %s", async (_, h, m, live, onToday) => {
+    vi.setSystemTime(new Date(2026, 9, 14, h, m));
+    await planGymDay();
+    if (live) await startWorkout({ name: "Now" });
+    await renderCard();
+    expect(within(plan()).queryByRole("listitem", { name: short(WED) }) !== null).toBe(onToday);
+    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).length).toBeGreaterThan(0);
+  });
+
+  it("after 20:00 still counts today's planned routine as planned, and adds nothing to today", async () => {
+    vi.setSystemTime(new Date(2026, 9, 14, 21, 0));
+    const push = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
+    await planDay(WED, push);
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 4, Glutes: 3 } });
+    await renderCard();
+    expect(screen.getByLabelText("0 of 4 done, 4 more projected")).toBeInTheDocument();
+    expect(within(plan()).queryByRole("listitem", { name: short(WED) })).not.toBeInTheDocument();
+    expect(within(plan()).queryByRole("link", { name: "Bench Press" })).not.toBeInTheDocument();
+    // Today is one of the two sessions, so only one more day is planned.
+    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ })).toHaveLength(1);
+  });
+
+  it("on the last evening of the week says no days are left", async () => {
+    vi.setSystemTime(new Date(2026, 9, 18, 21, 0));
+    render(<WeeklyGoalsCard workouts={[workoutOn(MON)]} />);
+    expect(await screen.findByText("No training days are left this week to add sets to.")).toBeInTheDocument();
+  });
+
   it("addToDay twice on one day replaces its catch-up copy and leaves the saved routine alone", async () => {
     const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
     await planDay(FRI, id);
@@ -509,5 +597,13 @@ describe("WeeklyGoalsCard month mode", () => {
     expect(screen.queryByRole("heading", { name: "Catch up" })).toBeNull();
     expect(screen.getByRole("link", { name: "Edit monthly goals" })).toHaveAttribute("href", "/profile");
     expect(screen.getAllByText(/^0\/(\d+)$/)[0].textContent).not.toBe("0/10");
+  });
+});
+
+describe("closedDay", () => {
+  it("closes today from 20:00 local time, unless a workout is in progress", () => {
+    expect(closedDay(new Date(2026, 9, 14, 19, 59), false)).toBeUndefined();
+    expect(closedDay(new Date(2026, 9, 14, 20, 0), false)).toBe(WED);
+    expect(closedDay(new Date(2026, 9, 14, 23, 59), true)).toBeUndefined();
   });
 });

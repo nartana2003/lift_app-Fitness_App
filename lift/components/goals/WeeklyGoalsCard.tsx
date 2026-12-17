@@ -16,8 +16,8 @@ import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/routines";
 import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
-import { addPlannedSets, getActive } from "@/lib/workout";
-import { applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type Swaps } from "@/lib/catchUpSwaps";
+import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
+import { addParts, applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type AddPart, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
 /**
@@ -37,7 +37,8 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
   // Set once an add starts: the frozen plan then stays (with its Added ticks) until the card is next opened.
   const [adding, setAdding] = useState(false);
-  const ready = !!preferred && !!equipment && !!routines && !!planned;
+  const inProgress = useLiveQuery(async () => !!(await getActive()), []);
+  const ready = !!preferred && !!equipment && !!routines && !!planned && inProgress !== undefined;
 
   const rows = useMemo(() => {
     const now = new Date();
@@ -65,6 +66,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     behind: focusFirst.filter((r) => isMuscleName(r.muscle)).map((r) => ({ muscle: r.muscle as MuscleGroup, remaining: r.remaining })),
     focus: goals.focusMuscles,
     days,
+    closed: closedDay(new Date(), !!inProgress),
     planned: planned ?? [],
     sessionsPerWeek: goals.sessionsPerWeek,
     sessionsDone,
@@ -222,7 +224,7 @@ function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean;
 // with a one-tap add per day.
 // ---------------------------------------------------------------------------
 
-export type GapAddition = { exercise_id: string; muscle: MuscleGroup; date: string; sets: number; reason: string; also?: MuscleGroup[] };
+export type GapAddition = { exercise_id: string; muscle: MuscleGroup; date: string; sets: number; reason: string; also?: MuscleGroup[]; parts?: AddPart[] };
 
 const isMuscleName = (m: unknown): m is MuscleGroup => typeof m === "string" && (MUSCLE_GROUPS as readonly string[]).includes(m);
 
@@ -234,8 +236,13 @@ export function daysLeftKeys(weekStart: 0 | 1, now = new Date()): string[] {
     .filter((k) => k >= today);
 }
 
-/** One addition on one day; also the key a workout in progress keeps for what it has been given. */
-const addedKey = (a: { date: string; exercise_id: string }) => `${a.date}|${a.exercise_id}`;
+/** From this local hour Catch up adds nothing to today, unless a workout is in progress. */
+const LATE_HOUR = 20;
+
+/** Today's key when it takes no new catch-up additions any more, else undefined. */
+export function closedDay(now: Date, inProgress: boolean): string | undefined {
+  return now.getHours() >= LATE_HOUR && !inProgress ? dayKey(now) : undefined;
+}
 
 const weekdayLabel = (key: string) => new Date(key + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" });
 
@@ -256,7 +263,7 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
   if (date === dayKey(now)) {
     const active = await getActive();
     if (active) {
-      const n = await addPlannedSets(items.map((a) => ({ key: addedKey(a), exercise_id: a.exercise_id, sets: a.sets })));
+      const n = await addPlannedSets(items.flatMap((a) => addParts(a).map((p) => ({ ...p, exercise_id: a.exercise_id }))));
       return n > 0 ? `Added ${n} set${n === 1 ? "" : "s"} to your current workout.` : "Already added to your current workout.";
     }
   }
@@ -308,7 +315,13 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
   const todayKey = dayKey(new Date());
   // What a workout in progress already holds counts as added, also after leaving and coming back.
   const active = useLiveQuery(getActive, []);
-  const isDone = (a: GapAddition) => done.has(addedKey(a)) || !!active?.added_keys?.includes(addedKey(a));
+  const partDone = (p: AddPart) => done.has(p.key) || (!!active && isAdded(active, p.key));
+  const isDone = (a: GapAddition) => addParts(a).every(partDone);
+  /** What is still to add of an entry: all of it, or the sets a swap added to an exercise already given. */
+  const pending = (a: GapAddition): GapAddition => {
+    const parts = addParts(a).filter((p) => !partDone(p));
+    return { ...a, parts, sets: parts.reduce((n, p) => n + p.sets, 0) };
+  };
   const groups = shown.trainingDays.map((date) => ({ date, items: shown.additions.filter((a) => a.date === date) })).filter((g) => g.items.length > 0);
   const left = (g: { items: GapAddition[] }) => g.items.filter((a) => !isDone(a));
   const sets = shown.additions.reduce((n, a) => n + a.sets, 0);
@@ -321,8 +334,10 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
     try {
       for (const { date, items } of batches) {
         try {
+          // What goes into a workout in progress is remembered on it, so removing it there frees it again.
+          const live = date === dayKey(new Date()) && !!(await getActive());
           const text = await addToDay(date, items);
-          setDone((d) => new Set([...d, ...items.map(addedKey)]));
+          if (!live) setDone((d) => new Set([...d, ...items.flatMap((a) => addParts(a).map((p) => p.key))]));
           setMsg((m) => ({ ...m, [date]: text }));
         } catch {
           setMsg((m) => ({ ...m, [date]: "Could not add these. Try again." }));
@@ -370,7 +385,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
                         Added
                       </span>
                     ) : (
-                      <button className="btn-primary shrink-0 px-3.5 py-2 text-sm" disabled={busy} aria-label={i === 0 ? "Add to next workout" : `Add to ${wd}`} onClick={() => add([{ date: g.date, items: rest }])}>
+                      <button className="btn-primary shrink-0 px-3.5 py-2 text-sm" disabled={busy} aria-label={i === 0 ? "Add to next workout" : `Add to ${wd}`} onClick={() => add([{ date: g.date, items: rest.map(pending) }])}>
                         Add
                       </button>
                     )}
@@ -392,7 +407,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
                             {a.sets} set{a.sets === 1 ? "" : "s"} · {(a.orig ? [a.muscle] : [a.muscle, ...a.also]).join(", ")}
                           </p>
                         </div>
-                        {!isDone(a) && (
+                        {!addParts(a).some(partDone) && (
                           <Link
                             href={`/exercises?m=${encodeURIComponent(a.muscle)}&swap=${encodeURIComponent(swapKey(a.date, a.orig ?? a.exercise_id))}&week=${week}&back=/progress`}
                             className="shrink-0 size-11 -mx-1.5 grid place-items-center rounded-full text-muted"
@@ -408,7 +423,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
                           className="btn-ghost shrink-0 size-8 rounded-full p-0 border border-border"
                           disabled={busy || isDone(a)}
                           aria-label={isDone(a) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
-                          onClick={() => add([{ date: g.date, items: [a] }])}
+                          onClick={() => add([{ date: g.date, items: [pending(a)] }])}
                         >
                           <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
@@ -427,7 +442,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
             })}
           </ul>
           {groups.length > 1 && todo.length > 0 && (
-            <button className="btn-primary w-full py-2.5 text-sm mt-3" disabled={busy} onClick={() => add(todo.map((g) => ({ date: g.date, items: left(g) })))}>
+            <button className="btn-primary w-full py-2.5 text-sm mt-3" disabled={busy} onClick={() => add(todo.map((g) => ({ date: g.date, items: left(g).map(pending) })))}>
               Add all to my week
             </button>
           )}

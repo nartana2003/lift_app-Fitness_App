@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
 import { deleteWorkout } from "../offline/sync";
-import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
+import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, isAdded, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
 
 const SQUAT = "Barbell_Squat";
@@ -75,6 +75,87 @@ describe("addPlannedSets", () => {
     const w = (await getActive())!;
     expect(w.exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([[SQUAT, 5], ["Deadlift", 3]]);
     expect(w.added_keys).toEqual(["d|" + SQUAT, "d|Deadlift"]);
+  });
+
+  const item = { key: "d|" + SQUAT, exercise_id: SQUAT, sets: 2 };
+  const shape = async () => (await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.length]);
+  const added = async (key = item.key) => isAdded((await getActive())!, key);
+
+  it("can be added again after the exercise is removed", async () => {
+    await startWorkout({ exercises: [{ exercise_id: "Bench", target_sets: 1 }] });
+    await addPlannedSets([item]);
+    expect(await added()).toBe(true);
+    await removeExercise((await getActive())!.exercises[1].id);
+    expect(await added()).toBe(false);
+    expect(await addPlannedSets([item])).toBe(2);
+    expect(await addPlannedSets([item])).toBe(0);
+    expect(await shape()).toEqual([["Bench", 1], [SQUAT, 2]]);
+    expect((await getActive())!.added_keys).toEqual([item.key]);
+  });
+
+  it("stays added while one of its sets is left, and frees up once they are all removed", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 2 }] });
+    await addPlannedSets([item]);
+    const ex = (await getActive())!.exercises[0];
+    // One of the sets that were there before: not what was added.
+    await removeSet(ex.id, ex.sets[0].id);
+    await removeSet(ex.id, ex.sets[2].id);
+    expect(await added()).toBe(true);
+    expect(await addPlannedSets([item])).toBe(0);
+    await removeSet(ex.id, ex.sets[3].id);
+    expect(await added()).toBe(false);
+    expect(await addPlannedSets([item])).toBe(2);
+    expect(await shape()).toEqual([[SQUAT, 3]]);
+  });
+
+  it("frees up when the exercise is swapped for another", async () => {
+    await startWorkout();
+    await addPlannedSets([item]);
+    await swapExercise((await getActive())!.exercises[0].id, "Deadlift");
+    expect(await added()).toBe(false);
+    expect(await addPlannedSets([item])).toBe(2);
+    expect(await shape()).toEqual([["Deadlift", 2], [SQUAT, 2]]);
+  });
+
+  it("stays added after a swap that keeps one of its sets as done", async () => {
+    await startWorkout();
+    await addPlannedSets([item]);
+    const ex = (await getActive())!.exercises[0];
+    await updateSet(ex.id, ex.sets[0].id, { weight: 50, reps: 5 });
+    await toggleSetDone(ex.id, ex.sets[0].id);
+    await swapExercise(ex.id, "Deadlift");
+    expect(await added()).toBe(true);
+    expect(await addPlannedSets([item])).toBe(0);
+  });
+
+  it("an old workout with keys but no set ids still counts them, swapped-in ones too", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 2 }] });
+    await db.active.update("active", { added_keys: [item.key] });
+    expect(await added()).toBe(true);
+    expect(await added(item.key + "|Leg_Press")).toBe(true);
+    expect(await addPlannedSets([item])).toBe(0);
+    expect(await added("d|Deadlift|Leg_Press")).toBe(false);
+  });
+
+  it("a swapped-in share is separate from the exercise's own once set ids are kept", async () => {
+    await startWorkout();
+    await addPlannedSets([item]);
+    const extra = { ...item, key: item.key + "|Leg_Press", sets: 3 };
+    expect(await added(extra.key)).toBe(false);
+    expect(await addPlannedSets([extra])).toBe(3);
+    expect(await addPlannedSets([item, extra])).toBe(0);
+    expect(await shape()).toEqual([[SQUAT, 5]]);
+  });
+
+  it("does not record a key when nothing was added for it", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 1 }] });
+    const id = (await getActive())!.exercises[0].id;
+    // The exercise goes away while the history of the other one is still being read.
+    const adding = addPlannedSets([item, { key: "d|Deadlift", exercise_id: "Deadlift", sets: 3 }]);
+    await removeExercise(id);
+    expect(await adding).toBe(3);
+    expect((await getActive())!.added_keys).toEqual(["d|Deadlift"]);
+    expect(await addPlannedSets([item])).toBe(2);
   });
 
   it("does nothing with no workout in progress", async () => {

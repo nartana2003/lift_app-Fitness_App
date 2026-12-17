@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applySwaps, loadSwaps, saveSwap, swapKey } from "../catchUpSwaps";
+import { addParts, applySwaps, loadSwaps, saveSwap, swapKey } from "../catchUpSwaps";
 
 const WEEK = "2026-10-12";
 const SAT = "2026-10-17";
@@ -36,7 +36,7 @@ describe("catch-up swaps storage", () => {
 describe("applySwaps", () => {
   it("replaces the exercise but keeps its muscle and sets, and remembers the original", () => {
     const out = applySwaps([add("curl", 3)], { [swapKey(SAT, "curl")]: "hammer-curl" });
-    expect(out).toEqual([{ ...add("hammer-curl", 3), orig: "curl", reason: "Your pick for Biceps" }]);
+    expect(out).toEqual([{ ...add("hammer-curl", 3), orig: "curl", reason: "Your pick for Biceps", parts: [{ key: `${SAT}|hammer-curl|curl`, sets: 3 }] }]);
   });
 
   it("leaves other items and other days alone", () => {
@@ -55,6 +55,24 @@ describe("applySwaps", () => {
     const out = applySwaps([add("curl", 3), add("dip", 3)], { [swapKey(SAT, "curl")]: "dip" });
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ exercise_id: "dip", sets: 6 });
+  });
+
+  it("keeps each share of a merged entry apart, the exercise's own first, in either order", () => {
+    const parts = [{ key: `${SAT}|dip`, sets: 3 }, { key: `${SAT}|dip|curl`, sets: 2 }];
+    const swaps = { [swapKey(SAT, "curl")]: "dip" };
+    expect(addParts(applySwaps([add("dip", 3), add("curl", 2)], swaps)[0])).toEqual(parts);
+    expect(addParts(applySwaps([add("curl", 2), add("dip", 3)], swaps)[0])).toEqual(parts);
+  });
+
+  it("trims what joins an exercise to the set cap, never the exercise's own share", () => {
+    const swaps = { [swapKey(SAT, "curl")]: "dip", [swapKey(SAT, "row")]: "dip" };
+    const [out] = applySwaps([add("curl", 4), add("row", 3), add("dip", 4)], swaps);
+    expect(out.sets).toBe(6);
+    expect(addParts(out)).toEqual([{ key: `${SAT}|dip`, sets: 4 }, { key: `${SAT}|dip|curl`, sets: 2 }]);
+  });
+
+  it("an entry with no swap is one part under its own key", () => {
+    expect(addParts(add("curl", 3))).toEqual([{ key: `${SAT}|curl`, sets: 3 }]);
   });
 
   it("changes nothing without swaps", () => {

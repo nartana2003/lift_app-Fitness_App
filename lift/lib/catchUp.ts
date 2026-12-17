@@ -37,6 +37,11 @@ export type CatchUpInput = {
   focus?: MuscleGroup[];
   /** Today and the rest of the week as YYYY-MM-DD, in order. */
   days: string[];
+  /**
+   * A day that takes no new additions (today, late in the evening). If it is planned it still counts
+   * as before: a session, what its routine covers, and recovery spacing. A free one is not picked.
+   */
+  closed?: string;
   /** This week's planned_days rows. */
   planned: PlannedDayRow[];
   /** Sessions per week in the user's goals, and sessions already done this week. */
@@ -119,12 +124,12 @@ const shiftDay = (key: string, n: number) => new Date((dayNumber(key) + n) * 86_
  * The days to plan on: every planned day left this week (the user chose them),
  * then free days, spread as far from the others as possible, until the sessions
  * left are reached. Done, skipped and moved days, and days with a workout already
- * logged, are never used.
+ * logged, are never used. A `closed` day is never picked as a free day.
  */
-export function pickTrainingDays(days: string[], planned: PlannedDayRow[], sessionsLeft: number, trained: Set<string> = new Set()): string[] {
+export function pickTrainingDays(days: string[], planned: PlannedDayRow[], sessionsLeft: number, trained: Set<string> = new Set(), closed?: string): string[] {
   const row = new Map(planned.map((p) => [p.date, p]));
   const chosen = days.filter((d) => row.get(d)?.status === "planned" && !trained.has(d));
-  const free = days.filter((d) => !row.has(d) && !trained.has(d));
+  const free = days.filter((d) => !row.has(d) && !trained.has(d) && d !== closed);
   while (chosen.length < sessionsLeft && free.length > 0) {
     let best = 0;
     let bestGap = -1;
@@ -154,7 +159,7 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const sessionsLeft = Math.max(0, Math.round(input.sessionsPerWeek) - input.sessionsDone);
   const sessionsReached = sessionsLeft === 0;
   const logged = input.logged ?? new Map<string, string[]>();
-  const trainingDays = pickTrainingDays(input.days, input.planned, sessionsLeft, new Set(logged.keys()));
+  const trainingDays = pickTrainingDays(input.days, input.planned, sessionsLeft, new Set(logged.keys()), input.closed);
   if (trainingDays.length === 0) return { trainingDays, additions: [], unmet: [], covered: [], noSessionsLeft: true, sessionsReached };
 
   const byId = new Map(input.catalogue.map((e) => [e.id, e]));
@@ -209,14 +214,15 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   // Sets still needed per muscle. An exercise that trains two behind muscles counts toward both.
   const left = new Map(needs.map((n) => [n.muscle, n.remaining]));
   const pieces = needs.reduce((n, x) => n + splitSets(x.remaining).length, 0);
-  const slots = trainingDays.reduce((n, d) => n + Math.max(0, MAX_PER_DAY - onDay.get(d)!.size), 0);
+  const openDays = trainingDays.filter((d) => d !== input.closed);
+  const slots = openDays.reduce((n, d) => n + Math.max(0, MAX_PER_DAY - onDay.get(d)!.size), 0);
   const scarce = pieces > slots;
 
   /** Puts up to `sets` sets for a muscle on the best day with room; `whole` only takes a day with room for all of them. */
   const place = (muscle: MuscleGroup, picks: string[], sets: number, whole: boolean): { item: CatchUpAddition; gave: number } | null => {
     // Days whose routine already trains the muscle come first, then free days, then other routines,
     // then days next to a day that trains the muscle (recovery; still used when nothing else fits).
-    const open = trainingDays
+    const open = openDays
       .map((d, i) => {
         const r = dayRoutine.get(d);
         const has = r?.exercises.some((e) => trains(byId.get(e.exercise_id), muscle));
