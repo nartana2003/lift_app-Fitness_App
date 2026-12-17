@@ -4,11 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { db } from "@/lib/offline/db";
 import { createRoutine, getRoutine, listRoutines } from "@/lib/routines";
 import { getDay, planDay } from "@/lib/planner";
-import { getActive, removeExercise, removeSet, startWorkout, swapExercise } from "@/lib/workout";
+import { finishWorkout, getActive, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "@/lib/workout";
 import { saveGoals } from "@/lib/goals";
 import type { WorkoutLite } from "@/lib/progress";
 import type { Exercise } from "@/lib/exercises";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
+import { CATCH_UP_ADDED_KEY, MAX_ADDED_SETS_PER_DAY, usedByDay, type CatchUpAdded } from "@/lib/catchUp";
 
 const { CATALOGUE } = vi.hoisted(() => {
   const ex = (id: string, name: string, muscle: string) => ({
@@ -562,6 +563,65 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const second = await getRoutine((await getDay(FRI))!.routine_id!);
     expect(second!.name).toBe("Push + catch up");
     expect(second!.exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["bench", 6], ["row", 3]]);
+  });
+
+  it("addToDay gives each exercise it writes target reps from last time, else 8-12, and keeps the routine's own", async () => {
+    // Last time: 2 sets of row at 10 and 7 reps.
+    vi.useRealTimers();
+    await startWorkout({ exercises: [{ exercise_id: "row", target_sets: 2 }] });
+    for (const [i, reps] of [10, 7].entries()) {
+      const ex = (await getActive())!.exercises[0];
+      await updateSet(ex.id, ex.sets[i].id, { weight: 50, reps });
+      await toggleSetDone(ex.id, ex.sets[i].id);
+    }
+    await finishWorkout();
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+
+    // A free day: a new Catch up routine, in the order given.
+    await addToDay(WED, [{ exercise_id: "row", muscle: "Back", date: WED, sets: 3, reason: "" }, { exercise_id: "hip-thrust", muscle: "Glutes", date: WED, sets: 2, reason: "" }], NOW);
+    const fresh = await getRoutine((await getDay(WED))!.routine_id!);
+    expect(fresh!.exercises.map((e) => [e.exercise_id, e.target_sets, e.target_reps])).toEqual([["row", 3, "7-10"], ["hip-thrust", 2, "8-12"]]);
+
+    // A planned routine: its exercises keep their order and reps, new ones follow with theirs.
+    const id = await createRoutine({ name: "Legs", exercises: [{ exercise_id: "hip-thrust", target_sets: 3, target_reps: "15" }, { exercise_id: "bench", target_sets: 3, target_reps: "5" }] });
+    await planDay(FRI, id);
+    await addToDay(FRI, [{ exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "" }, { exercise_id: "hip-thrust", muscle: "Glutes", date: FRI, sets: 2, reason: "" }], NOW);
+    const copy = await getRoutine((await getDay(FRI))!.routine_id!);
+    expect(copy!.exercises.map((e) => [e.exercise_id, e.target_sets, e.target_reps])).toEqual([["hip-thrust", 5, "15"], ["bench", 3, "5"], ["row", 3, "7-10"]]);
+
+    // A workout in progress: a new exercise gets reps from last time too.
+    await startWorkout({ name: "Now", exercises: [{ exercise_id: "bench", target_reps: "5" }] });
+    await addToDay(WED, [{ exercise_id: "row", muscle: "Back", date: WED, sets: 2, reason: "" }, { exercise_id: "bench", muscle: "Chest", date: WED, sets: 1, reason: "" }], NOW);
+    expect((await getActive())!.exercises.map((e) => [e.exercise_id, e.target_reps])).toEqual([["bench", "5"], ["row", "7-10"]]);
+  });
+
+  it("plan, add, plan again: a day that used its 6 added sets is offered nothing more", async () => {
+    await saveGoals({ sessionsPerWeek: 1 });
+    await planGymDay();
+    await renderCard();
+    const first = Number(within(day(WED)).getByText(/^\d+ sets?$/).textContent!.match(/\d+/)![0]);
+    expect(first).toBe(MAX_ADDED_SETS_PER_DAY);
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    cleanup();
+
+    // Opened again (as after a reload), the plan counts what was added: nothing more for Wednesday.
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByLabelText("No room this week");
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+  });
+
+  it("records added sets per day, carries them over to a later copy, and frees them when the day is re-planned", async () => {
+    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
+    await planDay(FRI, id);
+    await addToDay(FRI, [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 2, reason: "" }], NOW);
+    await addToDay(FRI, [{ exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "" }], NOW);
+    await addToDay(THU, [{ exercise_id: "hip-thrust", muscle: "Glutes", date: THU, sets: 2, reason: "" }], NOW);
+    const rec = (await db.meta.get(CATCH_UP_ADDED_KEY))!.value as CatchUpAdded;
+    expect(usedByDay(rec, await db.planned_days.toArray())).toEqual(new Map([[FRI, 5], [THU, 2]]));
+    // Re-planning Friday with the user's own routine frees its allowance.
+    await planDay(FRI, id);
+    expect(usedByDay(rec, await db.planned_days.toArray())).toEqual(new Map([[THU, 2]]));
   });
 
   it("leaves a done or skipped day alone", async () => {

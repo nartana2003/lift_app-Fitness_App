@@ -36,7 +36,10 @@ async function seedGymDay(page: Page) {
   });
 }
 
-/** Puts a routine with one exercise in the db and plans it for today, the way a sync pull or old data would (no favourites entry). */
+/**
+ * Puts a routine with one exercise in the db and plans it for today, the way a sync pull or old data would (no favourites entry).
+ * Chest is a focus muscle, so it is among the top muscles Catch up plans for.
+ */
 async function seedPlannedRoutine(page: Page) {
   await page.evaluate(async (bench) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -46,7 +49,8 @@ async function seedPlannedRoutine(page: Page) {
     });
     const d = new Date();
     const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const tx = db.transaction(["routines", "routine_exercises", "planned_days"], "readwrite");
+    const tx = db.transaction(["routines", "routine_exercises", "planned_days", "meta"], "readwrite");
+    tx.objectStore("meta").put({ key: "goals", value: { focusMuscles: ["Chest"] } });
     tx.objectStore("routines").put({
       id: "e2e-ui03-r",
       name: "E2E Push",

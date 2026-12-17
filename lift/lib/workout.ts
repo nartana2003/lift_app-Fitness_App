@@ -7,6 +7,7 @@ import { dayKey, markDone } from "./planner";
 import { exerciseBests, lastSession } from "./history";
 import { applySet, cardioSetPrs, e1rm, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
 import { cardioMinutes, elapsedSec, isCardio, minutesText, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
+import { repRangeFrom } from "./routines";
 
 const KEY = "active";
 
@@ -34,8 +35,11 @@ const blankSet = (prev?: ActiveSet): ActiveSet => ({
 const cardioExercise = async (exerciseId: string): Promise<boolean> =>
   isCardio(exerciseId, exerciseId.startsWith("custom-") ? (await db.custom_exercises.get(exerciseId))?.category : null);
 
-/** Exercise row pre-filled from last time (same number of sets, same weights/reps). */
-async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string): Promise<ActiveExercise> {
+/**
+ * Exercise row pre-filled from last time (same number of sets, same weights/reps). With `repsFromLast`
+ * and no target given, the target reps are those done last time, else 8-12.
+ */
+async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string, repsFromLast = false): Promise<ActiveExercise> {
   // Cardio starts with one empty set: last time shows in Previous, and a pre-filled
   // time would make the stopwatch carry on from it.
   // A routine's target is minutes, shown as the time box's placeholder, never pre-logged.
@@ -47,7 +51,8 @@ async function exerciseFromHistory(exerciseId: string, targetSets?: number, targ
     const p = work[i] ?? work[work.length - 1];
     return { ...blankSet(), reps: p?.reps ?? "", weight: p?.weight ?? "" };
   });
-  return { id: uuid(), exercise_id: exerciseId, sets, ...(targetReps ? { target_reps: targetReps } : {}) };
+  const reps = targetReps ?? (repsFromLast ? repRangeFrom(work.map((s) => s.reps)) : undefined);
+  return { id: uuid(), exercise_id: exerciseId, sets, ...(reps ? { target_reps: reps } : {}) };
 }
 
 export async function startWorkout(opts: {
@@ -91,8 +96,8 @@ export function isAdded(w: Pick<ActiveWorkout, "exercises" | "added_keys" | "add
 
 /**
  * Puts planned sets into the live workout: an exercise already in it gets that many more sets
- * (weight and reps copied from its last set, as Add set does), a new one is appended with that
- * many sets pre-filled from last time. Each item's key is kept on the workout with the sets it
+ * (weight and reps copied from its last set, as Add set does; its target reps are kept), a new one is
+ * appended with that many sets pre-filled from last time and target reps from last time, else 8-12. Each item's key is kept on the workout with the sets it
  * put in, and an item still there (isAdded) is skipped, so a repeat tap never adds the same sets twice.
  * Returns the number of sets added.
  */
@@ -103,7 +108,7 @@ export async function addPlannedSets(items: { key: string; exercise_id: string; 
   // Rows for exercises not in the workout yet are built first: they read history outside the transaction.
   const fresh = new Map(
     await Promise.all(
-      todo.filter((i) => !w.exercises.some((e) => e.exercise_id === i.exercise_id)).map(async (i) => [i.key, await exerciseFromHistory(i.exercise_id, i.sets)] as const),
+      todo.filter((i) => !w.exercises.some((e) => e.exercise_id === i.exercise_id)).map(async (i) => [i.key, await exerciseFromHistory(i.exercise_id, i.sets, undefined, true)] as const),
     ),
   );
   let added = 0;

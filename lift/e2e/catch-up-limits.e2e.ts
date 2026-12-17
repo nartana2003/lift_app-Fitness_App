@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Catch-up plan limits on the Progress tab's Weekly goals card: a day at the set cap
-// (24 sets) takes nothing more, and a muscle's sets avoid the day next to a day that
-// trains it. The clock is fixed to Wednesday 14 Oct 2026 (week Mon 12 .. Sun 18) so the
-// training days are known. Only Chest is behind (every other target is 0).
+// (24 sets) takes nothing more, a muscle's sets avoid the day next to a day that
+// trains it, and a day gets at most 6 added sets for the top 3 muscles. The clock is fixed to Wednesday 14 Oct 2026 (week Mon 12 .. Sun 18) so the
+// training days are known. The first tests have only Chest behind (every other target is 0); the last sets five.
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 const ROW = "Bent_Over_Barbell_Row";
 const SQUAT = "Barbell_Squat";
@@ -170,4 +170,61 @@ test("a workout already logged today without a plan keeps today out of the catch
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   await expect(plan.getByRole("listitem", { name: thu, exact: true })).toBeVisible();
   await expect(plan.getByRole("listitem", { name: wed, exact: true })).toHaveCount(0);
+});
+
+test("catch-up plans only the top 3 muscles, adds at most 6 sets a day, and gives every exercise target reps", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift"))).toBe(true);
+  await page.evaluate(
+    async ({ wed, muscles }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open("lift");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      // Five muscles behind, one gym day (today, no routine) and one session a week.
+      const behind: Record<string, number> = { Chest: 11, Back: 11, Quads: 11, Glutes: 11, Biceps: 3 };
+      const tx = db.transaction(["meta", "planned_days"], "readwrite");
+      tx.objectStore("meta").put({ key: "goals", value: { sessionsPerWeek: 1, targets: Object.fromEntries(muscles.map((m) => [m, behind[m] ?? 0])) } });
+      tx.objectStore("planned_days").put({ id: "e2e-top-day", date: wed, routine_id: null, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: new Date().toISOString() });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { wed: WED, muscles: MUSCLES },
+  );
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const c = card(page);
+
+  // One day takes at most 6 added sets, shared 2, 2 and 2 by the top 3 muscles; everything else is listed as no room.
+  await expect(c.getByText("6 sets over 1 day", { exact: true })).toBeVisible();
+  const noRoom = c.getByLabel("No room this week");
+  await noRoom.getByRole("button", { name: /^No room this week for \d+ muscles$/ }).click();
+  await expect(noRoom).toContainText("Glutes 11 sets");
+  await expect(noRoom).toContainText("Biceps 3 sets");
+
+  await c.getByRole("list", { name: "Catch-up plan" }).getByRole("button", { name: "Add to next workout" }).click();
+  await expect(c.getByRole("status")).toHaveText(`Planned a catch-up workout on ${await weekday(page, WED)}.`);
+  const rows = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const rows = await new Promise<{ target_sets: number; target_reps: string }[]>((resolve, reject) => {
+      const q = db.transaction("routine_exercises").objectStore("routine_exercises").getAll();
+      q.onsuccess = () => resolve(q.result);
+      q.onerror = () => reject(q.error);
+    });
+    db.close();
+    return rows;
+  });
+  // No history yet, so every exercise it wrote gets 8-12 reps.
+  expect(rows.reduce((n, r) => n + r.target_sets, 0)).toBe(6);
+  expect(rows.every((r) => r.target_reps === "8-12")).toBe(true);
 });

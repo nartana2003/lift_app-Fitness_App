@@ -6,6 +6,7 @@ import { db, uuid, type ActiveWorkout, type RoutineExerciseRow, type RoutineRow 
 import { enqueue } from "./offline/sync";
 import { addFavorites } from "./favorites";
 import { cardioMinutes, elapsedSec, isCardio, minutesText, routineTarget } from "./cardio";
+import { lastSession } from "./history";
 
 export type RoutineExerciseInput = { exercise_id: string; target_sets?: number; target_reps?: string };
 export type Routine = RoutineRow & { exercises: RoutineExerciseRow[] };
@@ -20,6 +21,12 @@ export function repRangeFrom(reps: number[]): string {
   const lo = Math.min(...r);
   const hi = Math.max(...r);
   return lo === hi ? String(lo) : `${lo}-${hi}`;
+}
+
+/** Target reps for an exercise the catch-up plan adds: what the user did last time, else DEFAULT_REPS. */
+export async function lastRepsTarget(exerciseId: string): Promise<string> {
+  const last = await lastSession(exerciseId);
+  return repRangeFrom(last?.sets.filter((s) => !s.is_warmup).map((s) => s.reps) ?? []);
 }
 
 /** Cardio saved from a workout: the minutes done, else the target it was started with, else the default. */

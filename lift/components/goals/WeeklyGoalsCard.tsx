@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
+import type { Exercise } from "@/lib/exercises";
 import { usePreferred } from "@/lib/favorites";
 import { allTargets, useGoals } from "@/lib/goals";
 import { addDays, addMonths, daysLeftInWeek, goalProgress, monthTargets, startOfMonth, startOfWeek, type GoalProgress } from "@/lib/stats";
@@ -14,8 +15,8 @@ import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { fmtSets } from "@/lib/muscleCredit";
 import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
-import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/routines";
-import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
+import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines } from "@/lib/routines";
+import { bigFirst, CATCH_UP_ADDED_KEY, CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, usedByDay, type CatchUpAdded, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
 import { addParts, applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type AddPart, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
@@ -37,8 +38,10 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
   // Set once an add starts: the frozen plan then stays (with its Added ticks) until the card is next opened.
   const [adding, setAdding] = useState(false);
+  // Whether a workout is in progress, and what Catch up already added on each day.
   const inProgress = useLiveQuery(async () => !!(await getActive()), []);
-  const ready = !!preferred && !!equipment && !!routines && !!planned && inProgress !== undefined;
+  const addedRecord = useLiveQuery(async () => ((await db.meta.get(CATCH_UP_ADDED_KEY))?.value ?? {}) as CatchUpAdded, []);
+  const ready = !!preferred && !!equipment && !!routines && !!planned && inProgress !== undefined && !!addedRecord;
 
   const rows = useMemo(() => {
     const now = new Date();
@@ -77,6 +80,9 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     dislikedIds: goals.dislikedIds,
     equipment: equipment ?? [],
     logged: loggedByDay(workouts, weekStart),
+    // Sets put into a workout in progress are not counted here: the plan suggests them again and shows them
+    // as added (isAdded), so counting them would move the same sets to other days.
+    used: usedByDay(addedRecord ?? {}, planned ?? []),
   });
 
   // Nothing planned or done and no workout this week: there is no week to fit sets into yet.
@@ -138,7 +144,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
               Plan your week first
             </Link>
           ) : (
-            <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} onAdd={() => setAdding(true)} nameOf={(id) => get(id)?.name ?? id} />
+            <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} onAdd={() => setAdding(true)} get={get} />
           )}
         </>
       )}
@@ -253,6 +259,8 @@ const weekdayLabel = (key: string) => new Date(key + "T00:00:00").toLocaleDateSt
  * - a day with a planned routine: a copy of that routine plus the additions is
  *   planned on that day instead, so the saved routine itself is never changed;
  * - a free day: a new "Catch up" routine is created and planned on it.
+ * New exercises go in the order given (the card puts compound ones first) with target reps from
+ * last time, else 8-12; the routine's own exercises keep their order and reps.
  * Days already done, skipped or moved are left alone.
  */
 export async function addToDay(date: string, additions: GapAddition[], now = new Date()): Promise<string> {
@@ -270,7 +278,7 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
 
   const planned = await getDay(date);
   if (planned && planned.status !== "planned") return `${day} already has a finished or skipped workout.`;
-  const list = items.map((a) => ({ exercise_id: a.exercise_id, target_sets: a.sets }));
+  const list = await Promise.all(items.map(async (a) => ({ exercise_id: a.exercise_id, target_sets: a.sets, target_reps: await lastRepsTarget(a.exercise_id) })));
   const base = planned?.routine_id ? await getRoutine(planned.routine_id) : undefined;
   if (base) {
     const have = new Set(base.exercises.map((e) => e.exercise_id));
@@ -286,20 +294,39 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
       ],
     });
     await planDay(date, id);
+    await recordAdded(date, id, list, base.id, now);
     // A second add on the same day replaces the earlier catch-up copy instead of leaving it behind.
     if (isCatchUpRoutine(base.name) && base.source === "ai" && (await db.planned_days.filter((d) => d.routine_id === base.id).count()) === 0) await deleteRoutine(base.id);
     return `Added to ${base.name.replace(CATCH_UP_SUFFIX, "")} on ${day}.`;
   }
   const id = await createRoutine({ name: CATCH_UP_NAME, source: "ai", favorite: false, exercises: list });
   await planDay(date, id);
+  await recordAdded(date, id, list, null, now);
   return `Planned a catch-up workout on ${day}.`;
+}
+
+/**
+ * Remembers the sets Catch up added on a day and the routine now planned there, so a later plan counts
+ * them against the day's allowance. Sets recorded for the routine it replaced (`from`) carry over.
+ * Days before today are dropped.
+ */
+async function recordAdded(date: string, routineId: string, list: { target_sets: number }[], from: string | null, now: Date) {
+  const today = dayKey(now);
+  await db.transaction("rw", db.meta, async () => {
+    const rec = ((await db.meta.get(CATCH_UP_ADDED_KEY))?.value ?? {}) as CatchUpAdded;
+    const prev = from && rec[date]?.routine_id === from ? rec[date].sets : 0;
+    const next: CatchUpAdded = Object.fromEntries(Object.entries(rec).filter(([d]) => d >= today));
+    next[date] = { routine_id: routineId, sets: prev + list.reduce((n, e) => n + e.target_sets, 0) };
+    await db.meta.put({ key: "catchUpAdded", value: next });
+  });
 }
 
 /**
  * The plan by training day, with a one-tap add per day (or all days). The plan is
  * frozen at the first add, so adding never reshuffles the other days.
  */
-function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; week: string; onAdd: () => void; nameOf: (id: string) => string }) {
+function CatchUpPlan({ plan, week, onAdd, get }: { plan: CatchUpPlanData; week: string; onAdd: () => void; get: (id: string) => Exercise | undefined }) {
+  const nameOf = (id: string) => get(id)?.name ?? id;
   const [frozen, setFrozen] = useState<CatchUpPlanData | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<Record<string, string>>({});
@@ -311,7 +338,8 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
   useEffect(() => restoreScroll(), []);
 
   const base = frozen ?? plan;
-  const shown = useMemo(() => ({ ...base, additions: applySwaps(base.additions, swaps) }), [base, swaps]);
+  // A swap can change an exercise's kind, so compound ones are put first again after it.
+  const shown = useMemo(() => ({ ...base, additions: bigFirst(applySwaps(base.additions, swaps), get) }), [base, swaps, get]);
   const todayKey = dayKey(new Date());
   // What a workout in progress already holds counts as added, also after leaving and coming back.
   const active = useLiveQuery(getActive, []);

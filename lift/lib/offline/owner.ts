@@ -73,6 +73,7 @@ export const ACCOUNT_META_KEYS = [
   "split_undo",
   "goals",
   "favorites",
+  "catchUpAdded",
 ] as const;
 
 /** meta key prefixes cleared on takeover: monthly photo analyses, evidence-picks cache (built from the goals). */

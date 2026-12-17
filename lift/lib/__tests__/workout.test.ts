@@ -4,6 +4,7 @@ import { db } from "../offline/db";
 import { deleteWorkout } from "../offline/sync";
 import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, isAdded, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
+import { lastRepsTarget } from "../routines";
 
 const SQUAT = "Barbell_Squat";
 
@@ -64,6 +65,18 @@ describe("addPlannedSets", () => {
     expect(w.exercises.map((e) => e.exercise_id)).toEqual(["Bench", SQUAT]);
     // History had 2 sets; the plan asks for 4. The last one's weight and reps fill the rest.
     expect(w.exercises[1].sets.map((s) => [s.weight, s.reps])).toEqual([[60, 10], [60, 9], [60, 9], [60, 9]]);
+  });
+
+  it("gives a new exercise target reps from last time, else 8-12, and keeps an existing exercise's target", async () => {
+    await logSets([[60, 10], [60, 9]]);
+    await startWorkout({ exercises: [{ exercise_id: "Bench", target_reps: "5" }] });
+    await addPlannedSets([
+      { key: "d|" + SQUAT, exercise_id: SQUAT, sets: 2 },
+      { key: "d|Deadlift", exercise_id: "Deadlift", sets: 2 },
+      { key: "d|Bench", exercise_id: "Bench", sets: 1 },
+    ]);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => [e.exercise_id, e.target_reps])).toEqual([["Bench", "5"], [SQUAT, "9-10"], ["Deadlift", "8-12"]]);
   });
 
   it("never adds the same item twice, and remembers it on the workout", async () => {
@@ -272,5 +285,15 @@ describe("active workout row", () => {
     await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
     await discardWorkout();
     expect(await getActive()).toBeUndefined();
+  });
+});
+
+describe("lastRepsTarget", () => {
+  it("is the reps of the last session, else 8-12", async () => {
+    expect(await lastRepsTarget(SQUAT)).toBe("8-12");
+    await logSets([[60, 12], [60, 8]]);
+    expect(await lastRepsTarget(SQUAT)).toBe("8-12");
+    await logSets([[70, 6], [70, 6]]);
+    expect(await lastRepsTarget(SQUAT)).toBe("6");
   });
 });
