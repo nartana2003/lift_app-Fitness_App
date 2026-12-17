@@ -16,7 +16,7 @@ import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, listRoutines } from "@/lib/routines";
 import { CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
-import { addExercises, getActive } from "@/lib/workout";
+import { addPlannedSets, getActive } from "@/lib/workout";
 import { applySwaps, loadSwaps, rememberScroll, restoreScroll, swapKey, type Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
@@ -63,6 +63,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const sessionsDone = sessionsThisWeek(workouts, weekStart);
   const plan = month ? null : planCatchUp({
     behind: focusFirst.filter((r) => isMuscleName(r.muscle)).map((r) => ({ muscle: r.muscle as MuscleGroup, remaining: r.remaining })),
+    focus: goals.focusMuscles,
     days,
     planned: planned ?? [],
     sessionsPerWeek: goals.sessionsPerWeek,
@@ -76,9 +77,12 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     logged: loggedByDay(workouts, weekStart),
   });
 
+  // Nothing planned or done and no workout this week: there is no week to fit sets into yet.
+  const emptyWeek = ready && sessionsDone === 0 && !planned.some((p) => p.status === "planned" || p.status === "done");
+
   // Sets still to come this week: what the planned routines cover plus the catch-up additions.
   const projected = new Map<string, number>();
-  if (plan && ready && !plan.noSessionsLeft) {
+  if (plan && ready && !plan.noSessionsLeft && !emptyWeek) {
     for (const c of plan.covered) projected.set(c.muscle, (projected.get(c.muscle) ?? 0) + c.sets);
     for (const a of plan.additions) projected.set(a.muscle, (projected.get(a.muscle) ?? 0) + a.sets);
   }
@@ -118,7 +122,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
       </ul>
 
       {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All {month ? "monthly" : "weekly"} targets are met.</p>}
-      {plan && focusFirst.length > 0 && !(ready && !plan.noSessionsLeft && plan.additions.length === 0 && !adding) && (
+      {plan && focusFirst.length > 0 && (emptyWeek || !(ready && !plan.noSessionsLeft && plan.additions.length === 0 && !adding)) && (
         <>
           <h3 className="font-semibold mt-5 mb-1">Catch up</h3>
           {!ready ? null : plan.noSessionsLeft && plan.sessionsReached ? (
@@ -127,34 +131,41 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
             </p>
           ) : plan.noSessionsLeft ? (
             <p className="text-xs text-muted">No training days are left this week to add sets to.</p>
+          ) : emptyWeek ? (
+            <Link href="/" className="inline-flex min-h-11 items-center text-xs text-muted underline">
+              Plan your week first
+            </Link>
           ) : (
-            <>
-              <p className="text-xs text-muted mb-2">
-                Sets to add on your {plan.trainingDays.length} remaining training day{plan.trainingDays.length === 1 ? "" : "s"}.
-              </p>
-              <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} onAdd={() => setAdding(true)} nameOf={(id) => get(id)?.name ?? id} />
-            </>
+            <CatchUpPlan key={plan.trainingDays.join()} plan={plan} week={from} onAdd={() => setAdding(true)} nameOf={(id) => get(id)?.name ?? id} />
           )}
         </>
       )}
-      {plan && ready && !plan.noSessionsLeft && plan.unmet.length > 0 && <NoRoomLine items={plan.unmet} />}
+      {plan && ready && !plan.noSessionsLeft && !emptyWeek && plan.unmet.length > 0 && <NoRoomLine items={plan.unmet} />}
     </section>
   );
 }
 
-/** One quiet line for sets that no remaining training day has room for. */
+/** One quiet line for sets that no remaining training day has room for; tap it to see which muscles. */
 function NoRoomLine({ items }: { items: { muscle: string; sets: number }[] }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-1.5 text-xs text-muted" aria-label="No room this week">
-      <span>No room this week for</span>
-      {items.map((c) => (
-        <span key={c.muscle} className="rounded-full border border-border px-2 py-0.5 text-text">
-          {c.muscle}{" "}
-          <span className="text-muted tabular-nums">
-            {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
-          </span>
-        </span>
-      ))}
+    <div className="mt-4 text-xs text-muted" aria-label="No room this week">
+      <button type="button" className="inline-flex min-h-11 items-center gap-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+        No room this week for {items.length} muscle{items.length === 1 ? "" : "s"}
+        <svg viewBox="0 0 24 24" className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      {open && (
+        <p>
+          {items.map((c, i) => (
+            <span key={c.muscle}>
+              {i > 0 && ", "}
+              <span className="text-text">{c.muscle}</span> {fmtSets(c.sets)} set{c.sets === 1 ? "" : "s"}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }
@@ -211,7 +222,7 @@ function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean;
 // with a one-tap add per day.
 // ---------------------------------------------------------------------------
 
-export type GapAddition = { exercise_id: string; muscle: MuscleGroup; date: string; sets: number; reason: string };
+export type GapAddition = { exercise_id: string; muscle: MuscleGroup; date: string; sets: number; reason: string; also?: MuscleGroup[] };
 
 const isMuscleName = (m: unknown): m is MuscleGroup => typeof m === "string" && (MUSCLE_GROUPS as readonly string[]).includes(m);
 
@@ -223,11 +234,15 @@ export function daysLeftKeys(weekStart: 0 | 1, now = new Date()): string[] {
     .filter((k) => k >= today);
 }
 
+/** One addition on one day; also the key a workout in progress keeps for what it has been given. */
+const addedKey = (a: { date: string; exercise_id: string }) => `${a.date}|${a.exercise_id}`;
+
 const weekdayLabel = (key: string) => new Date(key + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" });
 
 /**
  * Puts one day's additions into a workout, local-first:
- * - today with a workout in progress: appended to it (exercises already in it are skipped);
+ * - today with a workout in progress: an exercise already in it gets the extra sets, a new one is
+ *   appended with its planned sets; each addition goes in once, however often it is tapped;
  * - a day with a planned routine: a copy of that routine plus the additions is
  *   planned on that day instead, so the saved routine itself is never changed;
  * - a free day: a new "Catch up" routine is created and planned on it.
@@ -241,10 +256,8 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
   if (date === dayKey(now)) {
     const active = await getActive();
     if (active) {
-      const have = new Set(active.exercises.map((e) => e.exercise_id));
-      const ids = items.map((a) => a.exercise_id).filter((id) => !have.has(id));
-      if (ids.length) await addExercises(ids);
-      return "Added to your current workout.";
+      const n = await addPlannedSets(items.map((a) => ({ key: addedKey(a), exercise_id: a.exercise_id, sets: a.sets })));
+      return n > 0 ? `Added ${n} set${n === 1 ? "" : "s"} to your current workout.` : "Already added to your current workout.";
     }
   }
 
@@ -293,9 +306,12 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
   const base = frozen ?? plan;
   const shown = useMemo(() => ({ ...base, additions: applySwaps(base.additions, swaps) }), [base, swaps]);
   const todayKey = dayKey(new Date());
-  const keyOf = (a: GapAddition) => `${a.date}|${a.exercise_id}`;
+  // What a workout in progress already holds counts as added, also after leaving and coming back.
+  const active = useLiveQuery(getActive, []);
+  const isDone = (a: GapAddition) => done.has(addedKey(a)) || !!active?.added_keys?.includes(addedKey(a));
   const groups = shown.trainingDays.map((date) => ({ date, items: shown.additions.filter((a) => a.date === date) })).filter((g) => g.items.length > 0);
-  const left = (g: { items: GapAddition[] }) => g.items.filter((a) => !done.has(keyOf(a)));
+  const left = (g: { items: GapAddition[] }) => g.items.filter((a) => !isDone(a));
+  const sets = shown.additions.reduce((n, a) => n + a.sets, 0);
 
   /** Adds the given exercises, one day at a time. The plan is frozen at the first add. */
   async function add(batches: { date: string; items: GapAddition[] }[]) {
@@ -306,7 +322,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
       for (const { date, items } of batches) {
         try {
           const text = await addToDay(date, items);
-          setDone((d) => new Set([...d, ...items.map(keyOf)]));
+          setDone((d) => new Set([...d, ...items.map(addedKey)]));
           setMsg((m) => ({ ...m, [date]: text }));
         } catch {
           setMsg((m) => ({ ...m, [date]: "Could not add these. Try again." }));
@@ -323,6 +339,9 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
     <div>
       {groups.length > 0 ? (
         <>
+          <p className="text-xs text-muted mb-2">
+            {sets} set{sets === 1 ? "" : "s"} over {groups.length} day{groups.length === 1 ? "" : "s"}
+          </p>
           <ul className="space-y-2.5" aria-label="Catch-up plan">
             {groups.map((g, i) => {
               const wd = weekdayLabel(g.date);
@@ -358,7 +377,7 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
                   </div>
                   <ul className="mt-2.5 space-y-1.5">
                     {g.items.map((a) => (
-                      <li key={a.exercise_id} className="flex items-center gap-2.5 rounded-xl border border-border bg-surface px-2.5 py-2">
+                      <li key={a.exercise_id} className="flex items-center gap-2.5 rounded-xl bg-surface px-2.5 py-2">
                         <span aria-hidden="true" className="size-8 shrink-0 rounded-[10px] bg-surface-2 grid place-items-center text-muted">
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                             <path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" />
@@ -368,32 +387,31 @@ function CatchUpPlan({ plan, week, onAdd, nameOf }: { plan: CatchUpPlanData; wee
                           <Link href={`/exercises/${a.exercise_id}`} className="block text-[13px] font-semibold leading-tight">
                             {nameOf(a.exercise_id)}
                           </Link>
-                          {a.reason && <p className="text-xs text-muted leading-snug">{a.reason}</p>}
-                          {!done.has(keyOf(a)) && (
-                            <Link
-                              href={`/exercises?m=${encodeURIComponent(a.muscle)}&swap=${encodeURIComponent(swapKey(a.date, a.orig ?? a.exercise_id))}&week=${week}&back=/progress`}
-                              className="inline-block text-xs font-semibold underline mt-0.5"
-                              aria-label={`Swap ${nameOf(a.exercise_id)}`}
-                              onClick={rememberScroll}
-                            >
-                              Swap
-                            </Link>
-                          )}
+                          <p className="text-xs text-muted leading-snug tabular-nums">
+                            {a.in_routine ? "+" : ""}
+                            {a.sets} set{a.sets === 1 ? "" : "s"} · {(a.orig ? [a.muscle] : [a.muscle, ...a.also]).join(", ")}
+                          </p>
                         </div>
-                        <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${a.in_routine ? "bg-surface-2 border border-border" : "bg-accent text-accent-ink"}`}
-                        >
-                          {a.in_routine ? "+" : ""}
-                          {a.sets} set{a.sets === 1 ? "" : "s"}
-                        </span>
+                        {!isDone(a) && (
+                          <Link
+                            href={`/exercises?m=${encodeURIComponent(a.muscle)}&swap=${encodeURIComponent(swapKey(a.date, a.orig ?? a.exercise_id))}&week=${week}&back=/progress`}
+                            className="shrink-0 size-11 -mx-1.5 grid place-items-center rounded-full text-muted"
+                            aria-label={`Swap ${nameOf(a.exercise_id)}`}
+                            onClick={rememberScroll}
+                          >
+                            <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M7 7h13l-3-3M17 17H4l3 3" />
+                            </svg>
+                          </Link>
+                        )}
                         <button
                           className="btn-ghost shrink-0 size-8 rounded-full p-0 border border-border"
-                          disabled={busy || done.has(keyOf(a))}
-                          aria-label={done.has(keyOf(a)) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
+                          disabled={busy || isDone(a)}
+                          aria-label={isDone(a) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
                           onClick={() => add([{ date: g.date, items: [a] }])}
                         >
                           <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d={done.has(keyOf(a)) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
+                            <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
                           </svg>
                         </button>
                       </li>

@@ -1,8 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // UI-03: weekly goals card on Progress. A fresh profile has no workouts, so every
-// muscle is under its default target and the rule-based "Catch up" plan renders
-// without seeding. The plan is fully rule-based: no AI step, nothing to fail offline.
+// muscle is under its default target. Catch up needs something planned or logged this
+// week, so the tests plan a gym day today (no routine) first; an empty week only asks
+// to plan the week. The plan is fully rule-based: no AI step, nothing to fail offline.
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
 
 const card = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "Weekly goals" }) });
@@ -11,6 +12,26 @@ async function openDb(page: Page) {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift"))).toBe(true);
+}
+
+/** Marks today as a gym day with no routine, as the This Week strip does, so the week is not empty. */
+async function seedGymDay(page: Page) {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const tx = db.transaction("planned_days", "readwrite");
+    tx.objectStore("planned_days").put({ id: "e2e-ui03-gym", date: today, routine_id: null, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: d.toISOString() });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  });
 }
 
 /** Puts a routine with one exercise in the db and plans it for today, the way a sync pull or old data would (no favourites entry). */
@@ -58,7 +79,22 @@ async function seedPlannedRoutine(page: Page) {
   }, BENCH);
 }
 
+test("an empty week asks to plan the week first, with no suggestions", async ({ page }) => {
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const c = card(page);
+  await expect(c.getByRole("heading", { name: "Catch up" })).toBeVisible();
+  const link = c.getByRole("link", { name: "Plan your week first" });
+  await expect(link).toBeVisible();
+  await expect(c.getByRole("list", { name: "Catch-up plan" })).toHaveCount(0);
+  await expect(c.getByRole("button", { name: "Add all to my week" })).toHaveCount(0);
+  await link.click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
 test("weekly goals card shows the rule-based catch-up plan with no AI step", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle"); // let React hydrate before clicking
 
@@ -88,8 +124,7 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   // Chest work lands on the day whose routine already trains chest, as more sets on that exercise.
   const todayBlock = plan.getByRole("listitem", { name: today, exact: true });
-  await expect(todayBlock.getByText(/^\+\d+ sets?$/)).toBeVisible();
-  await expect(todayBlock.getByText("Brings Chest to target")).toBeVisible();
+  await expect(todayBlock.getByText(/^\+\d+ sets? · Chest$/)).toBeVisible();
 
   // The routine's 4 planned bench sets already count toward chest, so they are not asked for again.
   await expect(c.getByLabel("Already planned")).toHaveCount(0);
@@ -139,6 +174,8 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
 });
 
 test("Add all to my week plans every training day in one tap", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
 
@@ -152,6 +189,8 @@ test("Add all to my week plans every training day in one tap", async ({ page }) 
 });
 
 test("each exercise in the catch-up plan can be added on its own", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
 
@@ -163,4 +202,82 @@ test("each exercise in the catch-up plan can be added on its own", async ({ page
   await one.click();
   await expect(plan.getByRole("button", { name: `${name} added` })).toBeDisabled();
   await expect(plan.getByRole("status").first()).toBeVisible();
+});
+
+/** The workout in progress, as stored: exercise id -> number of sets. */
+async function activeSets(page: Page): Promise<Record<string, number> | null> {
+  return page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const w = await new Promise<{ exercises: { exercise_id: string; sets: unknown[] }[] } | undefined>((resolve, reject) => {
+      const q = db.transaction("active").objectStore("active").get("active");
+      q.onsuccess = () => resolve(q.result);
+      q.onerror = () => reject(q.error);
+    });
+    db.close();
+    return w ? Object.fromEntries(w.exercises.map((e) => [e.exercise_id, e.sets.length])) : null;
+  });
+}
+
+test("with a workout in progress, catch-up adds the planned sets to it once", async ({ page }) => {
+  await openDb(page);
+  await seedGymDay(page);
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const c = card(page);
+  const today = await page.evaluate(() => new Date().toLocaleDateString(undefined, { weekday: "short" }));
+  const todayBlock = c.getByRole("list", { name: "Catch-up plan" }).getByRole("listitem", { name: today, exact: true });
+  // The first suggestion for today: its exercise and its planned sets.
+  const first = todayBlock.getByRole("button", { name: new RegExp(`^Add .+ to ${today}$`) }).first();
+  const name = (await first.getAttribute("aria-label"))!.replace(/^Add /, "").replace(` to ${today}`, "");
+  const href = (await todayBlock.getByRole("link", { name, exact: true }).getAttribute("href"))!;
+  const id = decodeURIComponent(href.replace("/exercises/", ""));
+  const line = (await first.locator("xpath=..").getByText(/^\+?\d+ sets? · /).textContent())!;
+  const planned = Number(line.match(/\d+/)![0]);
+
+  // A workout is in progress with that exercise at 2 sets.
+  await page.evaluate(async (exerciseId) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const r = indexedDB.open("lift");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const set = (n: number) => ({ id: `e2e-ui03-s${n}`, reps: 8, weight: 40, is_warmup: false, rir: null, done: false });
+    const tx = db.transaction("active", "readwrite");
+    tx.objectStore("active").put({ key: "active", id: "e2e-ui03-w", started_at: new Date().toISOString(), routine_id: null, name: "E2E", exercises: [{ id: "e2e-ui03-x", exercise_id: exerciseId, sets: [set(0), set(1)] }] });
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, id);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+
+  // Its + puts the planned sets on the exercise already in the workout.
+  await todayBlock.getByRole("button", { name: `Add ${name} to ${today}` }).click();
+  await expect(todayBlock.getByRole("status")).toHaveText(`Added ${planned} set${planned === 1 ? "" : "s"} to your current workout.`);
+  await expect(todayBlock.getByRole("button", { name: `${name} added` })).toBeDisabled();
+  await expect.poll(() => activeSets(page).then((s) => s?.[id])).toBe(2 + planned);
+
+  // The day's Add then takes only the rest, and nothing is added twice.
+  const before = await activeSets(page);
+  const rest = todayBlock.getByRole("button", { name: "Add to next workout" });
+  if (await rest.count()) {
+    await rest.click();
+    await expect(todayBlock.getByText("Added", { exact: true })).toBeVisible();
+  }
+  const after = await activeSets(page);
+  expect(after![id]).toBe(2 + planned);
+  expect(Object.keys(after!).length).toBeGreaterThanOrEqual(Object.keys(before!).length);
+
+  // Reopened, today's suggestions show as added and the workout is unchanged.
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(todayBlock.getByRole("button", { name: `${name} added` })).toBeDisabled();
+  await expect(todayBlock.getByRole("button", { name: "Add to next workout" })).toHaveCount(0);
+  expect(await activeSets(page)).toEqual(after);
 });

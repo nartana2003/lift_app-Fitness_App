@@ -75,6 +75,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A gym day with no routine (today by default), so the week is not empty and catch-up has a plan to show. */
+const planGymDay = (date = WED) =>
+  db.planned_days.add({ id: `row-${date}`, date, routine_id: null, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
+
 async function renderCard(workouts: WorkoutLite[] = []) {
   render(<WeeklyGoalsCard workouts={workouts} />);
   return screen.findByRole("list", { name: "Catch-up plan" });
@@ -94,6 +98,7 @@ const workoutOn = (date: string): WorkoutLite => ({
 
 describe("WeeklyGoalsCard catch-up swap", () => {
   it("each suggestion has a Swap link to the Exercises tab on its muscle, in pick mode", async () => {
+    await planGymDay();
     await renderCard();
     const swap = (await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0];
     const url = new URL(swap.getAttribute("href")!, "http://x");
@@ -105,6 +110,7 @@ describe("WeeklyGoalsCard catch-up swap", () => {
   });
 
   it("shows the exercise picked on the Exercises tab in place of the suggestion", async () => {
+    await planGymDay();
     await renderCard();
     const swap = (await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0];
     const key = new URL(swap.getAttribute("href")!, "http://x").searchParams.get("swap")!;
@@ -113,7 +119,9 @@ describe("WeeklyGoalsCard catch-up swap", () => {
     cleanup();
     await renderCard();
     await waitFor(() => expect(within(day(date)).getByRole("link", { name: "Barbell Row" })).toBeInTheDocument());
-    expect(within(day(date)).getByText("Your pick for Chest")).toBeInTheDocument();
+    // The pick counts for the muscle it replaces; no reason sentence is shown.
+    expect(within(day(date)).getByText(/^\d+ sets? · Chest$/)).toBeInTheDocument();
+    expect(within(day(date)).queryByText("Your pick for Chest")).not.toBeInTheDocument();
     expect(within(day(date)).queryByRole("link", { name: "Bench Press" })).not.toBeInTheDocument();
     // Swapping again starts from the original suggestion, so the new pick replaces the old one.
     const keys = within(day(date)).getAllByRole("link", { name: "Swap Barbell Row" }).map((l) => new URL(l.getAttribute("href")!, "http://x").searchParams.get("swap"));
@@ -121,6 +129,7 @@ describe("WeeklyGoalsCard catch-up swap", () => {
   });
 
   it("adds the picked exercise, not the suggestion, to the workout", async () => {
+    await planGymDay();
     await renderCard();
     const swap = (await screen.findAllByRole("link", { name: "Swap Bench Press" }))[0];
     const key = new URL(swap.getAttribute("href")!, "http://x").searchParams.get("swap")!;
@@ -136,11 +145,13 @@ describe("WeeklyGoalsCard catch-up swap", () => {
 
 describe("WeeklyGoalsCard catch-up plan", () => {
   it("shows the plan on your training days with no AI call, and keeps the card", async () => {
+    await planGymDay();
     await renderCard();
     expect(screen.getByRole("heading", { name: "Weekly goals" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
     // 3 sessions a week, none done, none planned: three spread days (Wed, Fri, Sun).
-    expect(screen.getByText(/on your 3 remaining training days/)).toBeInTheDocument();
+    expect(screen.getByText(/^\d+ sets over \d days?$/)).toBeInTheDocument();
+    expect(screen.queryByText(/remaining training days/)).not.toBeInTheDocument();
     const days = [WED, FRI, SUN].filter((k) => within(plan()).queryByRole("listitem", { name: short(k) }));
     expect(days.length).toBeGreaterThan(0);
     expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ })).toHaveLength(days.length);
@@ -156,11 +167,12 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await planDay(FRI, push);
     await renderCard();
     await waitFor(() => expect(within(day(FRI)).getByRole("link", { name: "Bench Press" })).toBeInTheDocument());
-    expect(within(day(FRI)).getByText(/^\+\d+ sets?$/)).toBeInTheDocument();
-    expect(within(day(FRI)).getByText("Brings Chest to target")).toBeInTheDocument();
+    // One muted line: "+" for sets on an exercise already in the routine, then the muscle. No reason sentence, no pill.
+    expect(within(day(FRI)).getByText(/^\+\d+ sets? · Chest$/)).toBeInTheDocument();
+    expect(within(day(FRI)).queryByText("Brings Chest to target")).not.toBeInTheDocument();
     // Back work goes to the pull day, on the exercise already in it.
     expect(within(day(THU)).getByRole("link", { name: "Barbell Row" })).toBeInTheDocument();
-    expect(within(day(THU)).getByText("Brings Back to target")).toBeInTheDocument();
+    expect(within(day(THU)).getByText(/^\+\d+ sets? · Back$/)).toBeInTheDocument();
   });
 
   it("counts sets already planned in a routine: shows them as projected, and suggests no more for that muscle", async () => {
@@ -203,19 +215,25 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
     expect(screen.queryByText("No exercises could be placed this week.")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Could not fit")).not.toBeInTheDocument();
-    // What could not be placed is one quiet line with a pill per muscle, not a box.
+    // What could not be placed is one quiet line that opens to list the muscles.
     const line = screen.getByLabelText("No room this week");
-    expect(line).toHaveTextContent("No room this week for");
-    expect(within(line).getByText(/Chest/)).toHaveTextContent("Chest 4 sets");
+    const toggle = within(line).getByRole("button", { name: /No room this week for 1 muscle$/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(line).not.toHaveTextContent("Chest 4 sets");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(line).toHaveTextContent("Chest 4 sets");
   });
 
   it("shows no 'no room' line when everything fits", async () => {
+    await planGymDay();
     await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
     await renderCard();
     expect(screen.queryByLabelText("No room this week")).not.toBeInTheDocument();
   });
 
   it("hides the Catch up section on the next open once every suggestion has been added, keeping the Added ticks until then", async () => {
+    await planGymDay();
     await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
     await renderCard();
     fireEvent.click(await within(plan()).findByRole("button", { name: "Add to next workout" }));
@@ -252,6 +270,48 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(plan()).getAllByRole("listitem").length).toBeGreaterThan(0);
   });
 
+  it("asks to plan the week first, with no suggestions, when nothing is planned or logged this week", async () => {
+    render(<WeeklyGoalsCard workouts={[]} />);
+    const link = await screen.findByRole("link", { name: "Plan your week first" });
+    expect(link).toHaveAttribute("href", "/");
+    expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("No room this week")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
+  });
+
+  it("does not show the empty-week line while loading", async () => {
+    render(<WeeklyGoalsCard workouts={[]} />);
+    // First render: nothing from the database has loaded yet.
+    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+    expect(await screen.findByText("Plan your week first")).toBeInTheDocument();
+  });
+
+  it("still asks to plan first when the week only has skipped or moved days", async () => {
+    await db.planned_days.bulkAdd(
+      [THU, FRI].map((date, i) => ({ id: `row-${date}`, date, routine_id: null, status: (i ? "moved" : "skipped") as "moved" | "skipped", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() })),
+    );
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByRole("link", { name: "Plan your week first" })).toBeInTheDocument();
+  });
+
+  it("shows suggestions once a day is planned, even a gym day with no routine", async () => {
+    await planGymDay(FRI);
+    await renderCard();
+    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+  });
+
+  it("shows suggestions once a day is done, or a workout is logged this week", async () => {
+    await db.planned_days.add({ id: "row-mon", date: MON, routine_id: null, status: "done", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
+    await renderCard();
+    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+    cleanup();
+    await db.planned_days.clear();
+    await renderCard([workoutOn(MON)]);
+    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+  });
+
   it("says all targets are met when no muscle is behind", async () => {
     await saveGoals({ targets: Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])) });
     render(<WeeklyGoalsCard workouts={[]} />);
@@ -266,7 +326,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await planDay(FRI, pushId);
     await renderCard();
     await waitFor(() => expect(within(day(FRI)).getByRole("link", { name: "Bench Press" })).toBeInTheDocument());
-    const benchSets = Number(within(day(FRI)).getByText(/^\+\d+ sets?$/).textContent!.match(/\d+/)![0]);
+    const benchSets = Number(within(day(FRI)).getByText(/^\+\d+ sets? · Chest$/).textContent!.match(/\d+/)![0]);
 
     fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
     expect(await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`)).toBeInTheDocument();
@@ -286,6 +346,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("does not reshuffle the other days after one is added", async () => {
+    await planGymDay();
     await renderCard();
     const picks = () =>
       within(plan())
@@ -301,6 +362,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("Add all to my week plans every day in one tap and then hides itself", async () => {
+    await planGymDay();
     await renderCard();
     fireEvent.click(screen.getByRole("button", { name: "Add all to my week" }));
     expect(await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`)).toBeInTheDocument();
@@ -321,6 +383,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("adds a single exercise from its own button, then the rest without repeating it", async () => {
+    await planGymDay();
     await renderCard();
     const first = within(day(WED)).getAllByRole("button", { name: /^Add .+ to \w{3}$/ }).filter((b) => b.getAttribute("aria-label") !== "Add to next workout")[0];
     const name = first.getAttribute("aria-label")!.replace(/^Add /, "").replace(/ to \w{3}$/, "");
@@ -341,21 +404,51 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("adding does not star the exercises or let catch-up routines feed favourites", async () => {
+    await planGymDay();
     await renderCard();
     fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
     await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
     expect((await db.meta.get("favorites"))?.value ?? []).toEqual([]);
   });
 
-  it("adds today's picks to a workout in progress", async () => {
-    await startWorkout({ name: "Now", exercises: [{ exercise_id: "hip-thrust" }] });
-    const msg = await addToDay(WED, [
-      { exercise_id: "hip-thrust", muscle: "Glutes", date: WED, sets: 3, reason: "" },
-      { exercise_id: "glute-bridge", muscle: "Glutes", date: WED, sets: 2, reason: "" },
-    ], NOW);
-    expect(msg).toBe("Added to your current workout.");
-    expect((await getActive())!.exercises.map((e) => e.exercise_id)).toEqual(["hip-thrust", "glute-bridge"]);
+  it("adds today's picks to a workout in progress: more sets on one already in it, planned sets for a new one", async () => {
+    await startWorkout({ name: "Now", exercises: [{ exercise_id: "hip-thrust", target_sets: 2 }] });
+    const items = [
+      { exercise_id: "hip-thrust", muscle: "Glutes" as const, date: WED, sets: 3, reason: "" },
+      { exercise_id: "glute-bridge", muscle: "Glutes" as const, date: WED, sets: 2, reason: "" },
+    ];
+    const msg = await addToDay(WED, items, NOW);
+    expect(msg).toBe("Added 5 sets to your current workout.");
+    expect((await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([["hip-thrust", 5], ["glute-bridge", 2]]);
     expect(await getDay(WED)).toBeUndefined();
+    // A repeat tap adds nothing and says so.
+    expect(await addToDay(WED, items, NOW)).toBe("Already added to your current workout.");
+    expect((await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([["hip-thrust", 5], ["glute-bridge", 2]]);
+  });
+
+  it("with a workout in progress, an exercise added on its own is not added again by the day's Add or after reopening", async () => {
+    await planGymDay();
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 3, Glutes: 3 } });
+    await startWorkout({ name: "Now", exercises: [{ exercise_id: "bench", target_sets: 2 }] });
+    await renderCard();
+    const sets = () => getActive().then((w) => w!.exercises.map((e) => [e.exercise_id, e.sets.length]));
+    fireEvent.click(await within(day(WED)).findByRole("button", { name: `Add Bench Press to ${short(WED)}` }));
+    expect(await within(day(WED)).findByText("Added 3 sets to your current workout.")).toBeInTheDocument();
+    expect(await sets()).toEqual([["bench", 5]]);
+    // The day's Add takes only what is left: the glute pick, with its 3 planned sets.
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await waitFor(async () => expect(await sets()).toHaveLength(2));
+    const after = await sets();
+    expect(after[0]).toEqual(["bench", 5]);
+    expect(after[1][1]).toBe(3);
+    expect(within(day(WED)).getByRole("status")).toHaveTextContent("Added 3 sets to your current workout.");
+    // Reopened, the plan shows them as added and offers no second add.
+    cleanup();
+    await renderCard();
+    expect(await within(day(WED)).findByRole("button", { name: "Bench Press added" })).toBeDisabled();
+    expect(within(day(WED)).getByText("Added")).toBeInTheDocument();
+    expect(within(plan()).queryByRole("button", { name: "Add to next workout" })).not.toBeInTheDocument();
+    expect(await sets()).toEqual(after);
   });
 
   it("addToDay twice on one day replaces its catch-up copy and leaves the saved routine alone", async () => {
@@ -395,6 +488,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("has no AI step: no button, and the plan never calls the network", async () => {
+    await planGymDay();
     await renderCard();
     expect(screen.queryByRole("button", { name: /AI/ })).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
