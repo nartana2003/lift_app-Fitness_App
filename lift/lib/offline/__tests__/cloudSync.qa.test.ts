@@ -167,7 +167,7 @@ describe("pullTables merge", () => {
   it("two server measurements for one type and day are both kept without error", async () => {
     put("measurements", { id: "m1", type: "weight", value: 80, date: "2026-10-01" });
     put("measurements", { id: "m2", type: "weight", value: 81, date: "2026-10-01" });
-    await expect(pullTables()).resolves.toBeUndefined();
+    await expect(pullTables()).resolves.toBe(true);
     expect(await db.measurements.count()).toBeGreaterThanOrEqual(1);
   });
 
@@ -176,7 +176,7 @@ describe("pullTables merge", () => {
     await db.planned_days.bulkPut([localDay("A", "2026-10-27"), localDay("B", "2026-10-28")]);
     put("planned_days", remoteDay("A", "2026-10-28"));
     put("planned_days", remoteDay("B", "2026-10-27"));
-    await expect(pullTables()).resolves.toBeUndefined();
+    await expect(pullTables()).resolves.toBe(true);
     const days = Object.fromEntries((await db.planned_days.toArray()).map((d) => [d.id, d.date]));
     expect(days).toEqual({ A: "2026-10-28", B: "2026-10-27" });
   });
@@ -184,7 +184,7 @@ describe("pullTables merge", () => {
   it("a server row moving onto a date held by a different local row replaces it", async () => {
     await db.planned_days.bulkPut([localDay("A", "2026-10-27"), localDay("B", "2026-10-28")]);
     put("planned_days", remoteDay("A", "2026-10-28"));
-    await expect(pullTables()).resolves.toBeUndefined();
+    await expect(pullTables()).resolves.toBe(true);
     const days = await db.planned_days.toArray();
     expect(new Set(days.map((d) => d.date)).size).toBe(days.length);
     expect((await db.planned_days.get("A"))?.date).toBe("2026-10-28");
