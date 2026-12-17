@@ -343,6 +343,7 @@ test("an exercise removed from the workout in progress can be added from catch-u
   // Take it out of the workout through the workout screen, then come back.
   await page.goto("/workout");
   await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Expand / }).click(); // the card starts collapsed
   await page.getByRole("button", { name: "Options" }).first().click();
   await page.getByRole("button", { name: "Remove exercise" }).click();
   await expect.poll(() => activeSets(page)).toEqual({});
