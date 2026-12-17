@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../offline/db";
 import { deleteWorkout } from "../offline/sync";
-import { addExercises, discardWorkout, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
+import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
 
 const SQUAT = "Barbell_Squat";
@@ -39,6 +39,60 @@ describe("addExercises", () => {
     expect(w.exercises.map((e) => e.exercise_id)).toEqual(["Bench", SQUAT, "Deadlift"]);
     expect(ids).toEqual([w.exercises[1].id, w.exercises[2].id]);
     expect(ids).not.toContain(w.exercises[0].id);
+  });
+});
+
+describe("addPlannedSets", () => {
+  it("appends extra sets to an exercise already in the workout, copying its last set's weight and reps", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 2 }] });
+    const ex = (await getActive())!.exercises[0];
+    await updateSet(ex.id, ex.sets[1].id, { weight: 80, reps: 6 });
+    const n = await addPlannedSets([{ key: "2026-10-14|" + SQUAT, exercise_id: SQUAT, sets: 3 }]);
+    const w = (await getActive())!;
+    expect(n).toBe(3);
+    expect(w.exercises).toHaveLength(1);
+    expect(w.exercises[0].sets.map((s) => [s.weight, s.reps, s.done])).toEqual([["", "", false], [80, 6, false], [80, 6, false], [80, 6, false], [80, 6, false]]);
+    expect(new Set(w.exercises[0].sets.map((s) => s.id)).size).toBe(5);
+  });
+
+  it("adds a new exercise with the planned number of sets, pre-filled from last time", async () => {
+    await logSets([[60, 10], [60, 9]]);
+    await startWorkout({ exercises: [{ exercise_id: "Bench" }] });
+    const n = await addPlannedSets([{ key: "d|" + SQUAT, exercise_id: SQUAT, sets: 4 }]);
+    const w = (await getActive())!;
+    expect(n).toBe(4);
+    expect(w.exercises.map((e) => e.exercise_id)).toEqual(["Bench", SQUAT]);
+    // History had 2 sets; the plan asks for 4. The last one's weight and reps fill the rest.
+    expect(w.exercises[1].sets.map((s) => [s.weight, s.reps])).toEqual([[60, 10], [60, 9], [60, 9], [60, 9]]);
+  });
+
+  it("never adds the same item twice, and remembers it on the workout", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 3 }] });
+    const item = { key: "d|" + SQUAT, exercise_id: SQUAT, sets: 2 };
+    expect(await addPlannedSets([item])).toBe(2);
+    expect(await addPlannedSets([item, { key: "d|Deadlift", exercise_id: "Deadlift", sets: 3 }])).toBe(3);
+    expect(await addPlannedSets([item])).toBe(0);
+    const w = (await getActive())!;
+    expect(w.exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([[SQUAT, 5], ["Deadlift", 3]]);
+    expect(w.added_keys).toEqual(["d|" + SQUAT, "d|Deadlift"]);
+  });
+
+  it("does nothing with no workout in progress", async () => {
+    expect(await addPlannedSets([{ key: "d|x", exercise_id: SQUAT, sets: 3 }])).toBe(0);
+    expect(await getActive()).toBeUndefined();
+  });
+
+  it("saves a finished workout the same way: the remembered keys are not uploaded", async () => {
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 1 }] });
+    await addPlannedSets([{ key: "d|" + SQUAT, exercise_id: SQUAT, sets: 1 }]);
+    const w = (await getActive())!;
+    const ex = w.exercises[0];
+    await updateSet(ex.id, ex.sets[1].id, { weight: 50, reps: 5 });
+    await toggleSetDone(ex.id, ex.sets[1].id);
+    const id = await finishWorkout();
+    const row = await db.workouts.get(id!);
+    expect(Object.keys(row!)).not.toContain("added_keys");
+    expect(JSON.stringify(await db.outbox.toArray())).not.toContain("added_keys");
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Exercise } from "../exercises";
-import type { Equipment, MuscleGroup } from "../muscles";
+import { SMALL_MUSCLES, type Equipment, type MuscleGroup } from "../muscles";
+import { SMALL_MUSCLES as AI_SMALL_MUSCLES } from "../ai/goal-targets";
 import type { PlannedDayRow } from "../offline/db";
 import { preferredIds } from "../favorites";
 import {
@@ -305,6 +306,7 @@ describe("planCatchUp: exercises that hit two muscles", () => {
     expect(plan.additions).toHaveLength(1);
     expect(plan.additions[0]).toMatchObject({ exercise_id: "weighted-pull-up", muscle: "Back", sets: 3 });
     expect(plan.additions[0].reason).toBe("Brings Back to target, also Biceps");
+    expect(plan.additions[0].also).toEqual(["Biceps"]);
     expect(plan.unmet).toEqual([]);
   });
 
@@ -488,7 +490,7 @@ describe("planCatchUp: sets per day", () => {
   it("keeps the old placement on a day under the cap", () => {
     // 21 planned sets: the chest sets still go to the push exercise on that day, as before.
     const plan = planCatchUp(input({ routines: heavy(7), planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 10 }] }));
-    expect(plan.additions).toEqual([{ exercise_id: "bench", muscle: "Chest", date: WED, sets: 3, reason: "Brings Chest to target", in_routine: true }]);
+    expect(plan.additions).toEqual([{ exercise_id: "bench", muscle: "Chest", date: WED, sets: 3, reason: "Brings Chest to target", in_routine: true, also: [] }]);
   });
 
   it("fills a day up to the cap, then reports the rest as unmet", () => {
@@ -605,7 +607,62 @@ describe("planCatchUp: recovery", () => {
   });
 });
 
+describe("planCatchUp: sharing little room", () => {
+  // An 18-set leg day: room for 6 more sets, none of them leg work.
+  const legs = new Map([["legs", routine("Legs", ["squat", "leg-press", "hip-thrust"], 6)]]);
+  const oneDay = { routines: legs, planned: [row(WED, "legs")], sessionsPerWeek: 1 };
+  const setsFor = (p: ReturnType<typeof planCatchUp>, m: MuscleGroup) => p.additions.filter((a) => a.muscle === m).reduce((n, a) => n + a.sets, 0);
+  const catalogue = [...CATALOGUE, ex("pulldown", "Back", "Machine/Cable"), ex("neck-curl", "Neck", "Bodyweight")];
+
+  it("shares the room one piece per muscle per round instead of the first muscle taking it all", () => {
+    // Before: Chest took both pieces (6 sets) and Back got none.
+    const plan = planCatchUp(input({ ...oneDay, behind: [{ muscle: "Chest", remaining: 6 }, { muscle: "Back", remaining: 6 }] }));
+    expect(setsFor(plan, "Chest")).toBe(3);
+    expect(setsFor(plan, "Back")).toBe(3);
+    expect(plan.unmet).toEqual([{ muscle: "Chest", sets: 3 }, { muscle: "Back", sets: 3 }]);
+  });
+
+  it("goes round again while there is room, so pieces still add up as before", () => {
+    const plan = planCatchUp(input({ planned: [row(WED, null), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 6 }, { muscle: "Back", remaining: 3 }] }));
+    expect(setsFor(plan, "Chest")).toBe(6);
+    expect(setsFor(plan, "Back")).toBe(3);
+    expect(plan.unmet).toEqual([]);
+  });
+
+  it("places big muscles before small ones, whatever order they come in", () => {
+    // Before: Neck came first and took 3 sets, Back got the other 3.
+    const plan = planCatchUp(input({ ...oneDay, catalogue, behind: [{ muscle: "Neck", remaining: 7 }, { muscle: "Back", remaining: 7 }] }));
+    expect(setsFor(plan, "Back")).toBe(5);
+    expect(setsFor(plan, "Neck")).toBe(1);
+    // Unmet keeps the order the muscles came in.
+    expect(plan.unmet.map((u) => u.muscle)).toEqual(["Neck", "Back"]);
+  });
+
+  it("gives a small muscle the room the big ones leave", () => {
+    const plan = planCatchUp(input({ catalogue, planned: [row(WED, null)], sessionsPerWeek: 1, behind: [{ muscle: "Neck", remaining: 3 }, { muscle: "Back", remaining: 3 }] }));
+    expect(setsFor(plan, "Back")).toBe(3);
+    expect(setsFor(plan, "Neck")).toBe(3);
+  });
+
+  it("keeps a focus muscle first even when it is small", () => {
+    const plan = planCatchUp(input({ ...oneDay, catalogue, focus: ["Neck"], behind: [{ muscle: "Neck", remaining: 7 }, { muscle: "Back", remaining: 7 }] }));
+    expect(setsFor(plan, "Neck")).toBe(3);
+    expect(setsFor(plan, "Back")).toBe(3);
+  });
+
+  it("puts a focus muscle before a big one that comes first in the list", () => {
+    const plan = planCatchUp(input({ ...oneDay, catalogue, focus: ["Back"], behind: [{ muscle: "Chest", remaining: 6 }, { muscle: "Back", remaining: 6 }] }));
+    // Back (focus) gets both its pieces before Chest gets any; without focus they share 3 and 3.
+    expect(setsFor(plan, "Back")).toBe(6);
+    expect(setsFor(plan, "Chest")).toBe(0);
+  });
+});
+
 describe("helpers", () => {
+  it("uses the same small muscles as the weekly targets", () => {
+    expect(SMALL_MUSCLES).toEqual(AI_SMALL_MUSCLES);
+  });
+
   it("loggedByDay groups this week's logged exercises by local day", () => {
     const now = new Date(2026, 9, 14, 12);
     const at = (day: number, ids: string[], hour = 9) => ({ started_at: new Date(2026, 9, day, hour).toISOString(), exercises: ids.map((exercise_id) => ({ exercise_id })) });

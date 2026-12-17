@@ -4,7 +4,7 @@
 // Targets default from the goal + experience, and the user can edit any number.
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./offline/db";
-import { MUSCLE_GROUPS, type MuscleGroup } from "./muscles";
+import { MUSCLE_GROUPS, SMALL_MUSCLES, type MuscleGroup } from "./muscles";
 import type { Limitation } from "./limitations";
 import type { Split } from "./splits";
 import { cleanCardioMinutes, DEFAULT_CARDIO_MINUTES } from "./cardioGoal";
@@ -70,9 +70,6 @@ export const DEFAULT_GOALS: Goals = {
   cardioMinutes: DEFAULT_CARDIO_MINUTES,
 };
 
-/** Muscles that rarely need direct work; they get less by default. */
-const SMALL: MuscleGroup[] = ["Forearms", "Neck", "Traps", "Lower back", "Calves", "Hips/Adductors/Abductors"];
-
 /**
  * Sets per week for one muscle, before any manual edit.
  * Focus muscles get more; small muscles and fat-loss/general goals get less.
@@ -81,7 +78,7 @@ export function defaultTarget(muscle: MuscleGroup, goals: Goals): number {
   const base =
     goals.experience === "beginner" ? 8 : goals.experience === "advanced" ? 14 : 11;
   const byGoal = goals.goalType === "strength" ? -2 : goals.goalType === "fat_loss" || goals.goalType === "general" ? -3 : 0;
-  const size = SMALL.includes(muscle) ? -4 : 0;
+  const size = SMALL_MUSCLES.includes(muscle) ? -4 : 0;
   const priority = goals.priorities?.[muscle] ?? (goals.focusMuscles.includes(muscle) ? "high" : undefined);
   const focus = priority === "high" ? 4 : priority === "medium" ? 2 : priority === "low" ? -2 : 0;
   // Keep each session reasonable: fewer sessions means fewer sets per muscle.

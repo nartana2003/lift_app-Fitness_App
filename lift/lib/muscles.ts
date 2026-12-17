@@ -21,6 +21,9 @@ export const MUSCLE_GROUPS = [
 
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
+/** Small muscles: they rarely need direct work, so they get a lower weekly target and are planned after the big ones. */
+export const SMALL_MUSCLES: readonly MuscleGroup[] = ["Forearms", "Neck", "Traps", "Lower back", "Calves", "Hips/Adductors/Abductors"];
+
 
 const DB_TO_GROUP: Record<string, MuscleGroup> = {
   chest: "Chest",

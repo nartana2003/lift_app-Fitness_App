@@ -77,6 +77,45 @@ export async function addExercises(exerciseIds: string[]): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/**
+ * Puts planned sets into the live workout: an exercise already in it gets that many more sets
+ * (weight and reps copied from its last set, as Add set does), a new one is appended with that
+ * many sets pre-filled from last time. Each item's key is kept on the workout and an item whose
+ * key is already there is skipped, so a repeat tap never adds the same sets twice.
+ * Returns the number of sets added.
+ */
+export async function addPlannedSets(items: { key: string; exercise_id: string; sets: number }[]): Promise<number> {
+  const w = await getActive();
+  if (!w) return 0;
+  const seen = new Set(w.added_keys ?? []);
+  const todo = items.filter((i) => !seen.has(i.key) && i.sets > 0);
+  // Rows for exercises not in the workout yet are built first: they read history outside the transaction.
+  const fresh = new Map(
+    await Promise.all(
+      todo.filter((i) => !w.exercises.some((e) => e.exercise_id === i.exercise_id)).map(async (i) => [i.key, await exerciseFromHistory(i.exercise_id, i.sets)] as const),
+    ),
+  );
+  let added = 0;
+  await mutate((cur) => {
+    const keys = new Set(cur.added_keys ?? []);
+    for (const i of todo) {
+      if (keys.has(i.key)) continue;
+      keys.add(i.key);
+      const ex = cur.exercises.findLast((e) => e.exercise_id === i.exercise_id);
+      const row = fresh.get(i.key);
+      if (ex) {
+        for (let n = 0; n < i.sets; n++) ex.sets.push(blankSet(ex.sets[ex.sets.length - 1]));
+        added += i.sets;
+      } else if (row) {
+        cur.exercises.push(row);
+        added += row.sets.length;
+      }
+    }
+    cur.added_keys = [...keys];
+  });
+  return added;
+}
+
 export const removeExercise = (exId: string) =>
   mutate((w) => void (w.exercises = w.exercises.filter((e) => e.id !== exId)));
 

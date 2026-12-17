@@ -3,7 +3,7 @@
 // per week, and prefers exercises already in their routines or history.
 import type { PlannedDayRow } from "./offline/db";
 import type { Exercise } from "./exercises";
-import type { Equipment, MuscleGroup } from "./muscles";
+import { SMALL_MUSCLES, type Equipment, type MuscleGroup } from "./muscles";
 import { creditSets } from "./muscleCredit";
 import { suggestForMuscle } from "./suggest";
 import { isCardio } from "./cardio";
@@ -26,11 +26,15 @@ export type CatchUpAddition = {
   reason: string;
   /** The exercise is already in that day's routine, so these are extra sets on it. */
   in_routine: boolean;
+  /** Other behind muscles these sets also count toward (primary muscles of the exercise). */
+  also: MuscleGroup[];
 };
 
 export type CatchUpInput = {
   /** Muscles under target, most important first. */
   behind: { muscle: MuscleGroup; remaining: number }[];
+  /** Focus muscles: planned first. Then big muscles, then small ones (SMALL_MUSCLES) with what is left. */
+  focus?: MuscleGroup[];
   /** Today and the rest of the week as YYYY-MM-DD, in order. */
   days: string[];
   /** This week's planned_days rows. */
@@ -207,7 +211,6 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   const pieces = needs.reduce((n, x) => n + splitSets(x.remaining).length, 0);
   const slots = trainingDays.reduce((n, d) => n + Math.max(0, MAX_PER_DAY - onDay.get(d)!.size), 0);
   const scarce = pieces > slots;
-  const alsoOf = new Map<CatchUpAddition, Set<MuscleGroup>>();
 
   /** Puts up to `sets` sets for a muscle on the best day with room; `whole` only takes a day with room for all of them. */
   const place = (muscle: MuscleGroup, picks: string[], sets: number, whole: boolean): { item: CatchUpAddition; gave: number } | null => {
@@ -248,42 +251,58 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
         prior.sets += gave;
         return { item: prior, gave };
       }
-      const item: CatchUpAddition = { exercise_id: id, muscle, date: d, sets: want, reason: "", in_routine: onDay.get(d)!.has(id) };
+      const item: CatchUpAddition = { exercise_id: id, muscle, date: d, sets: want, reason: "", in_routine: onDay.get(d)!.has(id), also: [] };
       list.push(item);
       return { item, gave: want };
     }
     return null;
   };
 
-  for (const need of needs) {
-    let picks = candidates(need.muscle);
+  /**
+   * Places the next piece (up to SETS_PER_PIECE sets) of a muscle. Returns true when the whole piece
+   * went on and the muscle still needs more, so it stays in the next round.
+   */
+  const pickCache = new Map<MuscleGroup, string[]>();
+  const placePiece = (muscle: MuscleGroup): boolean => {
+    const before = left.get(muscle) ?? 0;
+    const piece = splitSets(before)[0];
+    if (!piece) return false;
+    if (!pickCache.has(muscle)) pickCache.set(muscle, candidates(muscle));
+    let picks = pickCache.get(muscle)!;
     if (scarce) {
       // Short on slots: prefer exercises that also train another muscle that is still behind (stable, so personal order holds on ties).
-      const extra = (id: string) => (byId.get(id)?.muscle_groups ?? []).filter((g) => g !== need.muscle && (left.get(g) ?? 0) > 0).length;
+      const extra = (id: string) => (byId.get(id)?.muscle_groups ?? []).filter((g) => g !== muscle && (left.get(g) ?? 0) > 0).length;
       picks = picks.map((id, i) => ({ id, i, n: extra(id) })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.id);
     }
-    for (const piece of splitSets(left.get(need.muscle) ?? 0)) {
-      // A piece goes whole to the first day with room for it; if no day has, what fits goes on, and the rest
-      // to the next day with room. No day ever goes past MAX_SETS_PER_DAY.
-      let rest = piece;
-      while (rest > 0) {
-        const placed = place(need.muscle, picks, rest, true) ?? place(need.muscle, picks, rest, false);
-        if (!placed) break;
-        const { item, gave } = placed;
-        rest -= gave;
-        // Credit every primary muscle of the exercise that is still behind.
-        const also = alsoOf.get(item) ?? new Set<MuscleGroup>();
-        for (const g of byId.get(item.exercise_id)?.muscle_groups ?? []) {
-          const cur = left.get(g);
-          if (cur === undefined || cur <= 0) continue;
-          left.set(g, Math.max(0, cur - gave));
-          if (g !== need.muscle) also.add(g);
-        }
-        alsoOf.set(item, also);
-        item.reason = reasonFor(need.muscle, [...also]);
+    // A piece goes whole to the first day with room for it; if no day has, what fits goes on, and the rest
+    // to the next day with room. No day ever goes past MAX_SETS_PER_DAY.
+    let rest = piece;
+    while (rest > 0) {
+      const placed = place(muscle, picks, rest, true) ?? place(muscle, picks, rest, false);
+      if (!placed) break;
+      const { item, gave } = placed;
+      rest -= gave;
+      // Credit every primary muscle of the exercise that is still behind.
+      for (const g of byId.get(item.exercise_id)?.muscle_groups ?? []) {
+        const cur = left.get(g);
+        if (cur === undefined || cur <= 0) continue;
+        left.set(g, Math.max(0, cur - gave));
+        if (g !== item.muscle && !item.also.includes(g)) item.also.push(g);
       }
-      if (rest > 0) break;
+      item.reason = reasonFor(item.muscle, item.also);
     }
+    // A muscle whose count did not move would never finish, so it leaves the rounds too.
+    const after = left.get(muscle) ?? 0;
+    return rest === 0 && after > 0 && after < before;
+  };
+
+  // Focus muscles first, then big ones, then small ones with what is left. Inside each group the room is
+  // shared fairly: one piece per muscle per round, in the order given, so no muscle takes it all.
+  const focus = new Set(input.focus ?? []);
+  const group = (m: MuscleGroup) => (focus.has(m) ? 0 : SMALL_MUSCLES.includes(m) ? 2 : 1);
+  for (const g of [0, 1, 2]) {
+    let turn = needs.filter((n) => group(n.muscle) === g).map((n) => n.muscle);
+    while (turn.length > 0) turn = turn.filter(placePiece);
   }
 
   const unmet: CatchUpPlan["unmet"] = needs.map((n) => ({ muscle: n.muscle, sets: left.get(n.muscle) ?? 0 })).filter((u) => u.sets > 0);

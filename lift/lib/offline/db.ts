@@ -194,6 +194,8 @@ export type ActiveWorkout = {
   routine_id: string | null;
   name: string | null;
   exercises: ActiveExercise[];
+  /** Catch-up additions already put into this workout ("date|exercise id"), so a repeat tap adds nothing. Local only. */
+  added_keys?: string[];
 };
 
 /** meta key that held the renames map before db version 6 (still found in older backups). */
