@@ -727,7 +727,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     cleanup();
     await renderCard();
     // Back on the plan, the stash kept for the pick is gone, so a later pick cannot bring it back.
-    expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull();
+    // The card drops it in a mount effect, which can run after the plan list first shows.
+    await waitFor(() => expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull());
     expect(await db.catch_up_weeks.count()).toBe(0);
   });
 
