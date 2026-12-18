@@ -79,6 +79,16 @@ describe("PRs", () => {
     expect(setPrs({ reps: 20, weight: 100, is_warmup: true }, b)).toEqual([]);
   });
 
+  it("more reps at a lighter weight isn't a reps PR when a heavier set had as many", () => {
+    // Seated leg curl: history 19x12, 24x9, 24x12; today 20x8 then 20x10.
+    let b = bestsFromHistory([[{ reps: 12, weight: 19 }, { reps: 9, weight: 24 }, { reps: 12, weight: 24 }]]);
+    expect(setPrs({ reps: 8, weight: 20 }, b)).toEqual([]);
+    b = applySet(b, { reps: 8, weight: 20 });
+    expect(setPrs({ reps: 10, weight: 20 }, b)).toEqual([]);
+    // Beating every set at 20kg or heavier still counts.
+    expect(setPrs({ reps: 13, weight: 20 }, b)).toEqual(["reps"]);
+  });
+
   it("first-ever set isn't a reps PR at an unseen weight, but is a weight PR", () => {
     expect(setPrs({ reps: 5, weight: 40 }, emptyBests())).toEqual(["weight", "e1rm"]);
   });

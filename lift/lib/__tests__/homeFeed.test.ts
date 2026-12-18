@@ -173,10 +173,10 @@ describe("record gains per set", () => {
   });
 
   it("gives a reps record the extra reps at that weight", () => {
-    // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 11 is one more rep at 140.
+    // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 13 is one more rep than anything at 140 or heavier (142.5 x 12).
     const r = recordGainsBySet([
       wk("a", 1, [ex("a1", "situp", [one(10, 140)])]),
-      wk("b", 8, [ex("b1", "situp", [one(12, 142.5), one(11, 140)])]),
+      wk("b", 8, [ex("b1", "situp", [one(12, 142.5), one(13, 140)])]),
     ]);
     const [first, second] = r.get("b1")!;
     expect(first).toContainEqual({ type: "weight", by: 2.5 });

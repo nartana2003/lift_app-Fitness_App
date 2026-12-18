@@ -69,12 +69,25 @@ export function bestsFromHistory(sessions: SetLike[][]): Bests {
   return b;
 }
 
+/**
+ * Most reps done at `weight` or heavier, or undefined if nothing that heavy is
+ * logged. More reps at a lighter weight is not a record: 20kg x 10 doesn't beat
+ * 24kg x 12.
+ */
+export function mostRepsAtOrAbove(bests: Bests, weight: number): number | undefined {
+  let most: number | undefined;
+  for (const [w, reps] of Object.entries(bests.repsAtWeight)) {
+    if (Number(w) >= weight) most = Math.max(most ?? 0, reps);
+  }
+  return most;
+}
+
 /** PRs set by one new set, given prior bests. Does not mutate. */
 export function setPrs(set: SetLike, bests: Bests): PrType[] {
   if (set.is_warmup || set.reps <= 0 || set.weight <= 0) return [];
   const out: PrType[] = [];
   if (set.weight > bests.weight) out.push("weight");
-  const prevReps = bests.repsAtWeight[String(set.weight)];
+  const prevReps = mostRepsAtOrAbove(bests, set.weight);
   if (prevReps !== undefined && set.reps > prevReps) out.push("reps");
   if (e1rm(set.weight, set.reps, set.rir) > bests.e1rm) out.push("e1rm");
   return out;
