@@ -75,7 +75,7 @@ function getController(): RestPushController {
 }
 
 /**
- * Mount once on the live workout (components/RestTimer.tsx). Schedules the
+ * Mount once for the whole app (components/RestTimerAlerts.tsx in app/layout.tsx). Schedules the
  * push when the page hides with a timer running and cancels it when the page
  * shows again or the timer stops or changes.
  */
