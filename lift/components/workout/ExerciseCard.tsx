@@ -111,6 +111,10 @@ export function ExerciseCard({
   const workSets = ex.sets.filter((s) => !s.is_warmup).length || shown?.sets || 0;
   // Advice that is last session again is labelled as such.
   const repeat = !!shown && !!last && repeatsLast({ ...shown, sets: workSets }, last.sets);
+  // Once a working set is ticked the advice is a reference for the rest: one grey line under Last time, no Use.
+  const logged = ex.sets.some((s) => s.done && !s.is_warmup);
+  const target = shown ? `${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}` : "";
+  const showReason = !!shown?.held;
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
@@ -150,6 +154,12 @@ export function ExerciseCard({
             {!collapsed && (
               <p className="text-xs text-muted mt-0.5">
                 {lastText ? `Last time: ${lastText}` : "First time — set a baseline"}
+              </p>
+            )}
+            {!collapsed && shown && logged && (
+              <p className="text-xs text-muted tabular-nums">
+                {repeat ? "Repeat last session" : "Suggested"} {target}
+                {showReason && ` · ${shown.reason}`}
               </p>
             )}
           </span>
@@ -231,18 +241,16 @@ export function ExerciseCard({
       {!collapsed && (
         <>
 
-      {shown && (
+      {shown && !logged && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2">
           <div className="flex-1 min-w-0">
             <p className="text-[11px] uppercase tracking-wide text-muted">{repeat ? "Repeat last session" : "Suggestion"}</p>
-            <p className="font-semibold tabular-nums">
-              {workSets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
-            </p>
-            {shown.held && <p className="text-xs text-muted">{shown.reason}</p>}
+            <p className="font-semibold tabular-nums">{target}</p>
+            {showReason && <p className="text-xs text-muted">{shown.reason}</p>}
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
-            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}`}
+            aria-label={`${repeat ? "Repeat last session" : "Use suggestion"}: ${target}`}
             onClick={() => applySuggestion(shown)}
           >
             Use
