@@ -238,7 +238,7 @@ export function ExerciseCard({
             <p className="font-semibold tabular-nums">
               {workSets}×{shown.reps} @ {fmtWeight(shown.weight, unit)}
             </p>
-            {shown.held && <p className="text-xs text-muted">{shown.reason}</p>}
+            {(shown.held || shown.timeOff) && <p className="text-xs text-muted">{shown.reason}</p>}
           </div>
           <button
             className="btn-primary px-5 py-2 text-sm"
