@@ -445,7 +445,10 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const one = await getRoutine((await getDay(WED))!.routine_id!);
     expect(one!.exercises).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add all to my week" }));
+    // The added label comes from the saved week, which can show before the first add has finished.
+    const addAll = screen.getByRole("button", { name: "Add all to my week" });
+    await waitFor(() => expect(addAll).toBeEnabled());
+    fireEvent.click(addAll);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument());
     const all = await getRoutine((await getDay(WED))!.routine_id!);
     const ids = all!.exercises.map((e) => e.exercise_id);
@@ -727,7 +730,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     cleanup();
     await renderCard();
     // Back on the plan, the stash kept for the pick is gone, so a later pick cannot bring it back.
-    // The card drops it in a mount effect, which can run after the plan list first shows.
+    // It is dropped in an effect, which can run just after the plan first shows.
     await waitFor(() => expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull());
     expect(await db.catch_up_weeks.count()).toBe(0);
   });
