@@ -25,7 +25,7 @@ const legPress: Exercise = {
   tiktok_url: "",
 };
 
-async function seed(daysAgo: number) {
+async function seed(daysAgo: number, firstDone = false) {
   const start = new Date(Date.now() - daysAgo * 864e5).toISOString();
   await db.active.put({
     key: "active",
@@ -33,7 +33,7 @@ async function seed(daysAgo: number) {
     started_at: new Date().toISOString(),
     routine_id: null,
     name: null,
-    exercises: [{ id: "card-1", exercise_id: EX_ID, sets: ["a", "b", "c"].map((id) => ({ id, reps: "", weight: "", is_warmup: false, rir: null, done: false })), target_reps: "8-12" }],
+    exercises: [{ id: "card-1", exercise_id: EX_ID, sets: ["a", "b", "c"].map((id) => ({ id, reps: "", weight: "", is_warmup: false, rir: null, done: firstDone && id === "a" })), target_reps: "8-12" }],
   });
   await db.workouts.put({ id: "w-old", started_at: start, ended_at: start, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: EX_ID, position: 0 });
@@ -68,6 +68,13 @@ describe("ExerciseCard: time off", () => {
     render(<Harness />);
     expect(await screen.findByRole("button", { name: /Use suggestion: 3\u00d78 @ 82\.5kg/ })).toBeInTheDocument();
     expect(screen.getByText("Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
+  });
+
+  it("keeps the time-off reason on the collapsed line once a set is logged", async () => {
+    await seed(35, true);
+    render(<Harness />);
+    expect(await screen.findByText("Suggested 3\u00d78 @ 82.5kg · Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
   });
 
   it("shows no time-off reason after a recent session", async () => {
