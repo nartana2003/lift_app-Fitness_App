@@ -117,13 +117,13 @@ for (const [label, viewport] of [
 
 // Widest real case. Weight and Reps can never both land on one set (a weight
 // record needs a new heaviest weight, a reps record needs an earlier set at that
-// same weight) and 1RM is hidden, so weight plus volume is the widest badge.
+// weight or heavier) and 1RM is hidden, so weight plus volume is the widest badge.
 test.describe("record badges with long weights at 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("badges line up on the right; beside the inputs they drop to their own line", async ({ page }) => {
-    // 142.5 x 12 beats 140 on weight and the 1400 session volume; 140 x 11 beats 140 x 10 on reps.
-    await seed(page, { reps: 10, weight: 140 }, [{ reps: 12, weight: 142.5 }, { reps: 11, weight: 140 }]);
+    // 142.5 x 12 beats 140 on weight and the 1400 session volume; 140 x 13 beats 142.5 x 12 on reps.
+    await seed(page, { reps: 10, weight: 140 }, [{ reps: 12, weight: 142.5 }, { reps: 13, weight: 140 }]);
     const card = page.getByRole("region", { name: "3/4 Sit-Up" });
     const first = card.getByText("+2.5kg · +310kg vol");
     const second = card.getByText("+1 rep");
