@@ -114,7 +114,7 @@ export function ExerciseCard({
   // Once a working set is ticked the advice is a reference for the rest: one grey line under Last time, no Use.
   const logged = ex.sets.some((s) => s.done && !s.is_warmup);
   const target = shown ? `${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}` : "";
-  const showReason = !!shown?.held;
+  const showReason = !!shown?.held || !!shown?.timeOff;
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
