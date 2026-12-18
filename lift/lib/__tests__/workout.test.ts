@@ -259,7 +259,7 @@ describe("workout flow (offline)", () => {
   });
 });
 
-// Home shows "Resume workout" exactly while this row exists (see HomeStart.test.tsx).
+// Home shows "Workout in progress" exactly while this row exists (see HomeStart.test.tsx).
 describe("active workout row", () => {
   it("exists as soon as startWorkout resolves, before any navigation", async () => {
     const w = await startWorkout();
