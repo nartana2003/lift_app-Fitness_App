@@ -45,7 +45,7 @@ test("live workout: Keep, Escape and a tap outside keep it; Delete deletes it", 
   await seed(page, "active", [
     { key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] },
   ]);
-  await page.getByRole("link", { name: "Resume workout" }).click();
+  await page.getByRole("link", { name: "Workout in progress" }).click();
   await expect(page).toHaveURL(/\/workout$/);
   await page.waitForLoadState("networkidle");
 
@@ -100,7 +100,7 @@ test("live workout: Keep, Escape and a tap outside keep it; Delete deletes it", 
   await trigger.click();
   await card.getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toHaveCount(0);
 });
 
 test("history: Cancel keeps a workout, Delete removes it, from Home and from the detail screen", async ({ page }) => {

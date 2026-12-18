@@ -32,8 +32,8 @@ export default function Home() {
   const startable = routines.filter((r) => !isCatchUpRoutine(r.name));
   const [choosing, setChoosing] = useState(false);
   // Set from the tap until /workout opens. Starting writes the active workout
-  // before the route changes, so without this the button flips to "Resume
-  // workout" mid-start and a second tap starts again or lands on the link.
+  // before the route changes, so without this the button flips to "Workout in
+  // progress" mid-start and a second tap starts again or lands on the link.
   const [starting, setStarting] = useState(false);
   const resume = !!active && !starting;
   async function start(begin: () => Promise<boolean>) {
@@ -110,7 +110,7 @@ export default function Home() {
         {active === undefined ? null : resume ? (
           <Link href="/workout" className="btn-primary rounded-full px-6 py-4 text-base shadow-lg">
             <PlayIcon />
-            Resume workout
+            Workout in progress
           </Link>
         ) : (
           <>
