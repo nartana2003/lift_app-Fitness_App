@@ -302,13 +302,16 @@ describe("time off", () => {
   });
 
   it("13 days is not time off", () => {
-    expect(run([at(13, sets(3, 10, 100))])).toMatchObject({ weight: 100, reps: 11 });
+    const s = run([at(13, sets(3, 10, 100))])!;
+    expect(s).toMatchObject({ weight: 100, reps: 11 });
+    expect(s.timeOff).toBeUndefined();
   });
 
   it("28 to 55 days: about 90%", () => {
     const s = run([at(28, sets(3, 12, 100))])!;
     expect(s).toMatchObject({ weight: 90, reps: 8 });
     expect(s.reason).toBe("Back after 4 weeks. Start at 90%.");
+    expect(s.timeOff).toBe(true);
     expect(run([at(55, sets(3, 12, 100))])!.weight).toBe(90);
   });
 
@@ -333,7 +336,7 @@ describe("time off", () => {
   });
 
   it("bodyweight scales the reps instead", () => {
-    expect(run([at(30, sets(3, 12, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 11 });
+    expect(run([at(30, sets(3, 12, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 11, timeOff: true });
     expect(run([at(15, sets(3, 1, 0))], range, "Bodyweight")).toMatchObject({ weight: 0, reps: 1 });
   });
 });
