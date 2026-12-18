@@ -72,11 +72,12 @@ describe("ExerciseCard: training-load hold", () => {
     expect(screen.getByText(/High chest volume this week\. Hold at 60\./)).toBeInTheDocument();
   });
 
-  it("keeps the reason on the collapsed line once a set is logged", async () => {
+  it("keeps only the reason once a set is logged", async () => {
     await seed(12, true);
     render(<Harness load={{ Chest: { thisWeek: 9, baseline: 4 } }} />);
-    expect(await screen.findByText("Repeat last session 3\u00d712 @ 60kg · High chest volume this week. Hold at 60.")).toBeInTheDocument();
+    expect(await screen.findByText("High chest volume this week. Hold at 60.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Repeat last session/ })).toBeNull();
+    expect(screen.queryByText(/Repeat last session/)).toBeNull();
   });
 
   it("raises the weight as usual without a busy week", async () => {

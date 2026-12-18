@@ -150,12 +150,11 @@ test("a suggestion equal to last session is labelled Repeat last session and sti
   await expect(page.getByText("Repeat last session", { exact: true })).toHaveCount(0);
 });
 
-test("after the first set is logged, the suggestion shrinks to one grey line with no Use button", async ({ page }) => {
+test("after the first set is logged, the suggestion goes", async ({ page }) => {
   await seed(page, { sessions: [{ daysAgo: 7, reps: 7, weight: 80 }, { daysAgo: 3, reps: 7, weight: 80 }] });
 
   const use = page.getByRole("button", { name: "Use suggestion: 3×8 @ 75kg" });
   await expect(use).toBeVisible();
-  await expect(page.getByText("Suggested 3×8 @ 75kg")).toHaveCount(0);
 
   // Log the first set at a different weight than suggested, without tapping Use.
   await page.getByRole("textbox").first().fill("80");
@@ -165,6 +164,6 @@ test("after the first set is logged, the suggestion shrinks to one grey line wit
 
   await expect(use).toHaveCount(0);
   await expect(page.getByText("Suggestion", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Suggested 3×8 @ 75kg")).toBeVisible();
+  await expect(page.getByText(/75kg/)).toHaveCount(0);
   await expect(page.getByText("Last time: 3×7 @ 80kg")).toBeVisible();
 });

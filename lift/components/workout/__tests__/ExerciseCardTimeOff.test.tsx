@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { useEffect, useRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, type SetRow } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
@@ -70,11 +70,21 @@ describe("ExerciseCard: time off", () => {
     expect(screen.getByText("Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
   });
 
-  it("keeps the time-off reason on the collapsed line once a set is logged", async () => {
+  it("keeps only the time-off reason once a set is logged", async () => {
     await seed(35, true);
     render(<Harness />);
-    expect(await screen.findByText("Suggested 3\u00d78 @ 82.5kg · Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
+    expect(await screen.findByText("Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+    expect(screen.queryByText(/82\.5kg/)).toBeNull();
+  });
+
+  it("keeps only the time-off reason once Use is tapped", async () => {
+    await seed(35);
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3\u00d78 @ 82\.5kg/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
+    expect(screen.getByText("Back after 5 weeks. Start at 90%.")).toBeInTheDocument();
+    expect(screen.queryByText("Suggestion")).toBeNull();
   });
 
   it("shows no time-off reason after a recent session", async () => {
