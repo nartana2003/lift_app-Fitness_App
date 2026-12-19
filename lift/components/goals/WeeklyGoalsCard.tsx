@@ -22,6 +22,7 @@ import { addParts, applySwaps, loadOpenDays, rememberScroll, restoreScroll, save
 import { addedStands, clearPlanStash, copyExercises, livePlan, markDone, reconcilePlan, recordAdded, savePlan, stashPlan } from "@/lib/catchUpWeek";
 import type { Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
+import { MuscleHistorySheet } from "./MuscleHistorySheet";
 import { GOALS_HREF } from "../coach/CoachCard";
 
 /**
@@ -48,6 +49,9 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const inProgress = useLiveQuery(async () => !!(await getActive()), []);
   const week = useLiveQuery(async () => (await db.catch_up_weeks.get(from))?.data ?? null, [from]);
   const ready = !!preferred && !!equipment && !!routines && !!planned && inProgress !== undefined && week !== undefined;
+
+  // The muscle whose past weeks are open in the sheet.
+  const [history, setHistory] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const now = new Date();
@@ -154,9 +158,10 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
         </p>
       )}
 
-      <ul className="space-y-2">
+      <p className="text-xs text-muted mb-1">Tap a muscle to see past weeks</p>
+      <ul className="space-y-0.5">
         {rows.map((r) => (
-          <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} />
+          <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} onOpen={() => setHistory(r.muscle)} />
         ))}
       </ul>
 
@@ -193,6 +198,17 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
         </>
       )}
       {shown && ready && !shown.noSessionsLeft && !emptyWeek && shown.unmet.length > 0 && <DidNotFit items={shown.unmet} />}
+      {history && (
+        <MuscleHistorySheet
+          muscle={history}
+          target={allTargets(goals)[history as MuscleGroup] ?? 0}
+          workouts={workouts}
+          planned={projected.get(history) ?? 0}
+          weekStart={weekStart}
+          muscleOf={get}
+          onClose={() => setHistory(null)}
+        />
+      )}
     </section>
   );
 }
@@ -243,31 +259,36 @@ function GoalsInfo({ month }: { month: boolean }) {
 
 const HATCH = { backgroundImage: "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px)" };
 
-function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean; projected: number }) {
+function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: boolean; projected: number; onOpen: () => void }) {
   const target = Math.max(1, row.target);
   const pct = Math.min(100, (row.done / target) * 100);
   // Only the part of the projection that fits under the target is drawn.
   const ahead = Math.min(Math.max(0, projected), Math.max(0, target - row.done));
   const aheadPct = (ahead / target) * 100;
   return (
-    <li className="flex items-center gap-2 text-sm">
-      <span className="w-28 shrink-0 truncate">
-        {row.muscle}
-        {focus && <span className="text-muted"> ★</span>}
-      </span>
-      <span
-        className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
-        aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
-      >
-        {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+    <li>
+      <button type="button" onClick={onOpen} aria-label={`${row.muscle} history`} className="flex w-[calc(100%+1rem)] min-h-11 items-center gap-2 rounded-xl px-2 -mx-2 text-sm text-left active:bg-surface-2">
+        <span className="w-28 shrink-0 truncate">
+          {row.muscle}
+          {focus && <span className="text-muted"> ★</span>}
+        </span>
         <span
-          className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
-          style={{ width: `${pct}%` }}
-        />
-      </span>
-      <span className="w-14 text-right text-xs text-muted tabular-nums">
-        {fmtSets(row.done)}/{row.target}
-      </span>
+          className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
+          aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
+        >
+          {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+          <span
+            className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
+            style={{ width: `${pct}%` }}
+          />
+        </span>
+        <span className="w-14 text-right text-xs text-muted tabular-nums">
+          {fmtSets(row.done)}/{row.target}
+        </span>
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
     </li>
   );
 }
