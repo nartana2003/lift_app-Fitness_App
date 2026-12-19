@@ -824,3 +824,38 @@ describe("closedDay", () => {
     expect(closedDay(new Date(2026, 9, 14, 23, 59), true)).toBeUndefined();
   });
 });
+
+describe("WeeklyGoalsCard muscle history", () => {
+  const rowWorkout = (date: string, sets: number): WorkoutLite => ({ ...workoutOn(date), exercises: [{ exercise_id: "row", sets: Array.from({ length: sets }, () => ({ is_warmup: false })) as never }] });
+
+  it("gives every muscle row a button that opens its sheet, and Close and Escape shut it", async () => {
+    await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 10])) } });
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByText("Tap a muscle to see past weeks");
+    expect(screen.getByText("Tap a muscle to see past weeks")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /history$/ }).length).toBe(MUSCLE_GROUPS.length);
+    fireEvent.click(screen.getByRole("button", { name: "Back history" }));
+    const sheet = screen.getByRole("dialog", { name: "Back history" });
+    expect(within(sheet).getByText("Sets per week · goal 10")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back history" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("shows this muscle's past weeks with their dates against the goal", async () => {
+    await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 10])), Back: 4 } });
+    // Last week (Mon 5 - Sun 11 Oct) 5 sets, the week before 2.
+    render(<WeeklyGoalsCard workouts={[rowWorkout("2026-10-06", 5), rowWorkout("2026-09-29", 2)]} />);
+    await screen.findByText("Tap a muscle to see past weeks");
+    fireEvent.click(screen.getByRole("button", { name: "Back history" }));
+    const list = within(screen.getByRole("dialog")).getByRole("list", { name: "Recent weeks" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("5-11 Oct");
+    expect(items[0]).toHaveTextContent("5 sets");
+    expect(items[0]).toHaveTextContent("Met");
+    expect(items[1]).toHaveTextContent("28 Sep - 4 Oct");
+    expect(items[1]).toHaveTextContent("2 short");
+  });
+});
