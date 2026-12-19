@@ -51,7 +51,7 @@ describe("Profile page loading", () => {
     expect(await screen.findByText("Sam Lifter")).toBeInTheDocument();
     // Same render as the name: nothing still on its default.
     expect(screen.getByAltText("Profile picture")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("180 cm · 176.4 lb · BMI 24.7");
+    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("5 ft 10.9 in · 176.4 lb · BMI 24.7");
     expect(screen.getByRole("button", { name: /^Preferences/ })).toHaveTextContent("lb · Week starts Monday · Rest 2:00");
     expect(screen.getByText("sam@example.com")).toBeInTheDocument();
     expect(screen.queryByTestId("profile-skeleton")).toBeNull();
@@ -82,7 +82,7 @@ describe("Profile page loading", () => {
     const { container } = render(<ProfilePage />);
     await screen.findByText("Sam Lifter");
     expect(container.querySelector(".grid-cols-3")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("180 cm");
+    expect(screen.getByRole("button", { name: /^Body/ })).toHaveTextContent("5 ft 10.9 in");
     expect(screen.queryByText("Age")).toBeNull();
   });
 
@@ -135,14 +135,90 @@ describe("Profile page loading", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/feedback"));
   });
 
-  it("Body rows keep their accessible names, show BMI and save on blur", async () => {
+  it("with lb, height is feet and inches, BMI still uses cm, and a blur without edits saves nothing", async () => {
     await seedSaved();
     render(<ProfilePage />);
     fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+    expect(screen.queryByLabelText("Height (cm)")).toBeNull();
+    const ft = screen.getByLabelText("Height (ft)") as HTMLInputElement;
+    const inch = screen.getByLabelText("Height (in)") as HTMLInputElement;
+    expect(ft.value).toBe("5");
+    expect(inch.value).toBe("10.9");
+    expect(screen.getByTestId("bmi-block")).toHaveTextContent("BMI24.7 · Healthy");
+    fireEvent.blur(ft);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await db.measurements.where("type").equals("height").count()).toBe(1);
+    // One tenth of an inch (0.25 cm) is a real change.
+    fireEvent.change(inch, { target: { value: "11" } });
+    fireEvent.blur(inch);
+    await waitFor(async () => expect(await db.measurements.where("type").equals("height").count()).toBe(2));
+    fireEvent.change(ft, { target: { value: "6" } });
+    fireEvent.change(inch, { target: { value: "0" } });
+    fireEvent.blur(inch);
+    await waitFor(async () => {
+      const rows = await db.measurements.where("type").equals("height").toArray();
+      expect(rows.some((r) => r.value === 182.9)).toBe(true);
+    });
+  });
+
+  it("5 ft 12 in carries to 6 ft 0 in and saves 182.9 cm", async () => {
+    await seedSaved();
+    render(<ProfilePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+    fireEvent.change(screen.getByLabelText("Height (ft)"), { target: { value: "5" } });
+    const inch = screen.getByLabelText("Height (in)");
+    fireEvent.change(inch, { target: { value: "12" } });
+    fireEvent.blur(inch);
+    await waitFor(async () => {
+      const rows = await db.measurements.where("type").equals("height").toArray();
+      expect(rows.some((r) => r.value === 182.9)).toBe(true);
+    });
+    await waitFor(() => {
+      expect((screen.getByLabelText("Height (ft)") as HTMLInputElement).value).toBe("6");
+      expect((screen.getByLabelText("Height (in)") as HTMLInputElement).value).toBe("0");
+    });
+  });
+
+  it("empty or cleared feet or inches save nothing", async () => {
+    await seedSaved();
+    render(<ProfilePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+    const ft = screen.getByLabelText("Height (ft)");
+    const inch = screen.getByLabelText("Height (in)");
+    // Feet cleared, inches left: must not become a 27.7 cm height.
+    fireEvent.change(ft, { target: { value: "" } });
+    fireEvent.blur(ft);
+    // Both empty.
+    fireEvent.change(inch, { target: { value: "" } });
+    fireEvent.blur(inch);
+    // Inches only, feet filled with junk.
+    fireEvent.change(ft, { target: { value: "abc" } });
+    fireEvent.change(inch, { target: { value: "5" } });
+    fireEvent.blur(inch);
+    await new Promise((r) => setTimeout(r, 80));
+    const rows = await db.measurements.where("type").equals("height").toArray();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].value).toBe(180);
+  });
+
+  it("with kg, height stays in cm", async () => {
+    await seedSaved();
+    await db.meta.put({ key: "settings", value: { unit: "kg" } });
+    render(<ProfilePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
+    expect(screen.queryByLabelText("Height (ft)")).toBeNull();
+    expect((screen.getByLabelText("Height (cm)") as HTMLInputElement).value).toBe("180");
+  });
+
+  it("Body rows keep their accessible names, show BMI and save on blur", async () => {
+    await seedSaved();
+    await db.meta.put({ key: "settings", value: { unit: "kg" } });
+    render(<ProfilePage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Body/ }));
     const height = screen.getByLabelText("Height (cm)") as HTMLInputElement;
-    const weight = screen.getByLabelText("Weight (lb)") as HTMLInputElement;
+    const weight = screen.getByLabelText("Weight (kg)") as HTMLInputElement;
     expect(height.value).toBe("180");
-    expect(weight.value).toBe("176.4");
+    expect(weight.value).toBe("80");
     expect(screen.getByTestId("bmi-block")).toHaveTextContent("BMI24.7 · Healthy");
     expect(screen.getByTestId("bmi-bar")).toBeInTheDocument();
     expect(screen.getByTestId("bmi-dot").style.left).toBe("48.5%");

@@ -22,7 +22,9 @@ import { DEFAULT_SETTINGS, saveSettings, saveTheme } from "@/lib/settings";
 import { loadProfileLocal } from "@/lib/profileScreen";
 import { loadFeedbackList } from "@/lib/feedback/listCache";
 import { normalizeTheme, THEME_LABELS, THEME_PREFS } from "@/lib/theme";
-import { dispNum, fromDisplay } from "@/lib/units";
+import { cmToFtIn, dispNum, fromDisplay, ftInToCm } from "@/lib/units";
+import { confirmDialog } from "@/components/ConfirmDialog";
+import { nothingUnsent } from "@/lib/offline/owner";
 
 const ICONS = {
   body: "M12 3.5a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zM7 9h10M9.5 9v4l-1 7.5M14.5 9v4l1 7.5",
@@ -60,6 +62,8 @@ export default function ProfilePage() {
   const latestHeight = local?.height;
   const latestWeight = local?.weight;
   const [height, setHeight] = useState("");
+  const [heightFt, setHeightFt] = useState("");
+  const [heightIn, setHeightIn] = useState("");
   const [weight, setWeight] = useState("");
   // The rest timer picked here, shown before the saved value catches up.
   const [restPick, setRestPick] = useState<number | null>(null);
@@ -91,19 +95,47 @@ export default function ProfilePage() {
   const heightValue = latestHeight?.value;
   const weightValue = latestWeight?.value;
   useLayoutEffect(() => {
-    if (heightValue !== undefined) setHeight(String(heightValue));
+    if (heightValue !== undefined) {
+      setHeight(String(heightValue));
+      const { ft, inches } = cmToFtIn(heightValue);
+      setHeightFt(String(ft));
+      setHeightIn(String(inches));
+    }
     if (weightValue !== undefined) setWeight(String(dispNum(weightValue, unit)));
   }, [heightValue, weightValue, unit]);
 
   const num = (s: string) => Number(s.replace(",", "."));
 
+  // Height is stored in cm; with lb it is typed as feet and inches.
+  const ftOk = heightFt.trim() !== "" && Number.isFinite(num(heightFt)) && num(heightFt) >= 1;
+  const inOk = heightIn.trim() !== "" && Number.isFinite(num(heightIn)) && num(heightIn) >= 0;
+  const h = unit === "lb" ? (ftOk && inOk ? ftInToCm(num(heightFt), num(heightIn)) : 0) : num(height);
+
   /** Height and weight are measurements, so they're saved when you leave the field. */
   async function commitHeight() {
-    const v = num(height);
-    if (v > 0 && v !== latestHeight?.value) {
-      await saveMeasurement("height", v);
+    // With lb, compare the typed feet and inches with what the saved cm shows, so a blur without an edit saves nothing.
+    const saved = cmToFtIn(latestHeight?.value ?? 0);
+    const changed = unit === "lb" ? num(heightFt) !== saved.ft || num(heightIn) !== saved.inches : h !== latestHeight?.value;
+    if (h > 0 && changed) {
+      await saveMeasurement("height", h);
       flash("Height saved");
     }
+  }
+
+  async function signOut() {
+    // Unsynced changes stay on this device, but they block another account from signing in here, so ask first.
+    if (!(await nothingUnsent())) {
+      const ok = await confirmDialog({
+        title: "Sign out with unsynced changes?",
+        body: "Some changes are not synced yet. They stay on this device, and another account cannot sign in here until they sync.",
+        confirmLabel: "Sign out",
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    await supabaseBrowser().auth.signOut();
+    router.replace("/login");
+    router.refresh();
   }
 
   async function commitWeight() {
@@ -114,13 +146,12 @@ export default function ProfilePage() {
     }
   }
 
-  const h = num(height);
   const w = fromDisplay(num(weight), unit);
   const b = h > 0 && w > 0 ? bmi(w, h) : 0;
   const dot = bmiDotPercent(b);
 
   const prefSummary = `${unit} · Week starts ${weekStart === 1 ? "Monday" : "Sunday"} · Rest ${fmtClock(rest)} · ${THEME_LABELS[theme]} theme`;
-  const bodySummary = [h > 0 ? `${h} cm` : null, num(weight) > 0 ? `${num(weight)} ${unit}` : null, b > 0 ? `BMI ${b}` : null]
+  const bodySummary = [h > 0 ? (unit === "lb" ? `${cmToFtIn(h).ft} ft ${cmToFtIn(h).inches} in` : `${h} cm`) : null, num(weight) > 0 ? `${num(weight)} ${unit}` : null, b > 0 ? `BMI ${b}` : null]
     .filter(Boolean)
     .join(" · ");
 
@@ -163,19 +194,48 @@ export default function ProfilePage() {
           <div className="grid grid-cols-2 gap-3 px-3.5 py-2">
             <label className="block" data-testid="body-height">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-muted">Height</span>
-              <span className="flex min-h-11 items-center" data-testid="height-hit">
-                <span className="field-compact flex w-24 items-center gap-1 px-2! py-1! focus-within:border-accent">
-                  <input
-                    className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
-                    inputMode="decimal"
-                    placeholder="175"
-                    aria-label="Height (cm)"
-                    value={height}
-                    onChange={(e) => setHeight(e.target.value)}
-                    onBlur={commitHeight}
-                  />
-                  <span className="shrink-0 whitespace-nowrap text-sm text-muted">cm</span>
-                </span>
+              <span className="flex min-h-11 items-center gap-1.5" data-testid="height-hit">
+                {unit === "lb" ? (
+                  <>
+                    <span className="field-compact flex w-[4.25rem] items-center gap-1 px-2! py-1! focus-within:border-accent">
+                      <input
+                        className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                        inputMode="numeric"
+                        placeholder="5"
+                        aria-label="Height (ft)"
+                        value={heightFt}
+                        onChange={(e) => setHeightFt(e.target.value)}
+                        onBlur={commitHeight}
+                      />
+                      <span className="shrink-0 whitespace-nowrap text-sm text-muted">ft</span>
+                    </span>
+                    <span className="field-compact flex w-[4.25rem] items-center gap-1 px-2! py-1! focus-within:border-accent">
+                      <input
+                        className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                        inputMode="decimal"
+                        placeholder="9"
+                        aria-label="Height (in)"
+                        value={heightIn}
+                        onChange={(e) => setHeightIn(e.target.value)}
+                        onBlur={commitHeight}
+                      />
+                      <span className="shrink-0 whitespace-nowrap text-sm text-muted">in</span>
+                    </span>
+                  </>
+                ) : (
+                  <span className="field-compact flex w-24 items-center gap-1 px-2! py-1! focus-within:border-accent">
+                    <input
+                      className="min-w-0 flex-1 bg-transparent text-right text-base outline-none"
+                      inputMode="decimal"
+                      placeholder="175"
+                      aria-label="Height (cm)"
+                      value={height}
+                      onChange={(e) => setHeight(e.target.value)}
+                      onBlur={commitHeight}
+                    />
+                    <span className="shrink-0 whitespace-nowrap text-sm text-muted">cm</span>
+                  </span>
+                )}
               </span>
             </label>
             <label className="block" data-testid="body-weight">
@@ -302,11 +362,7 @@ export default function ProfilePage() {
       {supabaseConfigured && signedIn && (
         <button
           className="btn-ghost w-full text-bad"
-          onClick={async () => {
-            await supabaseBrowser().auth.signOut();
-            router.replace("/login");
-            router.refresh();
-          }}
+          onClick={signOut}
         >
           Sign out
         </button>
@@ -314,14 +370,5 @@ export default function ProfilePage() {
       </>
       )}
     </>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="block text-xs text-muted mb-1">{label}</span>
-      {children}
-    </label>
   );
 }

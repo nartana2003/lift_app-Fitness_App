@@ -22,7 +22,12 @@ export const DISMISSED_KEY = "outbox:dismissed";
 export const RECENT_DELETES_KEY = "outbox:deleted";
 
 /** True when nothing on this device still waits for the server (safe to hand to another account). */
-async function nothingUnsent(): Promise<boolean> {
+export function nothingUnsent(): Promise<boolean> {
+  // One read snapshot (joins the parent transaction in claimOwner and takeOver), so a retry landing mid-check cannot hide an item.
+  return db.transaction("r", [db.meta, db.outbox, db.photos], readNothingUnsent);
+}
+
+async function readNothingUnsent(): Promise<boolean> {
   if ((await db.outbox.count()) > 0) return false;
   const dead = (await db.meta.get(DEAD_KEY))?.value;
   if (Array.isArray(dead) && dead.length) return false;
