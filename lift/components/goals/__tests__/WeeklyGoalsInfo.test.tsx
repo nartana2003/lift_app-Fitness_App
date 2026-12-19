@@ -66,11 +66,11 @@ describe("Weekly goals info popover", () => {
     expect(btn).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("has an Edit pill that still goes to the goals on Profile", () => {
+  it("has an Edit pill that goes to the goals on Coach", () => {
     renderCard();
     const edit = screen.getByRole("link", { name: "Edit weekly goals" });
     expect(edit).toHaveTextContent(/^Edit$/);
-    expect(edit).toHaveAttribute("href", "/profile");
+    expect(edit).toHaveAttribute("href", "/coach?open=goals");
     expect(edit).toHaveClass("rounded-full", "bg-surface-2");
     expect(screen.queryByText("Edit goals")).not.toBeInTheDocument();
   });

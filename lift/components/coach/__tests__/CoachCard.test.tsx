@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { db } from "@/lib/offline/db";
 import { goalsFingerprint, saveGoals } from "@/lib/goals";
 import { saveSplit } from "@/lib/splits";
-import { builtForSummary, CoachCard, OPEN_OPTIMISE, OPTIMISE_HREF } from "../CoachCard";
+import { builtForSummary, CoachCard, GOALS_HREF, OPEN_GOALS, OPEN_OPTIMISE, OPTIMISE_HREF } from "../CoachCard";
 
 let search = new URLSearchParams();
 vi.mock("next/navigation", () => ({
@@ -114,5 +114,20 @@ describe("Coach page open=optimise", () => {
   it("keeps Optimise collapsed without the query", () => {
     render(<CoachPage />);
     expect(screen.getByRole("button", { name: /^Optimise/ })).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("Coach page open=goals", () => {
+  it("opens the Goals card when the query asks for it (Weekly goals Edit pill)", () => {
+    expect(GOALS_HREF).toBe("/coach?open=goals");
+    search = new URLSearchParams({ open: OPEN_GOALS });
+    render(<CoachPage />);
+    expect(screen.getByRole("button", { name: /^Goals/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /^Optimise/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps Goals collapsed without the query", () => {
+    render(<CoachPage />);
+    expect(screen.getByRole("button", { name: /^Goals/ })).toHaveAttribute("aria-expanded", "false");
   });
 });
