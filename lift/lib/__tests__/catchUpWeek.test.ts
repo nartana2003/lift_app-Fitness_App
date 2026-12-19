@@ -177,7 +177,8 @@ describe("reconcilePlan", () => {
     const out = reconcilePlan(saved, fresh([item("bench", WED, 4)]), none);
     expect(out.changed).toBe(true);
     expect(out.additions).toEqual([item("bench", WED, 3), item("fly", THU, 1)]);
-    expect(out.trainingDays).toEqual([WED, THU, FRI]);
+    // Friday has nothing left on it, so it drops off.
+    expect(out.trainingDays).toEqual([WED, THU]);
     expect(out.unmet).toEqual([]);
   });
 
@@ -228,8 +229,9 @@ describe("reconcilePlan", () => {
     const out = reconcilePlan(saved, fresh([back("row", FRI, 2)]), (a) => a.exercise_id === "bench");
     // Bench is added (part of the day's routine now), so Row may join.
     expect(out.additions.map((a) => a.exercise_id)).toEqual(["bench", "row"]);
-    const blocked = reconcilePlan({ trainingDays: [FRI], additions: [item("dip", FRI, 1)] }, fresh([item("dip", FRI, 1), back("row", FRI, 4)]), none);
-    expect(blocked.additions.map((a) => a.exercise_id)).toEqual(["dip", "row"]);
+    const room = reconcilePlan({ trainingDays: [FRI], additions: [item("dip", FRI, 1)] }, fresh([item("dip", FRI, 1), back("row", FRI, 4)]), none);
+    // The fresh plan puts two new exercises on Friday, so Row joins the saved Dip.
+    expect(room.additions.map((a) => a.exercise_id)).toEqual(["dip", "row"]);
     const full = reconcilePlan({ trainingDays: [FRI], additions: [item("dip", FRI, 1)] }, fresh([back("row", FRI, 4)], [FRI], [{ muscle: "Chest", sets: 1 }]), none);
     // The fresh plan puts one new exercise on Friday and the saved Dip already takes that place.
     expect(full.additions).toEqual([item("dip", FRI, 1)]);
@@ -247,10 +249,24 @@ describe("reconcilePlan", () => {
     const twoDays = reconcilePlan(saved, fresh([item("bench", WED), back("row", THU)], [WED, THU]), none);
     expect(twoDays.trainingDays).toEqual([WED, THU]);
     expect(twoDays.additions).toEqual([item("bench", WED), back("row", THU)]);
-    const oneDay = reconcilePlan(saved, fresh([back("row", THU)], [THU]), none);
+    const oneDay = reconcilePlan(saved, fresh([back("row", THU)], [THU], [{ muscle: "Chest", sets: 3 }]), none);
     expect(oneDay.trainingDays).toEqual([WED]);
-    expect(oneDay.additions).toEqual([]);
+    expect(oneDay.additions).toEqual([item("bench", WED)]);
     expect(oneDay.unmet).toEqual([{ muscle: "Back", sets: 3 }]);
+  });
+
+  it("tops up a suggestion swapped to the fresh plan's exercise instead of listing it twice", () => {
+    const saved = { trainingDays: [FRI], additions: [back("row", FRI, 2)] };
+    const out = reconcilePlan(saved, fresh([back("pulldown", FRI, 4)]), none, { [`${FRI}|row`]: "pulldown" });
+    expect(out.additions).toEqual([back("row", FRI, 4)]);
+  });
+
+  it("lets a top-up use a day freed by a trim, since an emptied day no longer counts", () => {
+    const saved = { trainingDays: [WED, THU], additions: [item("bench", WED), item("fly", THU)] };
+    // Chest needs only 3 now (Thursday empties), and Back 3 on Friday: still two days in all.
+    const out = reconcilePlan(saved, fresh([item("bench", WED), back("row", FRI)], [WED, FRI]), none);
+    expect(out.trainingDays).toEqual([WED, FRI]);
+    expect(out.additions).toEqual([item("bench", WED), back("row", FRI)]);
   });
 
   it("keeps the saved plan's object untouched", () => {

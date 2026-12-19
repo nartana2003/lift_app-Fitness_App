@@ -40,6 +40,8 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
   // True while an add is being saved, so the plan stays put until it is done.
   const [adding, setAdding] = useState(false);
+  // The plan's days when the add started: they key the plan while it is saved, so it never starts over mid-add.
+  const [addingKey, setAddingKey] = useState<string | null>(null);
   // Whether a workout is in progress, and this week's saved plan: its swaps, what Catch up added on
   // each day and what is in already (null when nothing was added or swapped this week).
   const inProgress = useLiveQuery(async () => !!(await getActive()), []);
@@ -97,7 +99,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     const pick = week?.swaps[swapKey(a.date, a.exercise_id)];
     return savedDone(swapKey(a.date, a.exercise_id)) || (!!pick && savedDone(`${swapKey(a.date, pick)}|${a.exercise_id}`));
   };
-  const reconciled = plan && live ? reconcilePlan(live, plan, addedAlready) : null;
+  const reconciled = plan && live ? reconcilePlan(live, plan, addedAlready, week?.swaps) : null;
   const saved = reconciled ?? live;
   const savedLeft = !!saved && applySwaps(saved.additions, week?.swaps ?? {}).some((a) => !addParts(a).every((p) => savedDone(p.key)));
   // Nothing left to add in the saved plan (its days passed, were trained or skipped, or all is added):
@@ -173,14 +175,17 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
             </Link>
           ) : (
             <CatchUpPlan
-              key={shown.trainingDays.join()}
+              key={addingKey ?? shown.trainingDays.join()}
               plan={shown}
               fresh={!useSaved}
               reconciled={useSaved && !!reconciled?.changed}
               swaps={swaps}
               savedDone={useSaved ? savedDone : () => false}
               week={from}
-              onAdding={setAdding}
+              onAdding={(on) => {
+                setAddingKey(on ? shown.trainingDays.join() : null);
+                setAdding(on);
+              }}
               get={get}
             />
           )}

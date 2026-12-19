@@ -773,6 +773,37 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 3", "Back 3"]);
   });
 
+  it("keeps a saved plan as it is while nothing behind it changed, even where a new plan would differ", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 3 } });
+    await planGymDay();
+    await planGymDay(FRI);
+    await savePlan(MON, { trainingDays: [WED, FRI], additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 3, reason: "", in_routine: false, also: [] }] });
+    await renderCard();
+    expect(within(day(FRI)).getByText("3 sets · Chest")).toBeInTheDocument();
+    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.getAttribute("aria-label"))).toEqual([short(FRI)]);
+  });
+
+  it("an add over several days keeps its Added marks while each day's sets change what is behind", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 6, Back: 3 } });
+    await planGymDay();
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [WED, FRI],
+      additions: [
+        { exercise_id: "bench", muscle: "Chest", date: WED, sets: 3, reason: "", in_routine: false, also: [] },
+        { exercise_id: "bench", muscle: "Chest", date: FRI, sets: 3, reason: "", in_routine: false, also: [] },
+        { exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "", in_routine: false, also: [] },
+      ],
+    });
+    await renderCard();
+    fireEvent.click(screen.getByRole("button", { name: "Add all to my week" }));
+    // Every day ends up added and Catch up hides, with nothing re-planned on the way.
+    await waitFor(async () => expect((await db.catch_up_weeks.get(MON))!.data.done).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument());
+    const saved = (await db.catch_up_weeks.get(MON))!.data.plan!;
+    expect(saved.additions.map((a) => [a.date, a.exercise_id, a.sets])).toEqual([[WED, "bench", 3], [FRI, "bench", 3], [FRI, "row", 3]]);
+  });
+
   it("trims a saved suggestion once its muscle was trained on another day, so it is not overshot", async () => {
     await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 6, Back: 3 } });
     await planGymDay(FRI);

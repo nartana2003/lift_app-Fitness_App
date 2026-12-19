@@ -19,6 +19,7 @@ import { supabaseBrowser } from "./supabase/client";
 import { nextRenameTime } from "./renames";
 import { CATCH_UP_ADDED_KEY, CATCH_UP_SUFFIX, isCatchUpRoutine, MAX_SETS, type CatchUpAddition } from "./catchUp";
 import type { MuscleGroup } from "./muscles";
+import { swapKey, type Swaps } from "./catchUpSwaps";
 import { deleteRoutine, getRoutine, updateRoutine, type Routine } from "./routines";
 import { dayKey } from "./planner";
 import { getSettings } from "./settings";
@@ -253,13 +254,15 @@ type PlanParts = { trainingDays: string[]; additions: CatchUpAddition[] };
  *   on days the fresh plan uses, never past what the fresh plan puts on that day.
  *   A new day is only used while the plan stays within the fresh plan's day count.
  * Untouched suggestions keep their day and exercise, so swaps and Added marks still
- * apply. `changed` tells whether anything moved; `unmet` is what is still behind
+ * apply (a suggestion swapped to the fresh plan's exercise takes its top-up). Days left
+ * with nothing on them drop off. `changed` tells whether anything moved; `unmet` is what is still behind
  * that the reconciled plan does not cover.
  */
 export function reconcilePlan(
   saved: PlanParts,
   fresh: PlanParts & { unmet: { muscle: MuscleGroup; sets: number }[] },
   isDone: (a: CatchUpAddition) => boolean,
+  swaps: Swaps = {},
 ): PlanParts & { unmet: { muscle: MuscleGroup; sets: number }[]; changed: boolean } {
   let items = saved.additions.map((a) => ({ ...a, also: [...a.also] }));
   const done = new Set(items.filter((a) => isDone(a)));
@@ -285,7 +288,7 @@ export function reconcilePlan(
   items = items.filter((a) => a.sets > 0);
 
   // Missed days: top up from the fresh plan's suggestions for the muscle.
-  const days = new Set(saved.trainingDays);
+  const days = new Set(saved.trainingDays.filter((d) => items.some((a) => a.date === d)));
   const setsOf = (list: CatchUpAddition[]) => list.reduce((n, a) => n + a.sets, 0);
   const pendingOn = (d: string) => items.filter((a) => a.date === d && !done.has(a));
   const freshOn = (d: string) => fresh.additions.filter((a) => a.date === d);
@@ -296,7 +299,7 @@ export function reconcilePlan(
       if (f.muscle !== m) continue;
       if (!days.has(f.date) && days.size >= fresh.trainingDays.length) continue;
       const room = setsOf(freshOn(f.date)) - setsOf(pendingOn(f.date));
-      const twin = items.find((a) => a.date === f.date && a.exercise_id === f.exercise_id);
+      const twin = items.find((a) => a.date === f.date && (a.exercise_id === f.exercise_id || swaps[swapKey(a.date, a.exercise_id)] === f.exercise_id));
       // Already added there: its Added mark would cover the new sets too.
       if (twin && done.has(twin)) continue;
       const gave = Math.min(short, f.sets, room, twin ? MAX_SETS - twin.sets : Infinity);
