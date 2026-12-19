@@ -704,7 +704,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     vi.setSystemTime(new Date(2026, 9, 15, 12));
     render(<WeeklyGoalsCard workouts={[]} />);
     await screen.findByRole("list", { name: "Catch-up plan" });
-    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.getAttribute("aria-label"))).toEqual(days.slice(1));
+    // Wednesday passed without a workout, so the saved days stay and its sets are planned again on Thursday.
+    expect(within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).map((li) => li.getAttribute("aria-label"))).toEqual([short("2026-10-15"), ...days.slice(1)]);
   });
 
   it("plans afresh when every day of the saved plan was skipped, instead of going quiet", async () => {
@@ -754,7 +755,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(day(WED)).queryByText("Added")).not.toBeInTheDocument();
   });
 
-  it("the bars and Didn't fit follow the saved plan, not a new one", async () => {
+  it("the bars and Didn't fit follow the saved plan, brought up to date with what is still behind", async () => {
     await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 10, Back: 5 } });
     await planGymDay(FRI);
     await savePlan(MON, {
@@ -763,9 +764,63 @@ describe("WeeklyGoalsCard catch-up plan", () => {
       unmet: [{ muscle: "Back", sets: 5 }],
     });
     await renderCard();
-    expect(screen.getByLabelText("0 of 10 done, 4 more projected")).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^0 of 5 done/)).not.toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Back 5"]);
+    // The saved suggestion stays as it was; the sets it leaves behind are planned on the days the week still has.
+    expect(within(day(FRI)).getByText("4 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("3 sets · Chest")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("2 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 10 done, 7 more projected")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 5 done, 2 more projected")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 3", "Back 3"]);
+  });
+
+  it("trims a saved suggestion once its muscle was trained on another day, so it is not overshot", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 6, Back: 3 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [
+        { exercise_id: "bench", muscle: "Chest", date: FRI, sets: 6, reason: "", in_routine: false, also: [] },
+        { exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "", in_routine: false, also: [] },
+      ],
+    });
+    const sets = (n: number) => Array.from({ length: n }, () => ({ reps: 8, weight: 60, is_warmup: false }));
+    // Four Chest sets logged on Tuesday: only two are still behind.
+    await renderCard([{ ...workoutOn(TUE), exercises: [{ exercise_id: "bench", sets: sets(4) }] }]);
+    expect(within(day(FRI)).getByText("2 sets · Chest")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("3 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("4 of 6 done, 2 more projected")).toBeInTheDocument();
+    cleanup();
+    // Chest met on Tuesday: its suggestion goes, the Back one stays as it was.
+    await renderCard([{ ...workoutOn(TUE), exercises: [{ exercise_id: "bench", sets: sets(6) }] }]);
+    expect(within(day(FRI)).queryByText(/Chest$/)).not.toBeInTheDocument();
+    expect(within(day(FRI)).getByText("3 sets · Back")).toBeInTheDocument();
+  });
+
+  it("plans a skipped day's sets again on the days left, and saves that plan at the next add", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 3, Back: 3 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [THU, FRI],
+      additions: [
+        { exercise_id: "bench", muscle: "Chest", date: THU, sets: 3, reason: "", in_routine: false, also: [] },
+        { exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "", in_routine: false, also: [] },
+      ],
+    });
+    await db.planned_days.add({ id: "row-thu", date: THU, routine_id: null, status: "skipped", workout_id: null, skip_reason: "busy", skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
+    await renderCard();
+    expect(within(plan()).queryByRole("listitem", { name: short(THU) })).not.toBeInTheDocument();
+    // Friday keeps its Back sets; the 3 Chest sets Thursday was for are planned again.
+    expect(within(day(FRI)).getByText("3 sets · Back")).toBeInTheDocument();
+    // Both Chest and Back show their 3 sets as planned.
+    expect(screen.getAllByLabelText("0 of 3 done, 3 more projected")).toHaveLength(2);
+    const chestDay = within(plan()).getAllByRole("listitem", { name: /^\w{3}$/ }).find((li) => within(li).queryByText("3 sets · Chest"));
+    expect(chestDay).toBeDefined();
+    // Adding saves the plan as it is now, with the Back suggestion as it was.
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await waitFor(async () => expect((await db.catch_up_weeks.get(MON))!.data.done.length).toBeGreaterThan(0));
+    const saved = (await db.catch_up_weeks.get(MON))!.data.plan!;
+    expect(saved.additions.some((a) => a.muscle === "Chest" && a.date !== THU && a.sets === 3)).toBe(true);
+    expect(saved.additions).toContainEqual(expect.objectContaining({ exercise_id: "row", date: FRI, sets: 3 }));
   });
 
   it("records added sets per day, carries them over to a later copy, and frees them when the day is re-planned", async () => {
