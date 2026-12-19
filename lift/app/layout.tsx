@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
+import { RestTimerAlerts } from "@/components/RestTimerAlerts";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { themeInitScript } from "@/lib/theme";
 
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={`${inter.variable} font-sans antialiased`}>
         {children}
         <RegisterSW />
+        <RestTimerAlerts />
         <ConfirmDialogHost />
       </body>
     </html>

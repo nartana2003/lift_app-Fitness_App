@@ -1,5 +1,5 @@
 // Data helpers for the history cards on Home (Lyfta-style feed).
-import { applySet, bestsFromHistory, e1rm, emptyBests, prsForNewSets, type AnyPrType, type Bests, type SetLike } from "./prs";
+import { applySet, bestsFromHistory, e1rm, emptyBests, mostRepsAtOrAbove, prsForNewSets, type AnyPrType, type Bests, type SetLike } from "./prs";
 import { isCardioSet, pace } from "./cardio";
 
 export type FeedWorkout = {
@@ -73,7 +73,7 @@ export function recordGainsBySet(workouts: (FeedWorkout & { exercises: { id: str
           if (working) vol += s.reps * s.weight;
           const by: Record<AnyPrType, number> = {
             weight: s.weight - b.weight,
-            reps: s.reps - (b.repsAtWeight[String(s.weight)] ?? 0),
+            reps: s.reps - (mostRepsAtOrAbove(b, s.weight) ?? 0),
             e1rm: e1rm(s.weight, s.reps, s.rir) - b.e1rm,
             volume: vol - b.volume,
             duration: (s.duration_sec ?? 0) - (b.duration ?? 0),

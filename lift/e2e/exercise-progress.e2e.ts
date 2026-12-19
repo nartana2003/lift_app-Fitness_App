@@ -36,6 +36,40 @@ async function seed(page: Page, logs: { id: string; sessions: [number, [number, 
   }, logs);
 }
 
+const RUN = "Running_Treadmill";
+
+/** Logs cardio sessions into IndexedDB: [daysAgo, [duration_sec, distance_km][]]. */
+async function seedCardio(page: Page, id: string, sessions: [number, [number, number][]][]) {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === "lift"))).toBe(true);
+  await page.evaluate(
+    async ({ id, sessions }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open("lift");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      const tx = db.transaction(["workouts", "workout_exercises", "sets"], "readwrite");
+      sessions.forEach(([days, sets], n) => {
+        const at = new Date(Date.now() - days * 864e5).toISOString();
+        const w = `e2e-${id}-${n}`;
+        tx.objectStore("workouts").put({ id: w, started_at: at, ended_at: at, notes: null, routine_id: null });
+        tx.objectStore("workout_exercises").put({ id: `${w}-e`, workout_id: w, exercise_id: id, position: 0 });
+        sets.forEach(([duration_sec, distance_km], i) =>
+          tx.objectStore("sets").put({ id: `${w}-s${i}`, workout_exercise_id: `${w}-e`, set_no: i + 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: at, duration_sec, distance_km }),
+        );
+      });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { id, sessions },
+  );
+}
+
 const LOGS = [
   // Weighted: one session two months ago (outside 1 month, inside 3 months) and one last week.
   { id: BENCH, sessions: [[60, [[10, 50]]], [7, [[8, 65]]]] as [number, [number, number, boolean?][]][] },
@@ -110,4 +144,32 @@ test("an exercise never logged shows the note and no View progress button", asyn
   await page.waitForLoadState("networkidle");
   await expect(page.getByText("You haven't logged this exercise yet.")).toBeVisible();
   await expect(page.getByRole("button", { name: "View progress" })).toHaveCount(0);
+});
+
+test("a cardio exercise charts Distance, Time and Pace", async ({ page }) => {
+  // 30 min for 5 km (6:00 /km) three weeks ago, then 29 min for 6 km (4:50 /km) last week.
+  await seedCardio(page, RUN, [[21, [[1800, 5]]], [7, [[1740, 6]]]]);
+  await page.goto(`/exercises/${RUN}`);
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "View progress" }).click();
+  const sheet = page.locator(".card", { has: page.getByRole("heading", { name: /Running.* — Progress/ }) });
+  await expect(sheet.getByText("Most reps in one set")).toHaveCount(0);
+  for (const name of ["Est. Strength", "Weight", "Volume"]) await expect(sheet.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(sheet.getByRole("combobox")).toHaveValue("3m");
+
+  // Distance is the default.
+  await expect(stat(sheet, "Latest")).toHaveText("6 km");
+  await expect(stat(sheet, "Best")).toHaveText("6 km");
+  await expect(stat(sheet, "Change")).toHaveText("+1 km");
+
+  await sheet.getByRole("button", { name: "Time", exact: true }).click();
+  await expect(stat(sheet, "Latest")).toHaveText("29 min");
+  await expect(stat(sheet, "Best")).toHaveText("30 min");
+  await expect(stat(sheet, "Change")).toHaveText("-1 min");
+
+  // Pace: lower is better, so Best is the fastest.
+  await sheet.getByRole("button", { name: "Pace", exact: true }).click();
+  await expect(stat(sheet, "Latest")).toHaveText("4:50 /km");
+  await expect(stat(sheet, "Best")).toHaveText("4:50 /km");
+  await expect(stat(sheet, "Change")).toHaveText("-1:10 /km");
 });

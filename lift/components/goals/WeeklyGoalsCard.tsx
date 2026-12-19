@@ -19,9 +19,11 @@ import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines 
 import { bigFirst, CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, usedByDay, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
 import { addParts, applySwaps, loadOpenDays, rememberScroll, restoreScroll, saveOpenDays, swapKey, type AddPart } from "@/lib/catchUpSwaps";
-import { addedStands, clearPlanStash, copyExercises, livePlan, markDone, recordAdded, savePlan, stashPlan } from "@/lib/catchUpWeek";
+import { addedStands, clearPlanStash, copyExercises, livePlan, markDone, reconcilePlan, recordAdded, savePlan, stashPlan } from "@/lib/catchUpWeek";
 import type { Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
+import { MuscleHistorySheet } from "./MuscleHistorySheet";
+import { GOALS_HREF } from "../coach/CoachCard";
 
 /**
  * Done vs target sets per muscle, following the Progress Week/Month toggle. Week adds the
@@ -38,13 +40,18 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const routines = useLiveQuery(() => listRoutines(), []);
   const from = dayKey(startOfWeek(new Date(), weekStart));
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
-  // Set once an add starts, so the plan stays (with its Added ticks) while it is being saved.
+  // True while an add is being saved, so the plan stays put until it is done.
   const [adding, setAdding] = useState(false);
+  // The plan's days when the add started: they key the plan while it is saved, so it never starts over mid-add.
+  const [addingKey, setAddingKey] = useState<string | null>(null);
   // Whether a workout is in progress, and this week's saved plan: its swaps, what Catch up added on
   // each day and what is in already (null when nothing was added or swapped this week).
   const inProgress = useLiveQuery(async () => !!(await getActive()), []);
   const week = useLiveQuery(async () => (await db.catch_up_weeks.get(from))?.data ?? null, [from]);
   const ready = !!preferred && !!equipment && !!routines && !!planned && inProgress !== undefined && week !== undefined;
+
+  // The muscle whose past weeks are open in the sheet.
+  const [history, setHistory] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const now = new Date();
@@ -87,16 +94,24 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     // as added (isAdded), so counting them would move the same sets to other days.
     used: usedByDay(week?.added ?? {}, planned ?? []),
   });
-  // Once saved, the plan stays put for the week: only days that passed or were trained drop off.
+  // Once saved, the plan keeps its days and exercises for the week: days that passed or were trained
+  // drop off, and it is brought in line with what is still behind (reconcilePlan): sets a muscle got
+  // elsewhere since are trimmed, and sets of a missed day are planned again.
   // An Added mark counts while what Catch up put on that day is still planned there.
-  const saved = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart)) : null;
+  const live = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart)) : null;
   const savedDone = (key: string) => !!week?.done.includes(key) && addedStands(week, planned ?? [], key.slice(0, 10));
+  const addedAlready = (a: { date: string; exercise_id: string }) => {
+    const pick = week?.swaps[swapKey(a.date, a.exercise_id)];
+    return savedDone(swapKey(a.date, a.exercise_id)) || (!!pick && savedDone(`${swapKey(a.date, pick)}|${a.exercise_id}`));
+  };
+  const reconciled = plan && live ? reconcilePlan(live, plan, addedAlready, week?.swaps) : null;
+  const saved = reconciled ?? live;
   const savedLeft = !!saved && applySwaps(saved.additions, week?.swaps ?? {}).some((a) => !addParts(a).every((p) => savedDone(p.key)));
   // Nothing left to add in the saved plan (its days passed, were trained or skipped, or all is added):
   // the week is planned afresh, so Catch up never goes quiet while sets are still behind.
-  // In the visit that added the last of it, the saved plan stays with its ticks.
+  // Once the last of it is added, Catch up hides (the bars show the added sets as planned).
   const useSaved = !!saved && saved.additions.length > 0 && (savedLeft || adding);
-  const shown = plan && useSaved ? { ...plan, ...saved, unmet: (week?.plan?.unmet as CatchUpPlanData["unmet"] | undefined) ?? plan.unmet } : plan;
+  const shown = plan && useSaved ? { ...plan, ...saved, unmet: reconciled?.unmet ?? (week?.plan?.unmet as CatchUpPlanData["unmet"] | undefined) ?? plan.unmet } : plan;
   // Swaps name the saved plan's suggestions; a plan made afresh starts without them (older swaps
   // kept without a plan still apply).
   const swaps: Swaps = useSaved || !week?.plan ? (week?.swaps ?? {}) : {};
@@ -125,7 +140,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
             {!month && ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left this week`}
           </p>
         </div>
-        <Link href="/profile" className={EDIT_PILL} aria-label={month ? "Edit monthly goals" : "Edit weekly goals"}>
+        <Link href={GOALS_HREF} className={EDIT_PILL} aria-label={month ? "Edit monthly goals" : "Edit weekly goals"}>
           Edit
         </Link>
       </div>
@@ -143,9 +158,10 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
         </p>
       )}
 
-      <ul className="space-y-2">
+      <p className="text-xs text-muted mb-1">Tap a muscle to see past weeks</p>
+      <ul className="space-y-0.5">
         {rows.map((r) => (
-          <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} />
+          <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} onOpen={() => setHistory(r.muscle)} />
         ))}
       </ul>
 
@@ -165,19 +181,34 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
             </Link>
           ) : (
             <CatchUpPlan
-              key={shown.trainingDays.join()}
+              key={addingKey ?? shown.trainingDays.join()}
               plan={shown}
               fresh={!useSaved}
+              reconciled={useSaved && !!reconciled?.changed}
               swaps={swaps}
               savedDone={useSaved ? savedDone : () => false}
               week={from}
-              onAdd={() => setAdding(true)}
+              onAdding={(on) => {
+                setAddingKey(on ? shown.trainingDays.join() : null);
+                setAdding(on);
+              }}
               get={get}
             />
           )}
         </>
       )}
       {shown && ready && !shown.noSessionsLeft && !emptyWeek && shown.unmet.length > 0 && <DidNotFit items={shown.unmet} />}
+      {history && (
+        <MuscleHistorySheet
+          muscle={history}
+          target={allTargets(goals)[history as MuscleGroup] ?? 0}
+          workouts={workouts}
+          planned={projected.get(history) ?? 0}
+          weekStart={weekStart}
+          muscleOf={get}
+          onClose={() => setHistory(null)}
+        />
+      )}
     </section>
   );
 }
@@ -228,31 +259,36 @@ function GoalsInfo({ month }: { month: boolean }) {
 
 const HATCH = { backgroundImage: "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px)" };
 
-function GoalRow({ row, focus, projected }: { row: GoalProgress; focus: boolean; projected: number }) {
+function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: boolean; projected: number; onOpen: () => void }) {
   const target = Math.max(1, row.target);
   const pct = Math.min(100, (row.done / target) * 100);
   // Only the part of the projection that fits under the target is drawn.
   const ahead = Math.min(Math.max(0, projected), Math.max(0, target - row.done));
   const aheadPct = (ahead / target) * 100;
   return (
-    <li className="flex items-center gap-2 text-sm">
-      <span className="w-28 shrink-0 truncate">
-        {row.muscle}
-        {focus && <span className="text-muted"> ★</span>}
-      </span>
-      <span
-        className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
-        aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
-      >
-        {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+    <li>
+      <button type="button" onClick={onOpen} aria-label={`${row.muscle} history`} className="flex w-[calc(100%+1rem)] min-h-11 items-center gap-2 rounded-xl px-2 -mx-2 text-sm text-left active:bg-surface-2">
+        <span className="w-28 shrink-0 truncate">
+          {row.muscle}
+          {focus && <span className="text-muted"> ★</span>}
+        </span>
         <span
-          className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
-          style={{ width: `${pct}%` }}
-        />
-      </span>
-      <span className="w-14 text-right text-xs text-muted tabular-nums">
-        {fmtSets(row.done)}/{row.target}
-      </span>
+          className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
+          aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
+        >
+          {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+          <span
+            className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
+            style={{ width: `${pct}%` }}
+          />
+        </span>
+        <span className="w-14 text-right text-xs text-muted tabular-nums">
+          {fmtSets(row.done)}/{row.target}
+        </span>
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
     </li>
   );
 }
@@ -341,19 +377,23 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
  * device. `fresh`: the plan is not the saved one (none yet, or nothing left of it),
  * so the first add or pick saves it in place of the old one.
  */
-function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
+function CatchUpPlan({ plan, fresh, reconciled, swaps, savedDone, week, onAdding, get }: {
   plan: CatchUpPlanData;
   fresh: boolean;
+  /** The saved plan was brought up to date (reconcilePlan), so the first add or pick saves it as it is now. */
+  reconciled: boolean;
   /** Exercises picked on the Exercises tab to replace a suggestion. */
   swaps: Swaps;
   /** Whether a part is marked added in the saved week (and that day still stands). */
   savedDone: (key: string) => boolean;
   week: string;
-  onAdd: () => void;
+  /** Told when an add starts and when it is done. */
+  onAdding: (adding: boolean) => void;
   get: (id: string) => Exercise | undefined;
 }) {
   const nameOf = (id: string) => get(id)?.name ?? id;
-  // The plan as first shown here, kept until the saved one arrives so a first add never reshuffles it.
+  // The plan as shown when an add starts, kept while the add is saved (and for a fresh plan until the
+  // saved one arrives), so an add never reshuffles it.
   const [frozen, setFrozen] = useState<CatchUpPlanData | null>(null);
   // Parts added in this visit; the saved ones come with the week.
   const [done, setDone] = useState<Set<string>>(new Set());
@@ -374,7 +414,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
     clearPlanStash();
   }, []);
 
-  const base = fresh ? (frozen ?? plan) : plan;
+  const base = fresh || busy ? (frozen ?? plan) : plan;
   // A swap can change an exercise's kind, so compound ones are put first again after it.
   const shown = { ...base, additions: bigFirst(applySwaps(base.additions, swaps), get) };
   const todayKey = dayKey(new Date());
@@ -391,14 +431,14 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
   const left = (g: { items: GapAddition[] }) => g.items.filter((a) => !isDone(a));
   const sets = shown.additions.reduce((n, a) => n + a.sets, 0);
 
-  /** Adds the given exercises, one day at a time. The plan is frozen at the first add. */
+  /** Adds the given exercises, one day at a time. The plan is frozen while each add is saved. */
   async function add(batches: { date: string; items: GapAddition[] }[]) {
-    if (!frozen) setFrozen(plan);
-    onAdd();
+    setFrozen(base);
+    onAdding(true);
     setBusy(true);
     try {
       // The suggestions are saved first, so they stay put from here on.
-      await savePlan(week, base, fresh).catch(() => undefined);
+      await savePlan(week, base, fresh, reconciled).catch(() => undefined);
       for (const { date, items } of batches) {
         try {
           // What goes into a workout in progress is remembered on it, so removing it there frees it again.
@@ -416,6 +456,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
       }
     } finally {
       setBusy(false);
+      onAdding(false);
     }
   }
 
@@ -493,7 +534,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
                               onClick={() => {
                                 rememberScroll();
                                 // Kept for this tab only: the plan is saved with the pick, never by just looking.
-                                stashPlan(week, base, fresh);
+                                stashPlan(week, base, fresh, reconciled);
                               }}
                             >
                               <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

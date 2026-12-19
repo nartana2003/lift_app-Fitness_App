@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Start Workout / Resume workout is a floating pill at the bottom right of Home,
+// Start Workout / Workout in progress is a floating pill at the bottom right of Home,
 // just above the tab bar, and stays put while the page scrolls (Lyfta style).
 
 async function home(page: Page) {
@@ -51,15 +51,15 @@ test("the tab bar stays fixed at the very bottom while scrolling long history", 
   }
 });
 
-test("tapping the floating button starts a workout, and Home then floats Resume workout", async ({ page }) => {
+test("tapping the floating button starts a workout, and Home then floats Workout in progress", async ({ page }) => {
   await home(page);
   await page.getByRole("button", { name: "Start Workout" }).click();
   await expect(page).toHaveURL(/\/workout$/);
 
   await home(page);
   await expect(page.getByRole("button", { name: "Start Workout" })).toHaveCount(0);
-  await expectFloatingAboveTabBar(page, "Resume workout", "link", 390);
-  await page.getByRole("link", { name: "Resume workout" }).click();
+  await expectFloatingAboveTabBar(page, "Workout in progress", "link", 390);
+  await page.getByRole("link", { name: "Workout in progress" }).click();
   await expect(page).toHaveURL(/\/workout$/);
 });
 

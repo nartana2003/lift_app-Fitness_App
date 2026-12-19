@@ -359,24 +359,25 @@ describe("ExerciseCard: suggestion tap-to-apply", () => {
     expect(screen.queryByText(/Hit 12 on every set/)).toBeNull();
   });
 
-  it("tapping fills only undone working sets", async () => {
+  it("tapping fills only the working sets, leaving a ticked warm-up as it is", async () => {
     await seedHistory();
     await seedActive([
-      set("warm", { is_warmup: true, weight: 40, reps: 10 }),
-      set("done", { weight: 60, reps: 12, done: true, rir: 2 }),
+      set("warm", { is_warmup: true, weight: 40, reps: 10, done: true }),
+      set("todo0"),
       set("todo1"),
       set("todo2", { weight: 55, reps: 6 }),
     ]);
     renderCard();
+    // A ticked warm-up is not a logged working set: the box and Use stay.
     fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 3×8 @ 62.5kg/ }));
     await waitFor(async () => {
       const s = await liveSets();
+      expect(s[1]).toMatchObject({ weight: 62.5, reps: 8 });
       expect(s[2]).toMatchObject({ weight: 62.5, reps: 8 });
       expect(s[3]).toMatchObject({ weight: 62.5, reps: 8 });
     });
     const s = await liveSets();
-    expect(s[0]).toMatchObject({ weight: 40, reps: 10, is_warmup: true });
-    expect(s[1]).toMatchObject({ weight: 60, reps: 12, done: true });
+    expect(s[0]).toMatchObject({ weight: 40, reps: 10, is_warmup: true, done: true });
     // The inputs reflect the applied values.
     await waitFor(() => {
       const [w, r] = within(rows()[2]).getAllByRole("textbox");
@@ -415,6 +416,32 @@ describe("ExerciseCard: suggestion tap-to-apply", () => {
     await seedActive([set("w", { is_warmup: true })]);
     renderCard();
     expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
+  });
+
+  it("shows no suggestion at all once a working set is done", async () => {
+    await seedHistory();
+    await seedActive([set("a", { weight: 60, reps: 12, done: true, rir: 2 }), set("b"), set("c")]);
+    renderCard();
+    await screen.findByText("Last time: 3×12 @ 60kg");
+    expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull();
+    expect(screen.queryByText("Suggestion")).toBeNull();
+    expect(screen.queryByText(/62\.5kg/)).toBeNull();
+  });
+
+  it("goes once the first set is ticked, and comes back when it is undone", async () => {
+    await seedHistory();
+    await seedActive([set("a", { weight: 60, reps: 10 }), set("b"), set("c")]);
+    renderCard();
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Suggested /)).toBeNull();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Complete set" })[0]);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Use suggestion/ })).toBeNull());
+    expect(screen.queryByText(/62\.5kg/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo set" }));
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×8 @ 62.5kg" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Suggested /)).toBeNull();
   });
 
   it("hides the suggestion once every set is done", async () => {

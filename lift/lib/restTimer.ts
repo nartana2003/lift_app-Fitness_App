@@ -280,4 +280,9 @@ export function useRestTimer() {
   return { timer: s, remaining };
 }
 
+/** True while a rest timer exists (running or showing "rest over"). Does not tick. */
+export function useRestActive(): boolean {
+  return useSyncExternalStore(restTimer.subscribe, () => restTimer.get() !== null, () => false);
+}
+
 export const fmtClock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;

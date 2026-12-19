@@ -15,6 +15,7 @@ vi.mock("@/lib/push/client", () => ({
 
 const { REST_PUSH_NEEDS_NOTIFICATIONS, REST_PUSH_UNAVAILABLE, ReminderSettings } = await import("@/components/ReminderSettings");
 const { RestTimer } = await import("@/components/RestTimer");
+const { RestTimerAlerts } = await import("@/components/RestTimerAlerts");
 const { restTimer } = await import("@/lib/restTimer");
 const { restPushEnabled, setRestPushEnabled } = await import("@/lib/restTimerPushClient");
 const { REST_PUSH_LS, REST_TIMER_URL } = await import("@/lib/restTimerPush");
@@ -80,7 +81,12 @@ describe("RestTimer push hook", () => {
 
   it("schedules when the app hides with a timer running and cancels on return", async () => {
     setRestPushEnabled(true);
-    render(<RestTimer />);
+    render(
+      <>
+        <RestTimerAlerts />
+        <RestTimer />
+      </>,
+    );
     act(() => restTimer.start(90, "Rest"));
     // The in-app timer is unchanged.
     expect(screen.getByText("Skip")).toBeInTheDocument();
@@ -97,8 +103,34 @@ describe("RestTimer push hook", () => {
     expect(fetchCalls[1].init.method).toBe("DELETE");
   });
 
-  it("sends nothing when not opted in or push is unavailable", async () => {
+  it("schedules when the page hides with no RestTimer mounted (Home or any other screen)", async () => {
+    setRestPushEnabled(true);
+    render(<RestTimerAlerts />);
+    act(() => restTimer.start(60, "Rest"));
+    hide("hidden");
+    await waitFor(() => expect(fetchCalls).toHaveLength(1));
+    expect(fetchCalls[0].init.method).toBe("POST");
+    act(() => restTimer.stop());
+    await waitFor(() => expect(fetchCalls).toHaveLength(2));
+    expect(fetchCalls[1].init.method).toBe("DELETE");
+  });
+
+  it("RestTimer no longer registers the push itself", async () => {
+    setRestPushEnabled(true);
     render(<RestTimer />);
+    act(() => restTimer.start(90, "Rest"));
+    hide("hidden");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchCalls).toHaveLength(0);
+  });
+
+  it("sends nothing when not opted in or push is unavailable", async () => {
+    render(
+      <>
+        <RestTimerAlerts />
+        <RestTimer />
+      </>,
+    );
     act(() => restTimer.start(90, "Rest"));
     hide("hidden");
     setRestPushEnabled(true);

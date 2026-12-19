@@ -17,12 +17,15 @@ import { dayKey, getDay } from "@/lib/planner";
 import { addDays, delta, formatDuration, startOfWeek } from "@/lib/stats";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
+import { useRestActive } from "@/lib/restTimer";
 
 const seconds = (w: { started_at: string; ended_at: string | null }) => (Date.parse(w.ended_at!) - Date.parse(w.started_at)) / 1000;
 
 export default function Home() {
   const router = useRouter();
   const { unit, weekStart } = useSettings();
+  // The rest card docks above the tab bar, so the floating buttons move up clear of it.
+  const resting = useRestActive();
   // undefined while loading, null when no workout is running. The floating
   // button waits for the first read, so it never offers Start for a workout
   // that is in progress (a tap there would replace it).
@@ -32,8 +35,8 @@ export default function Home() {
   const startable = routines.filter((r) => !isCatchUpRoutine(r.name));
   const [choosing, setChoosing] = useState(false);
   // Set from the tap until /workout opens. Starting writes the active workout
-  // before the route changes, so without this the button flips to "Resume
-  // workout" mid-start and a second tap starts again or lands on the link.
+  // before the route changes, so without this the button flips to "Workout in
+  // progress" mid-start and a second tap starts again or lands on the link.
   const [starting, setStarting] = useState(false);
   const resume = !!active && !starting;
   async function start(begin: () => Promise<boolean>) {
@@ -106,11 +109,11 @@ export default function Home() {
       {choosing && !resume && <button type="button" aria-label="Close start menu" tabIndex={-1} className="fixed inset-0 z-30 cursor-default bg-black/40" onClick={() => setChoosing(false)} />}
 
       {/* Floating action button above the tab bar, like Lyfta. Extras stack above it. */}
-      <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex w-full max-w-lg -translate-x-1/2 flex-col-reverse items-end gap-2 px-4 pointer-events-none [&>*]:pointer-events-auto">
+      <div className={`fixed ${resting ? "bottom-[calc(10rem+env(safe-area-inset-bottom))]" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"} left-1/2 z-30 flex w-full max-w-lg -translate-x-1/2 flex-col-reverse items-end gap-2 px-4 pointer-events-none [&>*]:pointer-events-auto`}>
         {active === undefined ? null : resume ? (
           <Link href="/workout" className="btn-primary rounded-full px-6 py-4 text-base shadow-lg">
             <PlayIcon />
-            Resume workout
+            Workout in progress
           </Link>
         ) : (
           <>

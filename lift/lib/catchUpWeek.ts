@@ -17,7 +17,9 @@ import { getOwner } from "./offline/owner";
 import { supabaseConfigured } from "./supabase/configured";
 import { supabaseBrowser } from "./supabase/client";
 import { nextRenameTime } from "./renames";
-import { CATCH_UP_ADDED_KEY, CATCH_UP_SUFFIX, isCatchUpRoutine, type CatchUpAddition } from "./catchUp";
+import { CATCH_UP_ADDED_KEY, CATCH_UP_SUFFIX, isCatchUpRoutine, MAX_SETS, type CatchUpAddition } from "./catchUp";
+import type { MuscleGroup } from "./muscles";
+import { swapKey, type Swaps } from "./catchUpSwaps";
 import { deleteRoutine, getRoutine, updateRoutine, type Routine } from "./routines";
 import { dayKey } from "./planner";
 import { getSettings } from "./settings";
@@ -63,10 +65,12 @@ export type PlanToSave = { trainingDays: string[]; additions: CatchUpAddition[];
  * planned afresh because nothing was left of the saved one, which is then replaced,
  * with its swaps and Added marks (they name its suggestions). What was added on each
  * day stays: it counts against each day's allowance and tidies the copies.
+ * `reconciled`: the saved plan brought up to date (reconcilePlan); it replaces the
+ * saved one and keeps its swaps and Added marks, which still name its suggestions.
  */
-function putPlan(d: CatchUpWeekData, plan: PlanToSave, fresh: boolean): boolean {
-  if (d.plan && !fresh) return false;
-  if (d.plan) {
+function putPlan(d: CatchUpWeekData, plan: PlanToSave, fresh: boolean, reconciled = false): boolean {
+  if (d.plan && !fresh && !reconciled) return false;
+  if (d.plan && fresh) {
     d.swaps = {};
     d.done = [];
   }
@@ -78,9 +82,9 @@ function putPlan(d: CatchUpWeekData, plan: PlanToSave, fresh: boolean): boolean 
   return true;
 }
 
-/** Saves the suggestions the first time (or replaces a used-up plan, `fresh`); otherwise keeps the saved ones. */
-export function savePlan(week: string, plan: PlanToSave, fresh = false) {
-  return updateWeek(week, (d) => putPlan(d, plan, fresh));
+/** Saves the suggestions the first time (or replaces a used-up plan, `fresh`, or an out-of-date one, `reconciled`); otherwise keeps the saved ones. */
+export function savePlan(week: string, plan: PlanToSave, fresh = false, reconciled = false) {
+  return updateWeek(week, (d) => putPlan(d, plan, fresh, reconciled));
 }
 
 const STASH_KEY = "lift.catchUpPlanStash";
@@ -89,9 +93,9 @@ const STASH_KEY = "lift.catchUpPlanStash";
  * Keeps the plan on show while the user picks a swap on the Exercises tab (this tab
  * only). Nothing is saved until an exercise is picked, so backing out pins nothing.
  */
-export function stashPlan(week: string, plan: PlanToSave, fresh: boolean) {
+export function stashPlan(week: string, plan: PlanToSave, fresh: boolean, reconciled = false) {
   try {
-    sessionStorage.setItem(STASH_KEY, JSON.stringify({ week, plan, fresh }));
+    sessionStorage.setItem(STASH_KEY, JSON.stringify({ week, plan, fresh, reconciled }));
   } catch {
     // Storage can be unavailable; the swap is then saved without the plan.
   }
@@ -106,13 +110,13 @@ export function clearPlanStash() {
   }
 }
 
-function takeStash(week: string): { plan: PlanToSave; fresh: boolean } | null {
+function takeStash(week: string): { plan: PlanToSave; fresh: boolean; reconciled: boolean } | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(STASH_KEY) ?? "null");
     sessionStorage.removeItem(STASH_KEY);
     if (!raw || raw.week !== week || !raw.plan) return null;
     const plan = cleanCatchUpData({ plan: raw.plan }).plan;
-    return plan ? { plan: plan as PlanToSave, fresh: raw.fresh === true } : null;
+    return plan ? { plan: plan as PlanToSave, fresh: raw.fresh === true, reconciled: raw.reconciled === true } : null;
   } catch {
     return null;
   }
@@ -126,7 +130,7 @@ export function saveSwap(week: string, date: string, exerciseId: string, pickedI
   const key = `${date}|${exerciseId}`;
   const stash = takeStash(week);
   return updateWeek(week, (d) => {
-    const planned = stash ? putPlan(d, stash.plan, stash.fresh) : false;
+    const planned = stash ? putPlan(d, stash.plan, stash.fresh, stash.reconciled) : false;
     if (pickedId === exerciseId) {
       if (!(key in d.swaps)) return planned;
       delete d.swaps[key];
@@ -235,6 +239,90 @@ export function livePlan(
     trainingDays: data.plan.trainingDays.filter(keep),
     additions: data.plan.additions.filter((a) => keep(a.date)) as CatchUpAddition[],
   };
+}
+
+type PlanParts = { trainingDays: string[]; additions: CatchUpAddition[] };
+
+/**
+ * The live saved plan (livePlan) brought in line with what is still behind now. `fresh`
+ * is the plan made from scratch today: it already counts sets logged since, routines
+ * planned and what Catch up added. Suggestions already added (`isDone`) never change.
+ * - A muscle trained since (on another day, or by more planned sets) needs less: the
+ *   sets still to add for it are trimmed, the latest day first, so it is not overshot.
+ * - A muscle that needs more than the saved plan still holds (a day it was on was
+ *   missed or skipped) gets the difference from the fresh plan's suggestions for it,
+ *   on days the fresh plan uses, never past what the fresh plan puts on that day.
+ *   A new day is only used while the plan stays within the fresh plan's day count.
+ * Untouched suggestions keep their day and exercise, so swaps and Added marks still
+ * apply (a suggestion swapped to the fresh plan's exercise takes its top-up). Days left
+ * with nothing on them drop off. `changed` tells whether anything moved; `unmet` is what is still behind
+ * that the reconciled plan does not cover.
+ */
+export function reconcilePlan(
+  saved: PlanParts,
+  fresh: PlanParts & { unmet: { muscle: MuscleGroup; sets: number }[] },
+  isDone: (a: CatchUpAddition) => boolean,
+  swaps: Swaps = {},
+): PlanParts & { unmet: { muscle: MuscleGroup; sets: number }[]; changed: boolean } {
+  let items = saved.additions.map((a) => ({ ...a, also: [...a.also] }));
+  const done = new Set(items.filter((a) => isDone(a)));
+  const sum = (list: { muscle: string; sets: number }[], m: string) => list.filter((a) => a.muscle === m).reduce((n, a) => n + a.sets, 0);
+  const pendingFor = (m: string) => sum(items.filter((a) => !done.has(a)), m);
+  const muscles = [...new Set([...items, ...fresh.additions, ...fresh.unmet].map((a) => a.muscle))];
+  /** Sets still behind per muscle, beyond what is added and planned already. */
+  const need = new Map(muscles.map((m) => [m, sum(fresh.additions, m) + sum(fresh.unmet, m)]));
+  let changed = false;
+
+  // Trained since: trim what is still to add, the latest day first.
+  for (const m of muscles) {
+    let extra = pendingFor(m) - need.get(m)!;
+    for (const a of [...items].reverse()) {
+      if (extra <= 0) break;
+      if (a.muscle !== m || done.has(a)) continue;
+      const cut = Math.min(extra, a.sets);
+      a.sets -= cut;
+      extra -= cut;
+      changed = true;
+    }
+  }
+  items = items.filter((a) => a.sets > 0);
+
+  // Missed days: top up from the fresh plan's suggestions for the muscle.
+  const days = new Set(saved.trainingDays.filter((d) => items.some((a) => a.date === d)));
+  const setsOf = (list: CatchUpAddition[]) => list.reduce((n, a) => n + a.sets, 0);
+  const pendingOn = (d: string) => items.filter((a) => a.date === d && !done.has(a));
+  const freshOn = (d: string) => fresh.additions.filter((a) => a.date === d);
+  for (const m of muscles) {
+    let short = Math.min(sum(fresh.additions, m), need.get(m)!) - pendingFor(m);
+    for (const f of fresh.additions) {
+      if (short <= 0) break;
+      if (f.muscle !== m) continue;
+      if (!days.has(f.date) && days.size >= fresh.trainingDays.length) continue;
+      const room = setsOf(freshOn(f.date)) - setsOf(pendingOn(f.date));
+      const twin = items.find((a) => a.date === f.date && (a.exercise_id === f.exercise_id || swaps[swapKey(a.date, a.exercise_id)] === f.exercise_id));
+      // Already added there: its Added mark would cover the new sets too.
+      if (twin && done.has(twin)) continue;
+      const gave = Math.min(short, f.sets, room, twin ? MAX_SETS - twin.sets : Infinity);
+      if (gave <= 0) continue;
+      if (twin) twin.sets += gave;
+      else {
+        // A new exercise only while the day holds no more new ones than the fresh plan gives it.
+        const newOn = (list: CatchUpAddition[]) => list.filter((a) => !a.in_routine).length;
+        if (!f.in_routine && newOn(pendingOn(f.date)) >= newOn(freshOn(f.date))) continue;
+        items.push({ ...f, sets: gave, also: [...f.also] });
+      }
+      days.add(f.date);
+      short -= gave;
+      changed = true;
+    }
+  }
+
+  const trainingDays = [...days].sort();
+  const order = new Map(trainingDays.map((d, i) => [d, i]));
+  // Stable: saved suggestions keep their order within a day, top-ups follow them.
+  const sorted = items.map((a, i) => ({ a, i })).sort((x, y) => order.get(x.a.date)! - order.get(y.a.date)! || x.i - y.i).map((x) => x.a);
+  const unmet = muscles.map((m) => ({ muscle: m, sets: need.get(m)! - pendingFor(m) })).filter((u) => u.sets > 0);
+  return { trainingDays, additions: sorted, unmet, changed };
 }
 
 /**

@@ -173,15 +173,28 @@ describe("record gains per set", () => {
   });
 
   it("gives a reps record the extra reps at that weight", () => {
-    // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 11 is one more rep at 140.
+    // 142.5 x 12 beats 140 x 10 on weight and the 1400 session; 140 x 13 is one more rep than anything at 140 or heavier (142.5 x 12).
     const r = recordGainsBySet([
       wk("a", 1, [ex("a1", "situp", [one(10, 140)])]),
-      wk("b", 8, [ex("b1", "situp", [one(12, 142.5), one(11, 140)])]),
+      wk("b", 8, [ex("b1", "situp", [one(12, 142.5), one(13, 140)])]),
     ]);
     const [first, second] = r.get("b1")!;
     expect(first).toContainEqual({ type: "weight", by: 2.5 });
     expect(first).toContainEqual({ type: "volume", by: 310 });
     expect(second).toEqual([{ type: "reps", by: 1 }]);
+  });
+
+  it("gives no reps record for more reps at a lighter weight than a heavier set already had", () => {
+    // History 24 x 12; today 20 x 8, 20 x 10, then 20 x 13 beats 12 by one rep.
+    const r = recordGainsBySet([
+      wk("a", 1, [ex("a1", "situp", [one(12, 24)])]),
+      wk("b", 8, [ex("b1", "situp", [one(8, 20), one(10, 20), one(13, 20)])]),
+    ]);
+    const [first, second, third] = r.get("b1")!;
+    // Set 2 does beat the one-set 288kg session on volume; only the reps record is checked here.
+    expect(first).toEqual([]);
+    expect(second.map((g) => g.type)).not.toContain("reps");
+    expect(third).toContainEqual({ type: "reps", by: 1 });
   });
 
   it("measures against earlier sets of the same session too", () => {
