@@ -20,6 +20,7 @@ import { db, type PlannedDayRow } from "@/lib/offline/db";
 import {
   clearDay,
   dayKey,
+  isPastDay,
   markGymDay,
   moveDay,
   moveOptions,
@@ -34,6 +35,7 @@ import {
 import { listRoutines, type Routine } from "@/lib/routines";
 import { isCatchUpRoutine } from "@/lib/catchUp";
 import { useSettings } from "@/lib/settings";
+import { useToday } from "@/lib/useToday";
 import { useSplit, type Split } from "@/lib/splits";
 import { lastDoneByRoutine, nextRoutineForDay, routinesForDay, splitDayIds, type LastDone } from "@/lib/splitRoutines";
 import { canDrag, dropAction, isGymDay } from "@/lib/autofill";
@@ -228,9 +230,10 @@ export function WeekStrip() {
     useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter: dayKeys }),
   );
 
+  // Re-renders at midnight, so the days and "today" move on with the date.
+  const today = useToday();
   const days = weekDays(weekStart);
   const plan = new Map(planRows.map((p) => [p.date, p]));
-  const today = dayKey(new Date());
   const selected = open ? (plan.get(open) ?? null) : null;
   const nameOf = (id: string | null | undefined) => routines.find((r) => r.id === id)?.name ?? "Workout";
   const anyDraggable = days.some((d) => canDrag(plan.get(dayKey(d))));
@@ -553,7 +556,12 @@ function DayPanel({
   // Only a planned day (or a date with no routine yet) can change its routine.
   const canPick = !routine || row?.status === "planned";
 
-  const routineRow = routine ? (
+  // A past date can no longer be planned or changed (planDay refuses it).
+  const past = isPastDay(date);
+
+  const routineRow = past ? (
+    routine ? null : <p className="border-t border-border px-4 py-3 text-sm text-muted">Past day</p>
+  ) : routine ? (
     canPick ? (
       <button ref={rowRef} type="button" className={`${PANEL_ROW} justify-between`} aria-haspopup="dialog" onClick={() => setPicking(true)}>
         <span className="flex min-w-0 items-center gap-2.5">

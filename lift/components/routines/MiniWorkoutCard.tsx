@@ -88,6 +88,7 @@ export const ADD_MESSAGES = {
   closed: "Today's workout is already done, skipped or moved.",
   already: "Already planned for today.",
   planned: "Planned for today.",
+  notPlanned: "Could not plan today. Try again.",
 } as const;
 
 /**
@@ -149,10 +150,10 @@ export async function addMiniToToday(routineId: string, now = new Date()): Promi
       return `Added to ${base.name} today.`;
     }
     const id = await createRoutine({ name, notes: `${TODAY_COPY_NOTE} ${name}`, exercises });
-    await planDay(today, id);
+    if (!(await planDay(today, id, now))) return ADD_MESSAGES.notPlanned;
     return `Added to ${base.name} today.`;
   }
-  await planDay(today, mini.id);
+  if (!(await planDay(today, mini.id, now))) return ADD_MESSAGES.notPlanned;
   return ADD_MESSAGES.planned;
 }
 

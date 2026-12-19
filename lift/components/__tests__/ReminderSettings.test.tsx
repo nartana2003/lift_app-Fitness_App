@@ -106,7 +106,8 @@ describe("ReminderSettings with marked gym days", () => {
   });
 
   it("ignores past marked dates", async () => {
-    await markGymDay(plusDays(-3));
+    // markGymDay refuses a past date, so the old row is seeded directly.
+    await db.planned_days.put({ id: "old", date: plusDays(-3), routine_id: null, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: new Date().toISOString() });
     render(<ReminderSettings />);
     await new Promise((res) => setTimeout(res, 50));
     expect(screen.getByText("Plan a day in Weekly Plan to get reminders.")).toBeInTheDocument();

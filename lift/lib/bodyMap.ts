@@ -27,12 +27,19 @@ export const GROUP_MAP: Record<MuscleGroup, { view: BodyView; muscles: Muscle[] 
 export const INTENSITY_COLORS = ["#9ca3af", "#6b7280", "#374151", "#111111"];
 
 /**
- * 1-4 shade for sets per week (0 = not worked). 10 sets per muscle per week is the ACSM 2026
- * position stand figure and matches the Weekly goals target; the lower cut-off of 4 and the top
- * cut-off of 15 are conventions, not published thresholds.
+ * 1-4 shade for sets per week (0 = not worked). With the muscle's weekly target, the shade is the
+ * share of it done: under a third = 1, under two thirds = 2, under the target = 3, target met or
+ * beaten = 4. Without a target (0 or missing) it falls back to fixed steps: 10 sets per muscle per
+ * week is the ACSM 2026 position stand figure; the lower cut-off of 4 and the top cut-off of 15 are
+ * conventions, not published thresholds.
  */
-export function intensityLevel(setsPerWeek: number): number {
-  return setsPerWeek <= 0 ? 0 : setsPerWeek < 4 ? 1 : setsPerWeek < 10 ? 2 : setsPerWeek < 15 ? 3 : 4;
+export function intensityLevel(setsPerWeek: number, weeklyTarget?: number): number {
+  if (setsPerWeek <= 0) return 0;
+  if (weeklyTarget && weeklyTarget > 0) {
+    const share = setsPerWeek / weeklyTarget;
+    return share < 1 / 3 ? 1 : share < 2 / 3 ? 2 : share < 1 ? 3 : 4;
+  }
+  return setsPerWeek < 4 ? 1 : setsPerWeek < 10 ? 2 : setsPerWeek < 15 ? 3 : 4;
 }
 
 /**
@@ -48,15 +55,21 @@ export function monthSetsPerWeek(setsByGroup: Record<string, number>, monthStart
 
 /**
  * Library data for a set of muscle groups. Frequency (= shade) is expressed by repeating a
- * muscle `level` times, which is how the library counts it.
+ * muscle `level` times, which is how the library counts it. Groups that share a library muscle
+ * (Back and Lats) take the highest level, so the count never passes 4. `targets` are weekly sets
+ * per muscle group; a group without one uses the fixed steps.
  */
-export function bodyMapData(setsByGroup: Record<string, number>, view: BodyView): IExerciseData[] {
-  const out: IExerciseData[] = [];
+export function bodyMapData(setsByGroup: Record<string, number>, view: BodyView, targets?: Partial<Record<string, number>>): IExerciseData[] {
+  const levels = new Map<Muscle, number>();
   for (const [group, sets] of Object.entries(setsByGroup)) {
     const map = GROUP_MAP[group as MuscleGroup];
-    const level = intensityLevel(sets);
+    const level = intensityLevel(sets, targets?.[group]);
     if (!map || level === 0 || map.view !== view) continue;
-    for (let i = 0; i < level; i++) out.push({ name: `${group}-${i}`, muscles: map.muscles });
+    for (const m of map.muscles) levels.set(m, Math.max(levels.get(m) ?? 0, level));
+  }
+  const out: IExerciseData[] = [];
+  for (const [muscle, level] of levels) {
+    for (let i = 0; i < level; i++) out.push({ name: `${muscle}-${i}`, muscles: [muscle] });
   }
   return out;
 }

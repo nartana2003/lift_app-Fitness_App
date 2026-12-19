@@ -130,7 +130,8 @@ describe("marking gym days", () => {
   it("tapping a past date opens the panel without marking", async () => {
     await renderStrip();
     fireEvent.click(dayButton(TUE));
-    expect(await screen.findByRole("button", { name: /^(Change routine|Routine)/ })).toBeInTheDocument();
+    expect(await screen.findByText("Past day")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Change routine|Routine)/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await new Promise((r) => setTimeout(r, 20));
     expect(await getDay(TUE)).toBeUndefined();

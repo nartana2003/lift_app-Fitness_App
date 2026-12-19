@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { setTarget } from "@/lib/goals";
 import { db } from "@/lib/offline/db";
 import { moveDay, planDay, skipDay } from "@/lib/planner";
 
@@ -72,9 +73,11 @@ describe("PeriodCard snapshot", () => {
   });
 
   it("has no skipped workouts section, even with skipped and moved days planned", async () => {
-    await planDay("2026-10-12", "r1");
+    // Planned back when those days were still ahead (planDay refuses past dates).
+    const earlier = new Date(2026, 9, 1);
+    await planDay("2026-10-12", "r1", earlier);
     await skipDay("2026-10-12", "busy");
-    await planDay("2026-10-13", "r2");
+    await planDay("2026-10-13", "r2", earlier);
     await moveDay("2026-10-13", "2026-10-16", "tired");
     render(<PeriodCard workouts={[] as never} unit="kg" weekStart={1} />);
     expect(screen.getByRole("heading", { name: "This week" })).toBeInTheDocument();
@@ -84,5 +87,56 @@ describe("PeriodCard snapshot", () => {
     expect(screen.queryByText(/skipped or moved/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Month" }));
     expect(screen.queryByText("Skipped workouts")).toBeNull();
+  });
+});
+
+describe("PeriodCard info note", () => {
+  it("opens from the info button and closes on Escape and outside tap", () => {
+    render(<PeriodCard workouts={[] as never} unit="kg" weekStart={1} />);
+    const btn = screen.getByRole("button", { name: "About This week" });
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("note")).toBeNull();
+    fireEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("note").textContent).toMatch(/weekly target/);
+    expect(screen.getByRole("note").textContent).toMatch(/no target use fixed steps/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("note")).toBeNull();
+    fireEvent.click(btn);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("is labelled for the month and keeps the Less/More strip", () => {
+    render(<PeriodCard workouts={[] as never} unit="kg" weekStart={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(screen.getByRole("button", { name: "About This month" })).toBeInTheDocument();
+    expect(screen.getByText(/Less/)).toBeInTheDocument();
+  });
+});
+
+describe("PeriodCard passes weekly targets to the body map", () => {
+  // Four done bench sets on 13 Oct; the fixed steps would shade them level 2 (week) or 1 (month, 2 a week).
+  const bench = {
+    id: "b",
+    started_at: "2026-10-13T10:00:00",
+    ended_at: "2026-10-13T11:00:00",
+    exercises: [{ exercise_id: "bench", sets: Array.from({ length: 4 }, () => ({ reps: 10, weight: 60, done: true })) }],
+  };
+  const darkest = (c: HTMLElement) => c.querySelectorAll('polygon[style*="rgb(17, 17, 17)"]').length;
+
+  it("week: sets at 100 percent of the target render the darkest shade", async () => {
+    const { container } = render(<PeriodCard workouts={[bench] as never} unit="kg" weekStart={1} />);
+    expect(darkest(container)).toBe(0);
+    await setTarget("Chest", 4);
+    await waitFor(() => expect(darkest(container)).toBeGreaterThan(0));
+  });
+
+  it("month: sets per week at 100 percent of the weekly target render the darkest shade", async () => {
+    const { container } = render(<PeriodCard workouts={[bench] as never} unit="kg" weekStart={1} />);
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(darkest(container)).toBe(0);
+    await setTarget("Chest", 2);
+    await waitFor(() => expect(darkest(container)).toBeGreaterThan(0));
   });
 });

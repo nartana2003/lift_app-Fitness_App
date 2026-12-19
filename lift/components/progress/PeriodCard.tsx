@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BodyMap } from "@/components/MuscleIcon";
 import { monthSetsPerWeek } from "@/lib/bodyMap";
 import { useCatalogue } from "@/lib/catalogue";
+import { allTargets, useGoals } from "@/lib/goals";
 import { isoWeek, periodStats, type WorkoutLite } from "@/lib/progress";
 import { addDays, addMonths, compare, formatDuration, startOfMonth, startOfWeek, type Delta } from "@/lib/stats";
 import { fmtVolume, type Unit } from "@/lib/units";
@@ -25,6 +26,29 @@ type Mode = "week" | "month";
 
 export function PeriodCard({ workouts, unit, weekStart, mode, onModeChange }: { workouts: WorkoutLite[]; unit: Unit; weekStart: 0 | 1; mode: Mode; onModeChange: (m: Mode) => void }) {
   const { get } = useCatalogue();
+  const goals = useGoals();
+  const targets = useMemo(() => allTargets(goals), [goals]);
+  const infoId = useId();
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoWrap = useRef<HTMLDivElement>(null);
+  const infoBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!infoWrap.current?.contains(e.target as Node)) setInfoOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setInfoOpen(false);
+      infoBtn.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [infoOpen]);
 
   const { cur, prev, title, sub, perWeek } = useMemo(() => {
     const now = new Date();
@@ -58,7 +82,29 @@ export function PeriodCard({ workouts, unit, weekStart, mode, onModeChange }: { 
     <section className="card p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
+          <div ref={infoWrap} className="relative flex items-center gap-1">
+            <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
+            <button
+              ref={infoBtn}
+              type="button"
+              aria-label={`About ${title}`}
+              aria-expanded={infoOpen}
+              aria-controls={infoId}
+              onClick={() => setInfoOpen((o) => !o)}
+              className="relative -m-[13px] p-[13px] text-muted"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v5" />
+                <path d="M12 8h.01" />
+              </svg>
+            </button>
+            {infoOpen && (
+              <div id={infoId} role="note" className="absolute left-0 top-full z-20 mt-1 w-72 max-w-[80vw] rounded-xl border border-border bg-surface p-3 text-sm font-normal tracking-normal shadow-md">
+                The shade shows the sets you did against your weekly target for that muscle: lighter is less, black means the target is met or beaten. Muscles with no target use fixed steps: under 4 sets a week is lightest, 4 to 9 next, 10 to 14 next, and 15 or more is black.
+              </div>
+            )}
+          </div>
           <p className="text-lg font-semibold text-muted">{sub}</p>
         </div>
         <Segmented
@@ -72,7 +118,7 @@ export function PeriodCard({ workouts, unit, weekStart, mode, onModeChange }: { 
       </div>
 
       <div className="my-4">
-        <BodyMap setsByGroup={perWeek ? monthSetsPerWeek(cur.sets_by_muscle, startOfMonth(new Date()), new Date()) : cur.sets_by_muscle} />
+        <BodyMap targets={targets} setsByGroup={perWeek ? monthSetsPerWeek(cur.sets_by_muscle, startOfMonth(new Date()), new Date()) : cur.sets_by_muscle} />
         <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-muted">
           Less
           {["#9ca3af", "#6b7280", "#374151", "#111111"].map((c) => (

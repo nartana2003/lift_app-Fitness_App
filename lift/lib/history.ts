@@ -46,25 +46,43 @@ export type WorkoutDetail = WorkoutRow & {
   setCount: number;
 };
 
-export async function workoutDetail(w: WorkoutRow): Promise<WorkoutDetail> {
-  const wes = (await db.workout_exercises.where("workout_id").equals(w.id).toArray()).sort(
-    (a, b) => a.position - b.position,
-  );
-  let volume = 0;
-  let setCount = 0;
-  const exercises = [];
-  for (const we of wes) {
-    const sets = (await db.sets.where("workout_exercise_id").equals(we.id).toArray()).sort(
-      (a, b) => a.set_no - b.set_no,
-    );
-    for (const s of sets) {
-      if (s.is_warmup) continue;
-      volume += s.reps * s.weight;
-      setCount++;
-    }
-    exercises.push({ ...we, sets });
+/** Details for several workouts with two bulk reads (exercises, then sets), grouped in memory. */
+async function detailsFor(ws: WorkoutRow[]): Promise<WorkoutDetail[]> {
+  if (ws.length === 0) return [];
+  const wes = await db.workout_exercises.where("workout_id").anyOf(ws.map((w) => w.id)).toArray();
+  const sets = await db.sets.where("workout_exercise_id").anyOf(wes.map((we) => we.id)).toArray();
+  const setsByWe = new Map<string, SetRow[]>();
+  for (const s of sets) {
+    const list = setsByWe.get(s.workout_exercise_id);
+    if (list) list.push(s);
+    else setsByWe.set(s.workout_exercise_id, [s]);
   }
-  return { ...w, exercises, volume, setCount };
+  const wesByWorkout = new Map<string, typeof wes>();
+  for (const we of wes) {
+    const list = wesByWorkout.get(we.workout_id);
+    if (list) list.push(we);
+    else wesByWorkout.set(we.workout_id, [we]);
+  }
+  return ws.map((w) => {
+    let volume = 0;
+    let setCount = 0;
+    const exercises = (wesByWorkout.get(w.id) ?? [])
+      .sort((a, b) => a.position - b.position)
+      .map((we) => {
+        const own = (setsByWe.get(we.id) ?? []).sort((a, b) => a.set_no - b.set_no);
+        for (const s of own) {
+          if (s.is_warmup) continue;
+          volume += s.reps * s.weight;
+          setCount++;
+        }
+        return { ...we, sets: own };
+      });
+    return { ...w, exercises, volume, setCount };
+  });
+}
+
+export async function workoutDetail(w: WorkoutRow): Promise<WorkoutDetail> {
+  return (await detailsFor([w]))[0];
 }
 
 /** Finished workouts in [from, to), newest first, with details. */
@@ -75,7 +93,7 @@ export async function workoutsBetween(from: Date, to: Date): Promise<WorkoutDeta
     .filter((w) => !!w.ended_at)
     .reverse()
     .sortBy("started_at");
-  return Promise.all(ws.map(workoutDetail));
+  return detailsFor(ws);
 }
 
 /** Every exercise that has been logged in a finished workout, most recently done first. */

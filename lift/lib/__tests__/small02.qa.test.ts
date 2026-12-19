@@ -126,7 +126,7 @@ describe("QA addMiniToToday reuse rules", () => {
   it("same mini twice on a day: one copy, second says already", async () => {
     const base = await mk("Base", ["a"]);
     const mini = await mk("Mini", ["b"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     await addMiniToToday(mini, NOW);
     const first = (await getDay(TODAY))!.routine_id!;
     expect(await addMiniToToday(mini, NOW)).toBe("Already planned for today.");
@@ -139,7 +139,7 @@ describe("QA addMiniToToday reuse rules", () => {
     const base = await mk("Base", ["a"]);
     const m1 = await mk("M1", ["b"]);
     const m2 = await mk("M2", ["c"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     await addMiniToToday(m1, NOW);
     const copy = (await getDay(TODAY))!.routine_id!;
     await addMiniToToday(m2, NOW);
@@ -152,10 +152,10 @@ describe("QA addMiniToToday reuse rules", () => {
     const base = await mk("Base", ["a"]);
     const m1 = await mk("M1", ["b"]);
     const m2 = await mk("M2", ["c"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     await addMiniToToday(m1, NOW);
     const shared = (await getDay(TODAY))!.routine_id!;
-    await planDay("2026-10-22", shared);
+    await planDay("2026-10-22", shared, NOW);
     await addMiniToToday(m2, NOW);
     const now = (await getDay(TODAY))!.routine_id!;
     expect(now).not.toBe(shared);
@@ -168,10 +168,10 @@ describe("QA addMiniToToday reuse rules", () => {
     const base = await mk("Base", ["a"]);
     const m1 = await mk("M1", ["b"]);
     const m2 = await mk("M2", ["c"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     await addMiniToToday(m1, NOW);
     const shared = (await getDay(TODAY))!.routine_id!;
-    await planDay("2026-10-10", shared);
+    await planDay("2026-10-10", shared, new Date(2026, 9, 1)); // planned back when that day was still ahead
     const old = (await getDay("2026-10-10"))!;
     await db.planned_days.put({ ...old, status: "done", workout_id: "w" });
     await addMiniToToday(m2, NOW);
@@ -182,7 +182,7 @@ describe("QA addMiniToToday reuse rules", () => {
   it.each(["done", "skipped", "moved"] as const)("a %s today is left alone", async (status) => {
     const base = await mk("Base", ["a"]);
     const mini = await mk("Mini", ["b"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     const d = (await getDay(TODAY))!;
     await db.planned_days.put({ ...d, status });
     expect(await addMiniToToday(mini, NOW)).toMatch(/already done, skipped or moved/);
@@ -191,7 +191,7 @@ describe("QA addMiniToToday reuse rules", () => {
 
   it("planned row with null routine plans the mini itself", async () => {
     const mini = await mk("Mini", ["b"]);
-    await markGymDay(TODAY);
+    await markGymDay(TODAY, NOW);
     expect(await addMiniToToday(mini, NOW)).toBe("Planned for today.");
     expect((await getDay(TODAY))!.routine_id).toBe(mini);
   });
@@ -206,7 +206,7 @@ describe("QA addMiniToToday reuse rules", () => {
   it("user routine with other notes is never edited in place", async () => {
     const base = await createRoutine({ name: "Base", exercises: [{ exercise_id: "a" }], notes: "Mine" });
     const mini = await mk("Mini", ["b"]);
-    await planDay(TODAY, base);
+    await planDay(TODAY, base, NOW);
     await addMiniToToday(mini, NOW);
     expect(await ids(base)).toHaveLength(1);
     expect((await getDay(TODAY))!.routine_id).not.toBe(base);

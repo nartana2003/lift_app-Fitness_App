@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/offline/db";
 import { createRoutine } from "@/lib/routines";
 import { getDay, markGymDay, moveDay, planDay, rescheduleDay, undoSkip } from "@/lib/planner";
@@ -15,8 +15,14 @@ const SUN = "2026-10-18";
 let pushId = "";
 
 beforeEach(async () => {
+  // Wednesday 14 Oct 2026: the dates above are ahead (past dates are refused).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 14, 12, 0, 0) });
   await Promise.all(db.tables.map((t) => t.clear()));
   pushId = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench" }] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("was_marked through moves and drags", () => {

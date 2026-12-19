@@ -13,7 +13,8 @@ import { isCatchUpRoutine } from "@/lib/catchUp";
 import { WeekStrip } from "@/components/planner/WeekStrip";
 import { db } from "@/lib/offline/db";
 import { workoutsBetween } from "@/lib/history";
-import { dayKey, getDay } from "@/lib/planner";
+import { getDay } from "@/lib/planner";
+import { useToday } from "@/lib/useToday";
 import { addDays, delta, formatDuration, startOfWeek } from "@/lib/stats";
 import { useSettings } from "@/lib/settings";
 import { dispNum } from "@/lib/units";
@@ -57,15 +58,17 @@ export default function Home() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [choosing]);
+  // Changes at midnight (and when the app comes back to the foreground), so the
+  // week queries and the strip move on if the app stays open past a week boundary.
+  const today = useToday();
   const week = useLiveQuery(() => {
     const from = startOfWeek(new Date(), weekStart);
     return workoutsBetween(from, addDays(from, 7));
-  }, [weekStart]);
+  }, [weekStart, today]);
   const prev = useLiveQuery(() => {
     const from = startOfWeek(new Date(), weekStart);
     return workoutsBetween(addDays(from, -7), from);
-  }, [weekStart]);
-  const today = dayKey(new Date());
+  }, [weekStart, today]);
   // The routine planned for today on the This Week strip, if any.
   const plannedId = useLiveQuery(async () => {
     const row = await getDay(today);

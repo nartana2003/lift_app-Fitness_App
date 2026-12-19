@@ -23,8 +23,8 @@ export function MuscleIcon({ muscle, className = "h-12" }: { muscle: MuscleGroup
   );
 }
 
-/** Front + back body maps, shaded by how many sets each muscle group got. */
-export function BodyMap({ setsByGroup, className = "h-56" }: { setsByGroup: Record<string, number>; className?: string }) {
+/** Front + back body maps, shaded by sets per muscle group, against its weekly target when `targets` is given. */
+export function BodyMap({ setsByGroup, targets, className = "h-56" }: { setsByGroup: Record<string, number>; targets?: Partial<Record<string, number>>; className?: string }) {
   return (
     <div className="flex items-start justify-center gap-4">
       {(["anterior", "posterior"] as const).map((view) => (
@@ -34,7 +34,7 @@ export function BodyMap({ setsByGroup, className = "h-56" }: { setsByGroup: Reco
               type={view}
               bodyColor={BODY}
               highlightedColors={INTENSITY_COLORS}
-              data={bodyMapData(setsByGroup, view)}
+              data={bodyMapData(setsByGroup, view, targets)}
               style={{ width: "100%", height: "100%" }}
             />
           </span>

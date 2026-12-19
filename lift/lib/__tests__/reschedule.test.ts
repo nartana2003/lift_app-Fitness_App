@@ -1,10 +1,16 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, type PlannedDayRow } from "../offline/db";
 import { getDay, markDone, moveDay, planDay, rescheduleDay, skipDay, swapDays, undoSkip } from "../planner";
 
 beforeEach(async () => {
+  // Monday 12 Oct 2026: the dates below are today or later (past dates are refused).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 12, 12, 0, 0) });
   await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const MON = "2026-10-12";
@@ -18,6 +24,59 @@ const holding = async (routineId: string) =>
     .filter((r) => r.routine_id === routineId && (r.status === "planned" || r.status === "done"))
     .map((r) => r.date)
     .sort();
+
+describe("past targets are refused", () => {
+  // Today is Monday 12 Oct 2026 (see beforeEach). Rows from before today are seeded.
+  const row = (id: string, date: string, routine_id: string): PlannedDayRow => ({
+    id, date, routine_id, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: "x",
+  });
+  const SUN = "2026-10-11";
+
+  it("moveDay to a past day returns false and writes and queues nothing", async () => {
+    await planDay(MON, "r1");
+    await db.outbox.clear();
+    expect(await moveDay(MON, SUN, "busy")).toBe(false);
+    expect(await getDay(SUN)).toBeUndefined();
+    expect(await getDay(MON)).toMatchObject({ status: "planned", routine_id: "r1" });
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("rescheduleDay to a past day returns false and changes nothing", async () => {
+    await planDay(MON, "r1");
+    await db.outbox.clear();
+    expect(await rescheduleDay(MON, SUN)).toBe(false);
+    expect(await getDay(SUN)).toBeUndefined();
+    expect(await getDay(MON)).toMatchObject({ routine_id: "r1" });
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("swapDays with a past day returns false and changes nothing", async () => {
+    await db.planned_days.put(row("p", SUN, "r2"));
+    await planDay(MON, "r1");
+    await db.outbox.clear();
+    expect(await swapDays(MON, SUN)).toBe(false);
+    expect(await swapDays(SUN, MON)).toBe(false);
+    expect((await getDay(MON))!.routine_id).toBe("r1");
+    expect((await getDay(SUN))!.routine_id).toBe("r2");
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("today and later targets still work", async () => {
+    await planDay(WED, "r1");
+    expect(await moveDay(WED, MON, "busy")).toBe(true); // today
+    expect(await getDay(MON)).toMatchObject({ routine_id: "r1", status: "planned" });
+    expect(await rescheduleDay(MON, THU)).toBe(true);
+    await planDay(MON, "r2");
+    await planDay(FRI, "r3");
+    expect(await swapDays(MON, FRI)).toBe(true);
+  });
+
+  it("moving away from a past planned source still works", async () => {
+    await db.planned_days.put(row("p", SUN, "r2"));
+    expect(await moveDay(SUN, THU, "busy")).toBe(true);
+    expect(await getDay(SUN)).toMatchObject({ status: "moved", moved_to: THU });
+  });
+});
 
 describe("rescheduleDay", () => {
   it("moves the routine to a free day and clears the old day, with no skip reason", async () => {

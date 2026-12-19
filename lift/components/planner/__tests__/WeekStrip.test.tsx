@@ -90,12 +90,40 @@ describe("WeekStrip", () => {
   });
 
   it("does not offer Start on a past planned day", async () => {
-    await planDay(MON, pushId);
+    // A past row from before today (planDay refuses past dates, so it is seeded).
+    await db.planned_days.put({ id: "seed-mon", date: MON, routine_id: pushId, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
     await renderStrip();
     openDay(MON);
     expect(await screen.findByRole("button", { name: "Move day" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    // A past day cannot be re-planned either.
+    expect(screen.queryByRole("button", { name: /^Change routine/ })).not.toBeInTheDocument();
+  });
+
+  it("an empty past day offers no routine picker and writes nothing", async () => {
+    await renderStrip();
+    openDay(MON);
+    expect(await screen.findByText("Past day")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Change routine|Routine)/ })).not.toBeInTheDocument();
+    expect(await planDay(MON, pushId)).toBe(false);
+    expect(await db.planned_days.count()).toBe(0);
+  });
+
+  it("an empty future day still offers the routine picker", async () => {
+    await renderStrip();
+    openDay(THU);
+    expect(await screen.findByRole("button", { name: /^Routine/ })).toBeInTheDocument();
+    expect(screen.queryByText("Past day")).not.toBeInTheDocument();
+  });
+
+  it("moves the strip to the next week when the app stays open past Sunday midnight", async () => {
+    await renderStrip();
+    expect(dayButtons().map((b) => b.textContent)[0]).toBe("M12");
+    // Come back to the app on Monday 19 Oct.
+    vi.setSystemTime(new Date(2026, 9, 19, 8, 0, 0));
+    fireEvent(document, new Event("visibilitychange"));
+    await waitFor(() => expect(dayButtons().map((b) => b.textContent)).toEqual(["M19", "T20", "W21", "T22", "F23", "S24", "S25"]));
   });
 
   it("Change swaps the planned routine for another one", async () => {

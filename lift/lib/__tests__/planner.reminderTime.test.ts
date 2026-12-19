@@ -1,10 +1,16 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../offline/db";
 import { getDay, markGymDay, moveDay, planDay, rescheduleDay, setReminderTime, skipDay, swapDays } from "../planner";
 
 beforeEach(async () => {
+  // Wednesday 14 Oct 2026: the dates below are today or later (past dates are refused).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 14, 12, 0, 0) });
   await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const WED = "2026-10-14";

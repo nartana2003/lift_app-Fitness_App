@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { db, type PlannedDayRow } from "@/lib/offline/db";
 import { getDay, markGymDay, planDay, skipDay } from "@/lib/planner";
@@ -17,9 +17,15 @@ const WED = "2026-10-14";
 const THU = "2026-10-15";
 
 beforeEach(async () => {
+  // Wednesday 14 Oct 2026: the planned dates are today or later (past dates are refused).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 14, 12, 0, 0) });
   push.state = "on";
   push.available = true;
   await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function show(date: string) {

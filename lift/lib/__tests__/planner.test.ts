@@ -1,11 +1,49 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, type PlannedDayRow } from "../offline/db";
 import { createRoutine } from "../routines";
-import { clearDay, dayKey, getDay, markDone, moveDay, moveOptions, planDay, skipDay, undoSkip, weekDays } from "../planner";
+import { clearDay, dayKey, getDay, isPastDay, markDone, markGymDay, moveDay, moveOptions, planDay, skipDay, undoSkip, weekDays } from "../planner";
 
 beforeEach(async () => {
+  // Monday 12 Oct 2026, so the dates below are today or later (past dates are refused).
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 12, 12, 0, 0) });
   await Promise.all(db.tables.map((t) => t.clear()));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("past days", () => {
+  it("isPastDay is true only before today", () => {
+    const now = new Date(2026, 9, 14, 12);
+    expect(isPastDay("2026-10-13", now)).toBe(true);
+    expect(isPastDay("2026-10-14", now)).toBe(false);
+    expect(isPastDay("2026-10-15", now)).toBe(false);
+  });
+
+  it("planDay and markGymDay refuse a past date and write nothing", async () => {
+    expect(await planDay("2026-10-11", "r1")).toBe(false);
+    expect(await markGymDay("2026-10-11")).toBe(false);
+    expect(await db.planned_days.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("planDay and markGymDay still write today and later", async () => {
+    expect(await planDay(MON, "r1")).toBe(true);
+    expect(await markGymDay(THU)).toBe(true);
+    expect(await db.planned_days.count()).toBe(2);
+  });
+
+  it("a past row that already exists keeps its status (done, skipped, moved)", async () => {
+    await db.planned_days.bulkPut([
+      { id: "a", date: "2026-10-08", routine_id: "r1", status: "done", workout_id: "w", skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: "x" },
+      { id: "b", date: "2026-10-09", routine_id: "r1", status: "skipped", workout_id: null, skip_reason: "busy", skip_note: null, moved_to: null, moved_from: null, created_at: "x" },
+    ]);
+    expect(await planDay("2026-10-08", "r2")).toBe(false);
+    expect(await getDay("2026-10-08")).toMatchObject({ status: "done", routine_id: "r1" });
+    expect(await getDay("2026-10-09")).toMatchObject({ status: "skipped", routine_id: "r1" });
+  });
 });
 
 const MON = "2026-10-12";

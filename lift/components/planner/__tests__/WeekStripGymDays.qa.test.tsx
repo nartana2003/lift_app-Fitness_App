@@ -142,14 +142,15 @@ describe("QA marking rules", () => {
   it("an unmarked past date opens the panel with no Remove from plan button and writes nothing", async () => {
     await renderStrip();
     fireEvent.click(dayButton(MON));
-    expect(await screen.findByRole("button", { name: /^(Change routine|Routine)/ })).toBeInTheDocument();
+    expect(await screen.findByText("Past day")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Change routine|Routine)/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
     await new Promise((r) => setTimeout(r, 30));
     expect(await db.planned_days.count()).toBe(0);
   });
 
   it("a marked past date (seeded) can still be opened and unmarked while it is routine-less", async () => {
-    await markGymDay(MON);
+    await db.planned_days.put({ id: "seed-mon", date: MON, routine_id: null, status: "planned", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
     await renderStrip();
     await waitFor(() => expect(dayButton(MON)).toHaveAttribute("aria-pressed", "true"));
     fireEvent.click(dayButton(MON));

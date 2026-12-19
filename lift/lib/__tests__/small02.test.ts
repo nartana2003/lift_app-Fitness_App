@@ -152,20 +152,21 @@ describe("createRoutine link fields", () => {
 // ---------- planner: is a routine planned on another day ----------
 
 describe("routineUsedOnOtherDay", () => {
+  const EARLY = new Date(2026, 9, 1); // before the dates below, so planning them is allowed
   it("is false when only the given day uses the routine, or nobody does", async () => {
     expect(await routineUsedOnOtherDay("r1", "2026-10-12")).toBe(false);
-    await planDay("2026-10-12", "r1");
+    await planDay("2026-10-12", "r1", EARLY);
     expect(await routineUsedOnOtherDay("r1", "2026-10-12")).toBe(false);
   });
 
   it("is true when another day plans the routine", async () => {
-    await planDay("2026-10-12", "r1");
-    await planDay("2026-10-15", "r1");
+    await planDay("2026-10-12", "r1", EARLY);
+    await planDay("2026-10-15", "r1", EARLY);
     expect(await routineUsedOnOtherDay("r1", "2026-10-12")).toBe(true);
   });
 
   it("counts other days in any status (done, skipped, moved)", async () => {
-    await planDay("2026-10-12", "r1");
+    await planDay("2026-10-12", "r1", EARLY);
     const base = (await db.planned_days.toArray())[0];
     const other: PlannedDayRow = { ...base, id: "d2", date: "2026-10-05", status: "done", workout_id: "w1" };
     await db.planned_days.put(other);
@@ -173,8 +174,8 @@ describe("routineUsedOnOtherDay", () => {
   });
 
   it("ignores other routines on other days", async () => {
-    await planDay("2026-10-12", "r1");
-    await planDay("2026-10-15", "r2");
+    await planDay("2026-10-12", "r1", EARLY);
+    await planDay("2026-10-15", "r2", EARLY);
     expect(await routineUsedOnOtherDay("r1", "2026-10-12")).toBe(false);
   });
 });

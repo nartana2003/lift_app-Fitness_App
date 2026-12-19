@@ -194,6 +194,20 @@ test("tapping a past date opens the panel but never marks, even across reload", 
   expect(await rows(page)).toEqual([]);
 });
 
+test("an empty past day offers no routine picker, while today and later still do", async ({ page, errors }) => {
+  void errors;
+  await open(page, { routines: [PUSH] });
+  await day(page, MON).click();
+  await expect(page.getByText("Past day")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Change routine|Routine)/ })).toHaveCount(0);
+  await day(page, THU).click();
+  await expect(page.getByRole("button", { name: /^Routine/ })).toBeVisible();
+  await expect(page.getByText("Past day")).toHaveCount(0);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  expect((await rows(page)).map((r) => r.date)).toEqual([THU]);
+});
+
 test("Remove from plan unmarks a routine-less date and the mark does not return after reload", async ({ page, errors }) => {
   void errors;
   await open(page, { days: [{ date: THU }, { date: SAT }] });
