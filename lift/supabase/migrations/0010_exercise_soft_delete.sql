@@ -1,0 +1,25 @@
+-- Soft delete for the user's own exercises (lib/customExercises.ts).
+--
+-- Finished workouts keep their logged sets when the user deletes one of their
+-- own exercises, so workout_exercises (and routine_exercises on a device that
+-- has not synced yet) still reference it. A hard DELETE fails on those foreign
+-- keys (23503) and the device's outbox item ends up stuck. Instead the row
+-- stays and deleted_at is set:
+-- - flush sends a queued delete of an exercise as an update of deleted_at;
+--   an upsert of the exercise sends deleted_at null, so a later edit or a
+--   restored backup brings it back (the last write wins).
+-- - pullTables reads deleted_at and removes the exercise from every device.
+-- - The existing "own custom update" policy (0001) already lets a user update
+--   only rows with owner_id = auth.uid(); catalogue rows (owner_id null)
+--   cannot be marked. No policy changes.
+--
+-- Apply this migration BEFORE deploying the client that sends deleted_at.
+--
+-- Additive: a client deployed before this migration keeps working (it never
+-- names the column). A client deployed before the migration is applied falls
+-- back to the old hard delete and to upserts without the column, and pull
+-- reads the old columns (lib/offline/sync.ts). A delete that the old server
+-- refuses waits in the device's dead-letter list and is retried on each app
+-- start until the migration is applied.
+
+alter table public.exercises add column if not exists deleted_at timestamptz;

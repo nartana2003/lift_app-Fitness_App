@@ -122,7 +122,7 @@ describe("flush maps rows to the server schema", () => {
     expect(await flush()).toBe(3);
     expect(server.table("planned_days").get("d1")).toMatchObject({ moved_to: "2026-10-28", was_marked: false });
     expect(server.table("routines").get("r1")).toMatchObject({ split_day_id: null });
-    expect(server.table("exercises").get("custom-1")).toEqual({ id: "custom-1", name: "X", owner_id: UID });
+    expect(server.table("exercises").get("custom-1")).toEqual({ id: "custom-1", name: "X", owner_id: UID, deleted_at: null });
   });
 });
 
