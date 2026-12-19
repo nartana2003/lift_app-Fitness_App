@@ -22,6 +22,7 @@ import { addParts, applySwaps, loadOpenDays, rememberScroll, restoreScroll, save
 import { addedStands, clearPlanStash, copyExercises, livePlan, markDone, recordAdded, savePlan, stashPlan } from "@/lib/catchUpWeek";
 import type { Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
+import { GOALS_HREF } from "../coach/CoachCard";
 
 /**
  * Done vs target sets per muscle, following the Progress Week/Month toggle. Week adds the
@@ -125,7 +126,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
             {!month && ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left this week`}
           </p>
         </div>
-        <Link href="/profile" className={EDIT_PILL} aria-label={month ? "Edit monthly goals" : "Edit weekly goals"}>
+        <Link href={GOALS_HREF} className={EDIT_PILL} aria-label={month ? "Edit monthly goals" : "Edit weekly goals"}>
           Edit
         </Link>
       </div>
