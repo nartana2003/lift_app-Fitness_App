@@ -2,6 +2,14 @@
 # Auto-fixes lint on staged files, then typechecks and lints them. Fast on purpose.
 # Unit tests and e2e are not run here: use .claude/skills/lift-testing/scripts/verify.mjs (or npm test, npx playwright test).
 root="$(git rev-parse --show-toplevel)"
+
+# Secret scan on everything staged. CI (secrets.yml) is the real gate; skipped here if gitleaks is not installed.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact --no-banner -c "$root/.gitleaks.toml" || { echo "pre-commit: possible secret staged, commit blocked"; exit 1; }
+else
+  echo "pre-commit: gitleaks not installed, skipping secret scan (winget install gitleaks)"
+fi
+
 cd "$root/lift" || exit 1
 
 staged=""
