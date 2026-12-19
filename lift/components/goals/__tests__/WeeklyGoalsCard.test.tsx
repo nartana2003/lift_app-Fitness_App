@@ -898,7 +898,7 @@ describe("WeeklyGoalsCard month mode", () => {
     render(<WeeklyGoalsCard workouts={[]} mode="month" />);
     expect(await screen.findByRole("heading", { name: "Monthly goals" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Catch up" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Edit monthly goals" })).toHaveAttribute("href", "/profile");
+    expect(screen.getByRole("link", { name: "Edit monthly goals" })).toHaveAttribute("href", "/coach?open=goals");
     expect(screen.getAllByText(/^0\/(\d+)$/)[0].textContent).not.toBe("0/10");
   });
 });

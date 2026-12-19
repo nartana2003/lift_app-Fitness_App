@@ -9,7 +9,7 @@ import { PrioritiesSection } from "@/components/goals/PrioritiesSection";
 import { CoachSetup } from "@/components/goals/CoachSetup";
 import { SplitEditor } from "@/components/goals/SplitEditor";
 import { OptimiseSplit } from "@/components/coach/OptimiseSplit";
-import { OPEN_OPTIMISE } from "@/components/coach/CoachCard";
+import { OPEN_GOALS, OPEN_OPTIMISE } from "@/components/coach/CoachCard";
 import { useSplit } from "@/lib/splits";
 import { allTargets, GOAL_LABELS, useGoals } from "@/lib/goals";
 
@@ -37,7 +37,8 @@ export default function CoachPage() {
 }
 
 function CoachInner() {
-  const openOptimise = useSearchParams()?.get("open") === OPEN_OPTIMISE;
+  const open = useSearchParams()?.get("open");
+  const openOptimise = open === OPEN_OPTIMISE;
   const goals = useGoals();
   const split = useSplit();
   const high = Object.values(goals.priorities).filter((p) => p === "high").length;
@@ -48,6 +49,7 @@ function CoachInner() {
 
       <Collapsible
         title="Goals"
+        defaultOpen={open === OPEN_GOALS}
         icon={<Icon d={ICONS.target} />}
         subtitle={`${GOAL_LABELS[goals.goalType]} · ${goals.sessionsPerWeek}×/week · ${Object.values(allTargets(goals)).reduce((a, n) => a + n, 0)} sets`}
       >
