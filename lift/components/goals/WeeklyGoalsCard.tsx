@@ -98,7 +98,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   // drop off, and it is brought in line with what is still behind (reconcilePlan): sets a muscle got
   // elsewhere since are trimmed, and sets of a missed day are planned again.
   // An Added mark counts while what Catch up put on that day is still planned there.
-  const live = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart)) : null;
+  const live = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart), plan.trainingDays) : null;
   const savedDone = (key: string) => !!week?.done.includes(key) && addedStands(week, planned ?? [], key.slice(0, 10));
   const addedAlready = (a: { date: string; exercise_id: string }) => {
     const pick = week?.swaps[swapKey(a.date, a.exercise_id)];

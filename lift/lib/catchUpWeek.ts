@@ -224,17 +224,21 @@ export function addedStands(data: CatchUpWeekData | null | undefined, planned: r
 /**
  * The saved plan as it stands today: days before today, and days trained
  * (a workout logged, or the planned day done, skipped or moved away) drop off.
- * null when no plan is saved.
+ * So does a day that is no longer a gym day: not planned any more and not one
+ * of the days the plan would pick now (`current`), for example one the user
+ * unmarked or moved the session off. null when no plan is saved.
  */
 export function livePlan(
   data: CatchUpWeekData | undefined,
   today: string,
   planned: readonly PlannedDayRow[],
   logged: ReadonlyMap<string, unknown>,
+  current?: readonly string[],
 ): { trainingDays: string[]; additions: CatchUpAddition[] } | null {
   if (!data?.plan) return null;
   const gone = new Set([...logged.keys(), ...planned.filter((p) => p.status !== "planned").map((p) => p.date)]);
-  const keep = (d: string) => d >= today && !gone.has(d);
+  const open = new Set([...(current ?? []), ...planned.filter((p) => p.status === "planned").map((p) => p.date)]);
+  const keep = (d: string) => d >= today && !gone.has(d) && (!current || open.has(d));
   return {
     trainingDays: data.plan.trainingDays.filter(keep),
     additions: data.plan.additions.filter((a) => keep(a.date)) as CatchUpAddition[],

@@ -154,6 +154,13 @@ describe("livePlan", () => {
     expect(livePlan(data, WED, [day(WED, "done"), day(THU, "moved")], new Map())!.trainingDays).toEqual([FRI]);
   });
 
+  it("drops a day that is no longer a gym day: not planned and not picked by the plan now", () => {
+    const out = livePlan(data, WED, [day(THU, "planned")], new Map(), [WED, FRI]);
+    expect(out!.trainingDays).toEqual([WED, THU, FRI]);
+    expect(livePlan(data, WED, [], new Map(), [FRI])).toEqual({ trainingDays: [FRI], additions: [item("d", FRI)] });
+    expect(livePlan(data, WED, [], new Map(), [])!.trainingDays).toEqual([]);
+  });
+
   it("is null with no saved plan", () => {
     expect(livePlan(undefined, WED, [], new Map())).toBeNull();
     expect(livePlan(emptyWeek(), WED, [], new Map())).toBeNull();
