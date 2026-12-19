@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   customExerciseFromRemote,
   dedupePlannedDays,
+  deletedCustomExerciseIds,
+  isMissingDeletedAt,
   isOwnPhotoPath,
   measurementFromRemote,
   photoPath,
@@ -34,7 +36,7 @@ const day = (o: Partial<PlannedDayRow> = {}): PlannedDayRow => ({
 describe("toRemoteRow", () => {
   it("owns custom exercises and drops the local marker", () => {
     const out = toRemoteRow("exercises", { id: "custom-1", name: "X", custom: true, owner_id: "someone-else" }, UID);
-    expect(out).toEqual({ id: "custom-1", name: "X", owner_id: UID });
+    expect(out).toEqual({ id: "custom-1", name: "X", owner_id: UID, deleted_at: null });
   });
 
   it("planned_days uses the app's moved_to/moved_from dates and an explicit was_marked", () => {
@@ -110,6 +112,41 @@ describe("from remote", () => {
   it("custom exercises keep their cardio type from another device, and an old row without one is strength", () => {
     expect(customExerciseFromRemote({ id: "custom-2", name: "My rower", category: "cardio", secondary_groups: ["Biceps"] })).toMatchObject({ category: "cardio", secondary_groups: ["Biceps"] });
     expect(customExerciseFromRemote({ id: "custom-3", name: "Old lift", category: null })?.category).toBe("strength");
+  });
+});
+
+describe("custom exercise soft delete (migration 0010)", () => {
+  it("a row marked deleted is never mapped to a local exercise; null or missing deleted_at is a live one", () => {
+    expect(customExerciseFromRemote({ id: "custom-1", name: "Gone", deleted_at: "2026-12-01T10:00:00Z" })).toBeNull();
+    expect(customExerciseFromRemote({ id: "custom-1", name: "Live", deleted_at: null })).toMatchObject({ id: "custom-1", name: "Live" });
+    expect(customExerciseFromRemote({ id: "custom-1", name: "Old server" })).toMatchObject({ id: "custom-1" });
+  });
+
+  it("deletedCustomExerciseIds lists only custom ids marked deleted", () => {
+    expect(
+      deletedCustomExerciseIds([
+        { id: "custom-1", deleted_at: "2026-12-01T10:00:00Z" },
+        { id: "custom-2", deleted_at: null },
+        { id: "custom-3" },
+        { id: "Bench_Press", deleted_at: "2026-12-01T10:00:00Z" },
+        { id: 5, deleted_at: "2026-12-01T10:00:00Z" },
+      ]),
+    ).toEqual(["custom-1"]);
+    expect(deletedCustomExerciseIds([])).toEqual([]);
+  });
+
+  it("an upsert always sends deleted_at null, even when the local row carries one", () => {
+    expect(toRemoteRow("exercises", { id: "custom-1", name: "X", deleted_at: "2026-12-01T10:00:00Z" }, UID).deleted_at).toBeNull();
+  });
+
+  it("isMissingDeletedAt: only errors naming the column (select 42703, write PGRST204)", () => {
+    expect(isMissingDeletedAt({ code: "42703", message: "column exercises.deleted_at does not exist" })).toBe(true);
+    expect(isMissingDeletedAt({ code: "PGRST204", message: "Could not find the 'deleted_at' column of 'exercises' in the schema cache" })).toBe(true);
+    expect(isMissingDeletedAt({ code: "42703", message: "column exercises.other does not exist" })).toBe(false);
+    expect(isMissingDeletedAt({ code: "23503", message: "violates foreign key constraint" })).toBe(false);
+    expect(isMissingDeletedAt({ code: "42703" })).toBe(false);
+    expect(isMissingDeletedAt(null)).toBe(false);
+    expect(isMissingDeletedAt(undefined)).toBe(false);
   });
 });
 
