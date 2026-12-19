@@ -79,7 +79,7 @@ test("Profile shows a skeleton, then the saved name, photo, body summary and set
   const shown = seen.filter((f) => f.name !== null);
   const last = seen.at(-1)!;
   expect(last).toMatchObject({ skeleton: false, name: "Sam Lifter", photo: true });
-  expect(last.body).toContain("180 cm · 176.4 lb · BMI 24.7");
+  expect(last.body).toContain("5 ft 10.9 in · 176.4 lb · BMI 24.7");
   expect(last.prefs).toContain("lb");
   expect(last.prefs).toContain("Rest 2:00");
   // Every painted frame with content is already the final one: no placeholder swapped out later.
