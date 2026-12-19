@@ -89,7 +89,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   });
   // Once saved, the plan stays put for the week: only days that passed or were trained drop off.
   // An Added mark counts while what Catch up put on that day is still planned there.
-  const saved = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart)) : null;
+  const saved = plan && ready ? livePlan(week ?? undefined, dayKey(new Date()), planned, loggedByDay(workouts, weekStart), plan.trainingDays) : null;
   const savedDone = (key: string) => !!week?.done.includes(key) && addedStands(week, planned ?? [], key.slice(0, 10));
   const savedLeft = !!saved && applySwaps(saved.additions, week?.swaps ?? {}).some((a) => !addParts(a).every((p) => savedDone(p.key)));
   // Nothing left to add in the saved plan (its days passed, were trained or skipped, or all is added):
