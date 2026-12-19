@@ -1,7 +1,7 @@
 // Pure calculations behind the Progress tab (no I/O, easy to test).
 import { e1rm } from "./prs";
 import { creditSets, type CreditMuscles } from "./muscleCredit";
-import { isCardioSet } from "./cardio";
+import { fmtDuration, isCardioSet } from "./cardio";
 import { addDays, startOfWeek, type PeriodStats } from "./stats";
 
 type SetLite = { reps: number; weight: number; rir?: number | null; is_warmup?: boolean; duration_sec?: number | null; distance_km?: number | null };
@@ -153,6 +153,47 @@ export function exerciseSeries(
     pts.push({ date: s.workout.started_at, value });
   }
   return pts.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export type CardioMetric = "distance" | "time" | "pace";
+
+/**
+ * One point per cardio session, oldest to newest. Warm-ups and sets with no time or
+ * distance are ignored. distance: total km (2 decimals); time: total minutes (1 decimal);
+ * pace: total seconds per km (whole seconds), only for sessions with both time and distance.
+ */
+export function cardioSeries(
+  sessions: { workout: { started_at: string }; sets: SetLite[] }[],
+  metric: CardioMetric,
+): SeriesPoint[] {
+  const pts: SeriesPoint[] = [];
+  for (const s of sessions) {
+    const work = s.sets.filter((x) => !x.is_warmup && isCardioSet(x));
+    const sec = work.reduce((a, x) => a + (x.duration_sec ?? 0), 0);
+    const km = work.reduce((a, x) => a + (x.distance_km ?? 0), 0);
+    const value =
+      metric === "distance" ? Math.round(km * 100) / 100 : metric === "time" ? Math.round(sec / 6) / 10 : sec > 0 && km > 0 ? Math.round(sec / km) : 0;
+    if (value > 0) pts.push({ date: s.workout.started_at, value });
+  }
+  return pts.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** "32 min", "1h 05m" (minutes over 60), "6.2 km", "5:30 /km". */
+export function fmtCardioValue(metric: CardioMetric, v: number): string {
+  if (metric === "distance") return `${v} km`;
+  if (metric === "pace") return `${fmtDuration(v)} /km`;
+  if (v < 60) return `${Math.round(v * 10) / 10} min`;
+  const m = Math.round(v);
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** Signed difference: "+1.5 km", "-5 min", "-0:41 /km". */
+export function fmtCardioChange(metric: CardioMetric, d: number): string {
+  const sign = d < 0 ? "-" : "+";
+  if (metric === "pace") return `${sign}${fmtDuration(Math.abs(d))} /km`;
+  const abs = Math.abs(d);
+  if (metric === "time") return `${sign}${fmtCardioValue("time", abs)}`;
+  return `${sign}${Math.round(abs * 100) / 100} km`;
 }
 
 /** A bodyweight exercise: no working set in any session has weight (warm-ups ignored), so it is charted by reps only. */
