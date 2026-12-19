@@ -66,16 +66,17 @@ describe("saving the week", () => {
     expect(await queued()).toEqual([MON]);
   });
 
-  it("a fresh plan replaces a used-up one with its swaps and marks, keeping what was added per day", async () => {
+  it("a fresh plan replaces a used-up one with its swaps and marks, keeping what was added per day and that day's marks", async () => {
     await savePlan(MON, { trainingDays: [WED], additions: [item("bench", WED)] });
     await saveSwap(MON, WED, "bench", "fly");
-    await markDone(MON, [`${WED}|fly|bench`]);
+    // Wednesday has an added record, so its mark stays; Thursday has none, so its mark goes.
+    await markDone(MON, [`${WED}|fly|bench`, `${THU}|row`]);
     await recordAdded(WED, (await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] })), [{ exercise_id: "fly", target_sets: 3, target_reps: "8" }], null);
     await savePlan(MON, { trainingDays: [FRI], additions: [item("row", FRI)], unmet: [{ muscle: "Back", sets: 2 }] }, true);
     const d = (await row())!.data;
     expect(d.plan).toEqual({ trainingDays: [FRI], additions: [item("row", FRI)], unmet: [{ muscle: "Back", sets: 2 }] });
     expect(d.swaps).toEqual({});
-    expect(d.done).toEqual([]);
+    expect(d.done).toEqual([`${WED}|fly|bench`]);
     expect(d.added[WED].sets).toBe(3);
   });
 
@@ -153,7 +154,6 @@ describe("livePlan", () => {
     expect(livePlan(data, WED, [day(WED, "done"), day(THU, "moved")], new Map())!.trainingDays).toEqual([FRI]);
   });
 
-  it("is null with no saved plan", () => {
   it("drops a day that is no longer a gym day: not planned and not picked by the plan now", () => {
     const out = livePlan(data, WED, [day(THU, "planned")], new Map(), [WED, FRI]);
     expect(out!.trainingDays).toEqual([WED, THU, FRI]);
@@ -161,6 +161,7 @@ describe("livePlan", () => {
     expect(livePlan(data, WED, [], new Map(), [])!.trainingDays).toEqual([]);
   });
 
+  it("is null with no saved plan", () => {
     expect(livePlan(undefined, WED, [], new Map())).toBeNull();
     expect(livePlan(emptyWeek(), WED, [], new Map())).toBeNull();
   });
@@ -252,6 +253,36 @@ describe("recordAdded", () => {
     const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] });
     await recordAdded(FRI, id, [{ exercise_id: "row", target_sets: 2, target_reps: "8" }], null);
     expect((await row("2026-10-11"))!.data.added[FRI].sets).toBe(2);
+  });
+
+  it("marks the parts it was given as added in the same write, each once, keeping those already marked", async () => {
+    await markDone(MON, [`${THU}|row`]);
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [{ exercise_id: "row" }] });
+    const before = (await queued()).length;
+    await recordAdded(THU, id, [{ exercise_id: "row", target_sets: 3, target_reps: "8" }], null, [`${THU}|row`, `${THU}|fly`, `${THU}|fly`]);
+    expect((await row())!.data.done).toEqual([`${THU}|row`, `${THU}|fly`]);
+    expect((await queued()).length).toBe(before + 1);
+  });
+
+  it("marks nothing without parts, as before", async () => {
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] });
+    await recordAdded(THU, id, [{ exercise_id: "row", target_sets: 3, target_reps: "8" }], null);
+    expect((await row())!.data.done).toEqual([]);
+  });
+
+  it("joins a caller's transaction: rolled back with it, nothing queued", async () => {
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] });
+    const before = (await queued()).length;
+    await expect(
+      db.transaction("rw", [db.planned_days, db.catch_up_weeks, db.meta, db.outbox, db.routines, db.routine_exercises], async () => {
+        await planDay(THU, id);
+        await recordAdded(THU, id, [{ exercise_id: "row", target_sets: 3, target_reps: "8" }], null, [`${THU}|row`]);
+        throw new Error("closed");
+      }),
+    ).rejects.toThrow("closed");
+    expect(await row()).toBeUndefined();
+    expect(await getDay(THU)).toBeUndefined();
+    expect((await queued()).length).toBe(before);
   });
 });
 

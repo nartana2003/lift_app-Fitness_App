@@ -139,6 +139,31 @@ test("a swap and an add are saved with the week, stay after a reload, and the co
   }).toEqual(["e2e-saved-r", ["E2E Push"]]);
 });
 
+test("a double tap on a day's Add plans one copy with the sets added once", async ({ page }) => {
+  await seed(page);
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const fri = await page.evaluate((k) => new Date(k + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" }), FRI);
+  const block = card(page).getByRole("list", { name: "Catch-up plan" }).getByRole("listitem", { name: fri, exact: true });
+
+  await block.getByRole("button", { name: `Add to ${fri}` }).dblclick();
+  await expect(block.getByRole("status")).toHaveText(`Added to E2E Push on ${fri}.`);
+  await expect.poll(async () => (await read(page, ["catch_up_weeks"])).catch_up_weeks[0]?.data).toBeTruthy();
+  const after = await read(page, ["catch_up_weeks", "planned_days", "routines", "routine_exercises"]);
+  const added = (after.catch_up_weeks[0].data as { added: Record<string, { routine_id: string; sets: number }> }).added[FRI];
+  expect(after.routines.map((r) => r.name).sort()).toEqual(["E2E Push", "E2E Push + catch up"]);
+  expect(after.planned_days.find((d) => d.date === FRI)!.routine_id).toBe(added.routine_id);
+  // The copy holds the routine's 4 bench sets plus what was added, once.
+  const total = after.routine_exercises.filter((e) => e.routine_id === added.routine_id).reduce((n, e) => n + (e.target_sets as number), 0);
+  expect(total).toBe(4 + added.sets);
+
+  // After a reload the day shows Added and offers no second add.
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(block.getByText("Added", { exact: true })).toBeVisible();
+  await expect(block.getByRole("button", { name: `Add to ${fri}` })).toHaveCount(0);
+});
+
 test("the old browser-only swaps and additions move into the saved week at app start", async ({ page }) => {
   await seed(page, true);
   await page.reload();

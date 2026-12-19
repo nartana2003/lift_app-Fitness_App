@@ -180,7 +180,7 @@ test("a workout already logged today without a plan keeps today out of the catch
   await expect(plan.getByRole("listitem", { name: wed, exact: true })).toHaveCount(0);
 });
 
-test("catch-up plans only the top 3 muscles, adds at most 6 sets a day, and gives every exercise target reps", async ({ page }) => {
+test("catch-up plans only the top 3 muscles, adds at most 12 sets on a day with no routine, and gives every exercise target reps", async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -209,13 +209,14 @@ test("catch-up plans only the top 3 muscles, adds at most 6 sets a day, and give
   await page.waitForLoadState("networkidle");
   const c = card(page);
 
-  // One day takes at most 6 added sets, shared 2, 2 and 2 by the top 3 muscles; everything else is listed as no room.
-  await expect(c.getByText("6 sets over 1 day", { exact: true })).toBeVisible();
+  // A day with no routine takes at most 12 added sets, shared by the top 3 muscles; everything else is listed as no room.
+  await expect(c.getByText("12 sets over 1 day", { exact: true })).toBeVisible();
   const noRoom = c.getByRole("group", { name: "Didn't fit this week" });
+  // Chest, Back and Quads get 3-set pieces (Chest twice); the row gives Biceps half credit, so 3 left becomes 2. No placed exercise credits Glutes.
   await expect(noRoom).toContainText("Glutes 11");
-  await expect(noRoom).not.toContainText("Biceps 3");
+  await expect(noRoom).not.toContainText("Biceps 2");
   await noRoom.getByRole("button", { name: /^\d+ more$/ }).click();
-  await expect(noRoom).toContainText("Biceps 3");
+  await expect(noRoom).toContainText("Biceps 2");
 
   await c.getByRole("list", { name: "Catch-up plan" }).getByRole("button", { name: "Add to next workout" }).click();
   await expect(c.getByRole("status")).toHaveText(`Planned a catch-up workout on ${await weekday(page, WED)}.`);
@@ -234,6 +235,6 @@ test("catch-up plans only the top 3 muscles, adds at most 6 sets a day, and give
     return rows;
   });
   // No history yet, so every exercise it wrote gets 8-12 reps.
-  expect(rows.reduce((n, r) => n + r.target_sets, 0)).toBe(6);
+  expect(rows.reduce((n, r) => n + r.target_sets, 0)).toBe(12);
   expect(rows.every((r) => r.target_reps === "8-12")).toBe(true);
 });

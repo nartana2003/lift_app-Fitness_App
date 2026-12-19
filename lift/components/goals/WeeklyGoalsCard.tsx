@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import type { Exercise } from "@/lib/exercises";
@@ -9,7 +9,7 @@ import { usePreferred } from "@/lib/favorites";
 import { allTargets, useGoals } from "@/lib/goals";
 import { addDays, addMonths, daysLeftInWeek, goalProgress, monthTargets, startOfMonth, startOfWeek, type GoalProgress } from "@/lib/stats";
 import { periodStats, type WorkoutLite } from "@/lib/progress";
-import { useSettings } from "@/lib/settings";
+import { getSettings, useSettings } from "@/lib/settings";
 import { getEquipment } from "@/lib/equipment";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { fmtSets } from "@/lib/muscleCredit";
@@ -19,7 +19,8 @@ import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines 
 import { bigFirst, CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, usedByDay, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
 import { addParts, applySwaps, loadOpenDays, rememberScroll, restoreScroll, saveOpenDays, swapKey, type AddPart } from "@/lib/catchUpSwaps";
-import { addedStands, clearPlanStash, copyExercises, livePlan, markDone, recordAdded, savePlan, stashPlan } from "@/lib/catchUpWeek";
+import { addedStands, clearPlanStash, copyExercises, livePlan, recordAdded, savePlan, stashPlan, weekOf } from "@/lib/catchUpWeek";
+import { writeAndQueue } from "@/lib/offline/sync";
 import type { Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
@@ -296,8 +297,29 @@ const weekdayLabel = (key: string) => new Date(key + "T00:00:00").toLocaleDateSt
  * New exercises go in the order given (the card puts compound ones first) with target reps from
  * last time, else 8-12; the routine's own exercises keep their order and reps.
  * Days already done, skipped or moved are left alone.
+ * Safe to repeat: calls for one date run one after another, and parts the week already
+ * records as added (while what Catch up planned there still stands) are not added again.
+ * The routine, the planned day, the week's record and removing the replaced copy are one
+ * transaction, so a closed tab or an error leaves all of it or none.
  */
-export async function addToDay(date: string, additions: GapAddition[], now = new Date()): Promise<string> {
+export function addToDay(date: string, additions: GapAddition[], now = new Date()): Promise<string> {
+  const run = (adding.get(date) ?? Promise.resolve("")).catch(() => "").then(() => addOnce(date, additions, now));
+  adding.set(date, run);
+  run.finally(() => adding.get(date) === run && adding.delete(date)).catch(() => undefined);
+  return run;
+}
+
+/** An add undone for a reason the user can be told (`text`); any other failure gets the generic message. */
+export class AddFailed extends Error {
+  constructor(message: string, readonly text: string) {
+    super(message);
+  }
+}
+
+/** The add running for each date, so a second one waits for it and then sees what it wrote. */
+const adding = new Map<string, Promise<string>>();
+
+async function addOnce(date: string, additions: GapAddition[], now: Date): Promise<string> {
   const items = additions.filter((a) => a.date === date);
   if (items.length === 0) return "Nothing to add.";
   const day = weekdayLabel(date);
@@ -310,28 +332,53 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
     }
   }
 
-  const planned = await getDay(date);
-  if (planned && planned.status !== "planned") return `${day} already has a finished or skipped workout.`;
-  const list = await Promise.all(items.map(async (a) => ({ exercise_id: a.exercise_id, target_sets: a.sets, target_reps: await lastRepsTarget(a.exercise_id) })));
-  const base = planned?.routine_id ? await getRoutine(planned.routine_id) : undefined;
-  if (base) {
-    const id = await createRoutine({
-      name: isCatchUpRoutine(base.name) ? base.name : `${base.name}${CATCH_UP_SUFFIX}`,
-      source: "ai",
-      favorite: false,
-      // An exercise already in the routine gets the extra sets; the rest are added.
-      exercises: copyExercises(base.exercises, list),
-    });
-    await planDay(date, id);
-    await recordAdded(date, id, list, base);
+  // Read from history outside the transaction (it uses other tables).
+  const reps = new Map(await Promise.all(items.map(async (a) => [a.exercise_id, await lastRepsTarget(a.exercise_id)] as const)));
+  let text = "";
+  await writeAndQueue([db.planned_days, db.routines, db.routine_exercises, db.catch_up_weeks, db.meta], async () => {
+    // Read inside the transaction, so a second add sees what the first one wrote.
+    const planned = await getDay(date);
+    if (planned && planned.status !== "planned") {
+      text = `${day} already has a finished or skipped workout.`;
+      return [];
+    }
+    const week = weekOf(date, (await getSettings()).weekStart);
+    const data = (await db.catch_up_weeks.get(week))?.data;
+    const done = new Set(planned && addedStands(data, [planned], date) ? data!.done : []);
+    const todo = items
+      .map((a) => ({ ...a, parts: addParts(a).filter((p) => !done.has(p.key)) }))
+      .map((a) => ({ ...a, sets: a.parts.reduce((n, p) => n + p.sets, 0) }))
+      .filter((a) => a.sets > 0);
+    if (todo.length === 0) {
+      text = `Already added to ${day}.`;
+      return [];
+    }
+    const list = todo.map((a) => ({ exercise_id: a.exercise_id, target_sets: a.sets, target_reps: reps.get(a.exercise_id)! }));
+    const keys = todo.flatMap((a) => a.parts.map((p) => p.key));
+    const base = planned?.routine_id ? await getRoutine(planned.routine_id) : undefined;
+    const id = await createRoutine(
+      base
+        ? {
+            name: isCatchUpRoutine(base.name) ? base.name : `${base.name}${CATCH_UP_SUFFIX}`,
+            source: "ai",
+            favorite: false,
+            // An exercise already in the routine gets the extra sets; the rest are added.
+            exercises: copyExercises(base.exercises, list),
+          }
+        : { name: CATCH_UP_NAME, source: "ai", favorite: false, exercises: list },
+    );
+    // A day that has passed is never planned: the routine just made is undone with the rest.
+    if (!(await planDay(date, id, now))) throw new AddFailed("Day not planned", "That day has passed.");
+    await recordAdded(date, id, list, base ?? null, keys);
+    // A record that could not be written (the week's row would be too big) undoes the add.
+    if ((await db.catch_up_weeks.get(week))?.data.added[date]?.routine_id !== id) throw new AddFailed("Catch up record not saved", "This week's Catch up record is full.");
     // A second add on the same day replaces the earlier catch-up copy instead of leaving it behind.
-    if (isCatchUpRoutine(base.name) && base.source === "ai" && (await db.planned_days.filter((d) => d.routine_id === base.id).count()) === 0) await deleteRoutine(base.id);
-    return `Added to ${base.name.replace(CATCH_UP_SUFFIX, "")} on ${day}.`;
-  }
-  const id = await createRoutine({ name: CATCH_UP_NAME, source: "ai", favorite: false, exercises: list });
-  await planDay(date, id);
-  await recordAdded(date, id, list, null);
-  return `Planned a catch-up workout on ${day}.`;
+    if (base && isCatchUpRoutine(base.name) && base.source === "ai" && (await db.planned_days.filter((d) => d.routine_id === base.id).count()) === 0) await deleteRoutine(base.id);
+    text = base ? `Added to ${base.name.replace(CATCH_UP_SUFFIX, "")} on ${day}.` : `Planned a catch-up workout on ${day}.`;
+    // Each helper above queued its own uploads in this transaction.
+    return [];
+  });
+  return text;
 }
 
 /**
@@ -359,6 +406,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
   const [done, setDone] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   // Days are closed until tapped; the open ones are remembered for the trip to the Exercises tab and back.
   // Read on the first render (this only renders in the browser), so restored scroll finds them open.
   const [open, setOpen] = useState(loadOpenDays);
@@ -393,6 +441,9 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
 
   /** Adds the given exercises, one day at a time. The plan is frozen at the first add. */
   async function add(batches: { date: string; items: GapAddition[] }[]) {
+    // A second tap before the buttons re-render as busy does nothing.
+    if (running.current) return;
+    running.current = true;
     if (!frozen) setFrozen(plan);
     onAdd();
     setBusy(true);
@@ -403,18 +454,16 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
         try {
           // What goes into a workout in progress is remembered on it, so removing it there frees it again.
           const live = date === dayKey(new Date()) && !!(await getActive());
+          // addToDay marks the parts added in the week, in the same write as the add.
           const text = await addToDay(date, items);
-          if (!live) {
-            const keys = items.flatMap((a) => addParts(a).map((p) => p.key));
-            await markDone(week, keys).catch(() => undefined);
-            setDone((d) => new Set([...d, ...keys]));
-          }
+          if (!live) setDone((d) => new Set([...d, ...items.flatMap((a) => addParts(a).map((p) => p.key))]));
           setMsg((m) => ({ ...m, [date]: text }));
-        } catch {
-          setMsg((m) => ({ ...m, [date]: "Could not add these. Try again." }));
+        } catch (e) {
+          setMsg((m) => ({ ...m, [date]: e instanceof AddFailed ? e.text : "Could not add these. Try again." }));
         }
       }
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
@@ -501,15 +550,18 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
                               </svg>
                             </Link>
                           )}
+                          {/* A 44px tap target around a 32px circle; the margins keep the row's layout and leave the swap button its own 44px. */}
                           <button
-                            className="btn-ghost shrink-0 size-8 rounded-full p-0 border border-border"
+                            className="shrink-0 size-11 -my-1.5 -ml-1 -mr-1.5 grid place-items-center rounded-full transition active:scale-[0.98] disabled:opacity-50"
                             disabled={busy || isDone(a)}
                             aria-label={isDone(a) ? `${nameOf(a.exercise_id)} added` : `Add ${nameOf(a.exercise_id)} to ${wd}`}
                             onClick={() => add([{ date: g.date, items: [pending(a)] }])}
                           >
-                            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                              <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
-                            </svg>
+                            <span className="size-8 rounded-full bg-surface-2 border border-border grid place-items-center">
+                              <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d={isDone(a) ? "M5 12l5 5L20 7" : "M12 5v14M5 12h14"} />
+                              </svg>
+                            </span>
                           </button>
                         </li>
                       ))}

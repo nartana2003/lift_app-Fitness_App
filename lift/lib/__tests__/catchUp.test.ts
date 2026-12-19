@@ -10,6 +10,8 @@ import {
   MAX_SETS,
   MAX_SETS_PER_DAY,
   MAX_ADDED_SETS_PER_DAY,
+  MAX_ADDED_SETS_FREE_DAY,
+  MAX_CATCH_UP_SETS_PER_EXERCISE,
   TOP_MUSCLES,
   bigFirst,
   usedByDay,
@@ -72,6 +74,10 @@ const row = (date: string, routine_id: string | null, status: PlannedDayRow["sta
 });
 
 const routine = (name: string, ids: string[], sets = 1) => ({ name, exercises: ids.map((exercise_id) => ({ exercise_id, target_sets: sets })) });
+
+/** A routine with no exercises: its day counts as having a routine (6-set add cap), unlike a free day. */
+const BLANK = new Map([["blank", routine("Blank", [])]]);
+const blank = (date: string) => row(date, "blank");
 
 const input = (over: Partial<CatchUpInput> = {}): CatchUpInput => ({
   behind: [{ muscle: "Chest", remaining: 6 }],
@@ -369,7 +375,7 @@ describe("planCatchUp: exercises that hit two muscles", () => {
   it("adds at most six sets to one day, shared 2, 2 and 2 by the top 3 of six muscles behind", () => {
     const catalogue = [ex("row", "Back"), ex("curl", "Biceps", "Dumbbell"), ex("dip", "Triceps"), ex("squat", "Quads"), ex("hip-thrust", "Glutes"), ex("bench", "Chest")];
     const behind: CatchUpInput["behind"] = (["Back", "Biceps", "Triceps", "Quads", "Glutes", "Chest"] as MuscleGroup[]).map((muscle) => ({ muscle, remaining: 3 }));
-    const plan = planCatchUp(input({ catalogue, behind, planned: [row(WED, null)], sessionsPerWeek: 1 }));
+    const plan = planCatchUp(input({ catalogue, behind, routines: BLANK, planned: [blank(WED)], sessionsPerWeek: 1 }));
     expect(plan.additions.map((a) => [a.exercise_id, a.sets])).toEqual([["row", 2], ["curl", 2], ["dip", 2]]);
     // What is left of the top 3, and everything else behind, is listed as not fitting this week.
     expect(plan.unmet).toEqual([
@@ -515,8 +521,8 @@ describe("planCatchUp: sets per day", () => {
   });
 
   it("keeps the old placement on a day under the cap", () => {
-    // 21 planned sets: the chest sets still go to the push exercise on that day, as before.
-    const plan = planCatchUp(input({ routines: heavy(7), planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 10 }] }));
+    // 15 planned sets: the chest sets still go to the push exercise on that day, as before.
+    const plan = planCatchUp(input({ routines: heavy(5), planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 8 }] }));
     expect(plan.additions).toEqual([{ exercise_id: "bench", muscle: "Chest", date: WED, sets: 3, reason: "Brings Chest to target", in_routine: true, also: [] }]);
   });
 
@@ -564,10 +570,10 @@ describe("planCatchUp: sets per day", () => {
   it("never plans a day past either cap with a new exercise or extra sets", () => {
     const behind: CatchUpInput["behind"] = (["Chest", "Back", "Quads", "Glutes", "Biceps"] as MuscleGroup[]).map((muscle) => ({ muscle, remaining: 30 }));
     const plan = planCatchUp(input({ routines: heavy(6), behind, planned: [row(WED, "heavy"), row(FRI, null)], sessionsPerWeek: 2 }));
-    // Wednesday's 18 planned sets plus 6 reach the 24-set cap; Friday gets the 6 the plan may add.
+    // Wednesday's 18 planned sets plus 6 reach the 24-set cap; Friday has no routine, so the plan may add 12.
     const added = (d: string) => plan.additions.filter((a) => a.date === d).reduce((n, a) => n + a.sets, 0);
     expect(18 + added(WED)).toBe(MAX_SETS_PER_DAY);
-    expect(added(FRI)).toBe(MAX_ADDED_SETS_PER_DAY);
+    expect(added(FRI)).toBe(MAX_ADDED_SETS_FREE_DAY);
     expect(total(plan) + plan.unmet.reduce((n, u) => n + u.sets, 0) + plan.covered.reduce((n, c) => n + c.sets, 0)).toBe(150);
   });
 });
@@ -687,7 +693,7 @@ describe("planCatchUp: sharing little room", () => {
 
   it("gives the room a focus muscle's first piece leaves to its next pieces before a big one's", () => {
     // Two free days: 12 sets. Each gets a first piece of 3, then Back (focus) takes its rest before Chest.
-    const plan = planCatchUp(input({ catalogue, focus: ["Back"], planned: [row(WED, null), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 9 }, { muscle: "Back", remaining: 9 }] }));
+    const plan = planCatchUp(input({ catalogue, focus: ["Back"], routines: BLANK, planned: [blank(WED), blank(FRI)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 9 }, { muscle: "Back", remaining: 9 }] }));
     expect(setsFor(plan, "Back")).toBe(9);
     expect(setsFor(plan, "Chest")).toBe(3);
   });
@@ -740,8 +746,8 @@ describe("planCatchUp: asking for less", () => {
 
   it("adds at most 6 sets a day, the routine's own sets not counted", () => {
     expect(MAX_ADDED_SETS_PER_DAY).toBe(6);
-    const routines = new Map([["push", routine("Push", ["bench"], 4)]]);
-    const plan = planCatchUp(input({ ...free3, catalogue, routines, planned: [row(WED, "push"), row(FRI, null), row(SUN, null)], behind: [{ muscle: "Chest", remaining: 30 }, { muscle: "Back", remaining: 30 }, { muscle: "Quads", remaining: 30 }] }));
+    const routines = new Map([["push", routine("Push", ["bench"], 4)], ...BLANK]);
+    const plan = planCatchUp(input({ ...free3, catalogue, routines, planned: [row(WED, "push"), blank(FRI), blank(SUN)], behind: [{ muscle: "Chest", remaining: 30 }, { muscle: "Back", remaining: 30 }, { muscle: "Quads", remaining: 30 }] }));
     for (const d of plan.trainingDays) expect(plan.additions.filter((a) => a.date === d).reduce((n, a) => n + a.sets, 0)).toBe(MAX_ADDED_SETS_PER_DAY);
   });
 
@@ -750,13 +756,13 @@ describe("planCatchUp: asking for less", () => {
     const setsFor = (p: ReturnType<typeof planCatchUp>, m: MuscleGroup) => p.additions.filter((a) => a.muscle === m).reduce((n, a) => n + a.sets, 0);
 
     it("on one day, gives each top muscle 2 sets instead of two muscles 3 and the third none", () => {
-      const plan = planCatchUp(input({ catalogue, behind: top3, planned: [row(WED, null)], sessionsPerWeek: 1 }));
+      const plan = planCatchUp(input({ catalogue, behind: top3, routines: BLANK, planned: [blank(WED)], sessionsPerWeek: 1 }));
       expect(["Chest", "Back", "Quads"].map((m) => setsFor(plan, m as MuscleGroup))).toEqual([2, 2, 2]);
       expect(plan.unmet).toEqual(top3.map((t) => ({ muscle: t.muscle, sets: 4 })));
     });
 
     it("on two days, keeps full 3-set pieces since there is room for one each", () => {
-      const plan = planCatchUp(input({ catalogue, behind: top3, planned: [row(WED, null), row(FRI, null)], sessionsPerWeek: 2 }));
+      const plan = planCatchUp(input({ catalogue, behind: top3, routines: BLANK, planned: [blank(WED), blank(FRI)], sessionsPerWeek: 2 }));
       expect(plan.additions.every((a) => a.sets % 3 === 0)).toBe(true);
       for (const m of ["Chest", "Back", "Quads"] as MuscleGroup[]) expect(setsFor(plan, m)).toBeGreaterThanOrEqual(3);
       expect(plan.additions.reduce((n, a) => n + a.sets, 0)).toBe(12);
@@ -765,7 +771,7 @@ describe("planCatchUp: asking for less", () => {
 
     it("a muscle needing fewer sets takes only those, and the others use what is left", () => {
       const behind = [{ muscle: "Chest" as MuscleGroup, remaining: 1 }, ...top3.slice(1)];
-      const plan = planCatchUp(input({ catalogue, behind, planned: [row(WED, null)], sessionsPerWeek: 1 }));
+      const plan = planCatchUp(input({ catalogue, behind, routines: BLANK, planned: [blank(WED)], sessionsPerWeek: 1 }));
       // Back and Quads come first (furthest behind): 2 each, Chest its 1, then the last set goes round again.
       expect(setsFor(plan, "Chest")).toBe(1);
       expect(setsFor(plan, "Back") + setsFor(plan, "Quads")).toBe(5);
@@ -788,7 +794,7 @@ describe("planCatchUp: asking for less", () => {
 
   describe("sets Catch up already added", () => {
     it("count against a day's 6, and a day that used them all is offered nothing", () => {
-      const base = { catalogue, behind: [{ muscle: "Chest" as MuscleGroup, remaining: 9 }], planned: [row(WED, null), row(FRI, null)], sessionsPerWeek: 2 };
+      const base = { catalogue, behind: [{ muscle: "Chest" as MuscleGroup, remaining: 9 }], routines: BLANK, planned: [blank(WED), blank(FRI)], sessionsPerWeek: 2 };
       const full = planCatchUp(input({ ...base, used: new Map([[WED, 6]]) }));
       expect(full.additions.filter((a) => a.date === WED)).toEqual([]);
       const some = planCatchUp(input({ ...base, used: new Map([[WED, 4]]) }));
@@ -831,6 +837,150 @@ describe("planCatchUp: asking for less", () => {
     it("takes no seventh exercise when the muscle already got sets elsewhere", () => {
       const plan = planCatchUp(input({ catalogue: cat, routines: six, planned: [row(WED, "six"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Shoulders", remaining: 3 }] }));
       expect(plan.additions).toEqual([expect.objectContaining({ exercise_id: "press", date: FRI })]);
+    });
+  });
+});
+
+describe("planCatchUp: free days, exercise cap, history, spacing and credit", () => {
+  const sum = (p: ReturnType<typeof planCatchUp>, d: string) => p.additions.filter((a) => a.date === d).reduce((n, a) => n + a.sets, 0);
+  const wide: CatchUpInput["behind"] = (["Chest", "Back", "Quads"] as MuscleGroup[]).map((muscle) => ({ muscle, remaining: 30 }));
+
+  it("lets a day with no routine take 12 added sets and a day with a routine only 6", () => {
+    expect(MAX_ADDED_SETS_FREE_DAY).toBe(12);
+    const free = planCatchUp(input({ catalogue: CATALOGUE, behind: wide, planned: [row(WED, null)], sessionsPerWeek: 1 }));
+    expect(sum(free, WED)).toBe(MAX_ADDED_SETS_FREE_DAY);
+    const withRoutine = planCatchUp(input({ catalogue: CATALOGUE, behind: wide, routines: BLANK, planned: [blank(WED)], sessionsPerWeek: 1 }));
+    expect(sum(withRoutine, WED)).toBe(MAX_ADDED_SETS_PER_DAY);
+  });
+
+  it("keeps the free-day 12 after a first add, counting the earlier adds against it", () => {
+    // After an add the free day is planned with the routine Catch up made, named "Catch up", holding 4 added sets.
+    const routines = new Map([["cu", routine("Catch up", ["bench"], 4)]]);
+    const base = { catalogue: CATALOGUE, behind: wide, routines, planned: [row(WED, "cu")], sessionsPerWeek: 1 };
+    expect(sum(planCatchUp(input({ ...base, used: new Map([[WED, 4]]) })), WED)).toBe(MAX_ADDED_SETS_FREE_DAY - 4);
+    expect(planCatchUp(input({ ...base, used: new Map([[WED, 12]]) })).additions).toEqual([]);
+  });
+
+  it("keeps 6 on a day whose routine is the user's own or a '+ catch up' copy of it", () => {
+    for (const name of ["Push", "Push + catch up"]) {
+      const routines = new Map([["r", routine(name, ["bench"], 4)]]);
+      const plan = planCatchUp(input({ catalogue: CATALOGUE, behind: wide, routines, planned: [row(WED, "r")], sessionsPerWeek: 1, used: new Map([[WED, 4]]) }));
+      expect(sum(plan, WED)).toBe(MAX_ADDED_SETS_PER_DAY - 4);
+    }
+  });
+
+  it("stops a second addition to one exercise at 8 sets with its routine target", () => {
+    // Bench is planned at 3. The first piece adds 3 (6 total), the next piece may add only 2 more.
+    const routines = new Map([["push", routine("Push", ["bench"], 3)], ...BLANK]);
+    const plan = planCatchUp(input({ catalogue: [CATALOGUE[0]], routines, planned: [row(WED, "push")], sessionsPerWeek: 1, behind: [{ muscle: "Chest", remaining: 20 }] }));
+    const bench = plan.additions.filter((a) => a.exercise_id === "bench");
+    expect(bench).toHaveLength(1);
+    expect(3 + bench[0].sets).toBeLessThanOrEqual(MAX_CATCH_UP_SETS_PER_EXERCISE);
+    expect(bench[0].sets).toBe(5);
+  });
+
+  it("keeps the extra seventh-exercise pass under every cap", () => {
+    const six = new Map([["six", routine("Six", ["bench", "row", "squat", "curl", "hip-thrust", "leg-press"], 3)]]);
+    const cat = [...CATALOGUE, ex("press", "Shoulders")];
+    const plan = planCatchUp(input({ catalogue: cat, routines: six, planned: [row(WED, "six")], sessionsPerWeek: 1, behind: [{ muscle: "Shoulders", remaining: 30 }] }));
+    const press = plan.additions.filter((a) => a.exercise_id === "press");
+    expect(press).toHaveLength(1);
+    expect(press[0].sets).toBeLessThanOrEqual(MAX_SETS);
+    expect(18 + sum(plan, WED)).toBeLessThanOrEqual(MAX_SETS_PER_DAY);
+    expect(sum(plan, WED)).toBeLessThanOrEqual(MAX_ADDED_SETS_PER_DAY);
+    expect(plan.additions.filter((a) => !a.in_routine)).toHaveLength(1);
+  });
+
+  it("still respects the day's 24 sets on a free day", () => {
+    // A routine id missing from routines is a free day for the cap, but the day total is 0 so 12 are added.
+    const plan = planCatchUp(input({ catalogue: CATALOGUE, behind: wide, planned: [row(WED, "gone")], sessionsPerWeek: 1 }));
+    expect(sum(plan, WED)).toBeLessThanOrEqual(MAX_SETS_PER_DAY);
+    expect(sum(plan, WED)).toBe(MAX_ADDED_SETS_FREE_DAY);
+  });
+
+  it("caps a routine exercise's target plus the added sets at 8", () => {
+    expect(MAX_CATCH_UP_SETS_PER_EXERCISE).toBe(8);
+    const routines = new Map([["push", routine("Push", ["bench"], 6)]]);
+    // Bench is planned at 6: 6 chest sets are covered, 8 more are needed. Bench takes only 2.
+    const plan = planCatchUp(input({ catalogue: CATALOGUE, routines, planned: [row(WED, "push")], sessionsPerWeek: 1, behind: [{ muscle: "Chest", remaining: 14 }] }));
+    const bench = plan.additions.find((a) => a.exercise_id === "bench");
+    expect(6 + (bench?.sets ?? 0)).toBeLessThanOrEqual(MAX_CATCH_UP_SETS_PER_EXERCISE);
+    expect(bench?.in_routine).toBe(true);
+    // The rest goes to another chest exercise on the day (up to the 6 added sets the day takes).
+    expect(plan.additions.some((a) => a.exercise_id !== "bench" && a.muscle === "Chest")).toBe(true);
+    expect(sum(plan, WED)).toBe(MAX_ADDED_SETS_PER_DAY);
+  });
+
+  it("skips a routine exercise that is already at 8 and uses another day", () => {
+    const routines = new Map([["push", routine("Push", ["bench"], 8)]]);
+    const plan = planCatchUp(input({ catalogue: CATALOGUE, routines, planned: [row(WED, "push"), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 11 }] }));
+    expect(plan.additions.find((a) => a.exercise_id === "bench")).toBeUndefined();
+    expect(plan.additions.every((a) => a.date === FRI || a.exercise_id !== "bench")).toBe(true);
+    expect(plan.unmet).toEqual([]);
+  });
+
+  it("historyCounts counts a workout of the last 8 weeks double, and keeps a call with no dates at one", () => {
+    const now = new Date("2026-10-14T12:00:00Z");
+    const w = (started_at: string | undefined, ...ids: string[]) => ({ started_at, exercises: ids.map((exercise_id) => ({ exercise_id })) });
+    const m = historyCounts(
+      [w("2026-10-10T09:00:00Z", "a"), w("2026-08-25T09:00:00Z", "a", "b"), w("2026-08-01T09:00:00Z", "b"), w(undefined, "c"), w("2026-12-01T09:00:00Z", "d"), w("not a date", "e")],
+      now,
+    );
+    expect(m.get("a")).toBe(4); // 10 Oct and 25 Aug (50 days ago) both count 2
+    expect(m.get("b")).toBe(3); // 25 Aug counts 2, 1 Aug (older than 8 weeks) counts 1
+    expect(m.get("c")).toBe(1);
+    expect(m.get("d")).toBe(1);
+    expect(m.get("e")).toBe(1);
+  });
+
+  it("ranks a recently trained exercise above one trained more often long ago", () => {
+    const now = new Date("2026-10-14T12:00:00Z");
+    const old = (id: string) => ({ started_at: "2025-01-01T09:00:00Z", exercises: [{ exercise_id: id }] });
+    const recent = (id: string) => ({ started_at: "2026-10-01T09:00:00Z", exercises: [{ exercise_id: id }] });
+    const history = historyCounts([old("bench"), old("bench"), old("bench"), recent("db-fly"), recent("db-fly")], now);
+    const plan = planCatchUp(input({ catalogue: CATALOGUE, history, planned: [row(WED, null)], sessionsPerWeek: 1, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(plan.additions.map((a) => a.exercise_id)).toEqual(["db-fly"]);
+  });
+
+  it("avoids the first day when a workout was logged the day before the plan starts", () => {
+    const plan = planCatchUp(input({ catalogue: CATALOGUE, logged: new Map([[TUE, ["bench"]]]), planned: [row(WED, null), row(FRI, null)], sessionsPerWeek: 2, behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(plan.additions.map((a) => a.date)).toEqual([FRI]);
+  });
+
+  it("avoids the last day when a done session trained the muscle the day after it", () => {
+    const MON = "2026-10-19";
+    const routines = new Map([["push", routine("Push", ["bench"])], ...BLANK]);
+    const planned = [row(SAT, "blank"), row(SUN, null), row(MON, "push", "done")];
+    const near = planCatchUp(input({ catalogue: CATALOGUE, routines, planned, sessionsPerWeek: 2, days: [SAT, SUN], behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(near.additions.map((a) => a.date)).toEqual([SAT]);
+    // Without that done session the free Sunday wins over Saturday's routine day.
+    const far = planCatchUp(input({ catalogue: CATALOGUE, routines, planned: planned.slice(0, 2), sessionsPerWeek: 2, days: [SAT, SUN], behind: [{ muscle: "Chest", remaining: 3 }] }));
+    expect(far.additions.map((a) => a.date)).toEqual([SUN]);
+  });
+
+  describe("secondary muscle credit", () => {
+    const press: Exercise = { ...ex("press", "Shoulders"), secondary_groups: ["Triceps"] };
+    const cat = [press, ex("dip", "Triceps")];
+    const one = { catalogue: cat, planned: [row(WED, null)], sessionsPerWeek: 1 };
+
+    it("counts half a set for a secondary muscle from an addition, as creditSets does", () => {
+      const plan = planCatchUp(input({ ...one, behind: [{ muscle: "Shoulders", remaining: 3 }, { muscle: "Triceps", remaining: 3 }] }));
+      // Press gives Triceps 1.5, so 1.5 are left: rounded up to 2 sets of dips, not 3.
+      expect(plan.additions.map((a) => [a.exercise_id, a.sets])).toEqual([["press", 3], ["dip", 2]]);
+      expect(plan.additions[0].also).toEqual([]);
+      expect(plan.unmet).toEqual([]);
+    });
+
+    it("needs no extra exercise when the half credit already covers the muscle", () => {
+      const plan = planCatchUp(input({ ...one, behind: [{ muscle: "Shoulders", remaining: 3 }, { muscle: "Triceps", remaining: 1 }] }));
+      expect(plan.additions.map((a) => a.exercise_id)).toEqual(["press"]);
+      expect(plan.unmet).toEqual([]);
+    });
+
+    it("rounds a half set left over up to a whole unmet set", () => {
+      // No exercise has Triceps as a primary muscle, so only the press credit counts: 1.5 left is 2 whole sets.
+      const plan = planCatchUp(input({ ...one, catalogue: [press], behind: [{ muscle: "Shoulders", remaining: 3 }, { muscle: "Triceps", remaining: 3 }] }));
+      expect(plan.unmet).toEqual([{ muscle: "Triceps", sets: 2 }]);
     });
   });
 });

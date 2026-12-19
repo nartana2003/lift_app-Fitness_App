@@ -62,13 +62,14 @@ export type PlanToSave = { trainingDays: string[]; additions: CatchUpAddition[];
  * Puts `plan` in the week. A plan already saved is kept, unless `fresh`: the card
  * planned afresh because nothing was left of the saved one, which is then replaced,
  * with its swaps and Added marks (they name its suggestions). What was added on each
- * day stays: it counts against each day's allowance and tidies the copies.
+ * day stays: it counts against each day's allowance and tidies the copies. So do the
+ * Added marks of a day with such a record, so a part added there is never added again.
  */
 function putPlan(d: CatchUpWeekData, plan: PlanToSave, fresh: boolean): boolean {
   if (d.plan && !fresh) return false;
   if (d.plan) {
     d.swaps = {};
-    d.done = [];
+    d.done = d.done.filter((k) => k.slice(0, 10) in d.added);
   }
   d.plan = {
     trainingDays: [...plan.trainingDays],
@@ -184,8 +185,9 @@ export function routineSig(r: Pick<Routine, "name" | "exercises">): string {
  * the original is edited and tidied away when the week is over. A later copy of
  * a copy carries the earlier sets and record over; if the user had changed that
  * copy themselves, the new one is never rebuilt (no copy_sig), so their change stays.
+ * `done`: the plan parts (addParts keys) this add put in, marked added in the same write.
  */
-export async function recordAdded(date: string, routineId: string, list: CatchUpExtra[], from: Routine | null) {
+export async function recordAdded(date: string, routineId: string, list: CatchUpExtra[], from: Routine | null, done: string[] = []) {
   const { weekStart } = await getSettings();
   const sets = list.reduce((n, e) => n + e.target_sets, 0);
   const made = await getRoutine(routineId);
@@ -205,6 +207,7 @@ export async function recordAdded(date: string, routineId: string, list: CatchUp
     }
     if (!entry.copy_sig) delete entry.copy_sig;
     d.added[date] = entry;
+    d.done.push(...done.filter((k, i) => !d.done.includes(k) && done.indexOf(k) === i));
   });
 }
 
@@ -229,10 +232,10 @@ export function livePlan(
   today: string,
   planned: readonly PlannedDayRow[],
   logged: ReadonlyMap<string, unknown>,
+  current?: readonly string[],
 ): { trainingDays: string[]; additions: CatchUpAddition[] } | null {
   if (!data?.plan) return null;
   const gone = new Set([...logged.keys(), ...planned.filter((p) => p.status !== "planned").map((p) => p.date)]);
-  current?: readonly string[],
   const open = new Set([...(current ?? []), ...planned.filter((p) => p.status === "planned").map((p) => p.date)]);
   const keep = (d: string) => d >= today && !gone.has(d) && (!current || open.has(d));
   return {

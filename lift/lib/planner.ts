@@ -1,6 +1,7 @@
 "use client";
 
 // The weekly plan: which routine is planned for each day, plus skipping and moving days.
+import Dexie from "dexie";
 import { db, uuid, type OutboxItem, type PlannedDayRow, type SkipReason } from "./offline/db";
 import { flush, writeAndQueue } from "./offline/sync";
 import { addDays, startOfWeek } from "./stats";
@@ -66,8 +67,12 @@ async function writeDayAtomic(date: string, next: (cur: PlannedDayRow | undefine
     await db.outbox.add({ table: "planned_days", op: "upsert", row, created_at: new Date().toISOString() });
     return true;
   });
-  // Push only after the transaction has committed (flush runs outside it).
-  if (ok) void flush();
+  // Push only after the transaction has committed (flush runs outside it). Inside a
+  // caller's transaction it is put off, as enqueue does, so it never runs in that scope.
+  if (ok) {
+    if (Dexie.currentTransaction) setTimeout(() => void flush(), 0);
+    else void flush();
+  }
   return ok;
 }
 
@@ -81,9 +86,13 @@ export async function routineUsedOnOtherDay(routineId: string, date: string): Pr
   return rows.some((r) => r.routine_id === routineId && r.date !== date);
 }
 
-/** Plan a routine on a day (replacing whatever was there). */
-export async function planDay(date: string, routineId: string) {
-  await writeDayAtomic(date, (cur) => ({
+/** True for a date before today (local). Past days are history, never planned. */
+export const isPastDay = (date: string, now = new Date()) => date < dayKey(now);
+
+/** Plan a routine on a day (replacing whatever was there). A past date is refused (returns false). */
+export async function planDay(date: string, routineId: string, now = new Date()): Promise<boolean> {
+  if (isPastDay(date, now)) return false;
+  return writeDayAtomic(date, (cur) => ({
     ...(cur ?? blank(date)),
     routine_id: routineId,
     status: "planned",
@@ -96,10 +105,11 @@ export async function planDay(date: string, routineId: string) {
 /**
  * Mark a date as a gym day with no routine yet (a planned row, routine_id null),
  * through the same save/outbox path as planning. Never changes a date that
- * already has a row. Returns true when a new mark was written. The check and
+ * already has a row, or a past date. Returns true when a new mark was written. The check and
  * the write are one transaction, so rapid repeated taps write one row only.
  */
-export async function markGymDay(date: string): Promise<boolean> {
+export async function markGymDay(date: string, now = new Date()): Promise<boolean> {
+  if (isPastDay(date, now)) return false;
   return writeDayAtomic(date, (cur) => (cur ? null : blank(date)));
 }
 
@@ -164,9 +174,12 @@ export async function skipDay(date: string, reason: SkipReason, note?: string) {
 
 /**
  * Move a day's routine to another date. The original day shows "moved to Thu";
- * a reason is optional (the day panel no longer asks for one).
+ * a reason is optional (the day panel no longer asks for one). Returns false,
+ * writing nothing, when `to` is a past date.
  */
-export async function moveDay(from: string, to: string, reason: SkipReason | null = null, note?: string) {
+export async function moveDay(from: string, to: string, reason: SkipReason | null = null, note?: string, now = new Date()): Promise<boolean> {
+  // A past target is refused (returns false), like planDay.
+  if (isPastDay(to, now)) return false;
   // Both days and their outbox entries are written in one transaction, so a
   // failure part-way leaves neither day changed (no half-finished move).
   await db.transaction("rw", db.planned_days, db.outbox, async () => {
@@ -190,6 +203,7 @@ export async function moveDay(from: string, to: string, reason: SkipReason | nul
   });
   // Push only after the transaction has committed (flush runs outside it).
   void flush();
+  return true;
 }
 
 /**
@@ -212,8 +226,8 @@ async function relink(row: PlannedDayRow, to: string, out: OutboxItem[], at: str
  * target of a skip-and-move, the link travels with it (the original day's
  * `moved_to` points at the new day). Returns false when the drop is not valid.
  */
-export async function rescheduleDay(from: string, to: string): Promise<boolean> {
-  if (from === to) return false;
+export async function rescheduleDay(from: string, to: string, now = new Date()): Promise<boolean> {
+  if (from === to || isPastDay(to, now)) return false;
   const ok = await db.transaction("rw", db.planned_days, db.outbox, async () => {
     const src = await getDay(from);
     if (!src?.routine_id || src.status !== "planned") return false;
@@ -254,8 +268,9 @@ export async function rescheduleDay(from: string, to: string): Promise<boolean> 
  * the original days' `moved_to` are pointed at the new dates. Returns false
  * when either day is not a planned day with a routine.
  */
-export async function swapDays(a: string, b: string): Promise<boolean> {
-  if (a === b) return false;
+export async function swapDays(a: string, b: string, now = new Date()): Promise<boolean> {
+  // Both days receive a routine, so neither may be in the past.
+  if (a === b || isPastDay(a, now) || isPastDay(b, now)) return false;
   const ok = await db.transaction("rw", db.planned_days, db.outbox, async () => {
     const ra = await getDay(a);
     const rb = await getDay(b);

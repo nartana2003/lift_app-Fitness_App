@@ -9,7 +9,7 @@ import { saveGoals } from "@/lib/goals";
 import type { WorkoutLite } from "@/lib/progress";
 import type { Exercise } from "@/lib/exercises";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
-import { MAX_ADDED_SETS_PER_DAY, usedByDay } from "@/lib/catchUp";
+import { MAX_ADDED_SETS_FREE_DAY, usedByDay } from "@/lib/catchUp";
 import { savePlan, saveSwap } from "@/lib/catchUpWeek";
 
 const { CATALOGUE } = vi.hoisted(() => {
@@ -267,7 +267,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const box = screen.getByRole("group", { name: "Didn't fit this week" });
     const chips = () => within(box).getAllByRole("listitem").map((li) => li.textContent!).filter((x) => !/more|less/.test(x));
     const top = chips();
-    expect(top.map((x) => x.replace(/ [\d.]+$/, ""))).toEqual(["Chest", "Back", "Glutes"]);
+    // The free day takes 12 sets: Chest (furthest behind) gets a second piece, so Back is now the most missing.
+    expect(top.map((x) => x.replace(/ [\d.]+$/, ""))).toEqual(["Back", "Chest", "Glutes"]);
     const more = within(box).getByRole("button", { name: "2 more" });
     expect(more).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(more);
@@ -646,12 +647,12 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect((await getActive())!.exercises.map((e) => [e.exercise_id, e.target_reps])).toEqual([["bench", "5"], ["row", "7-10"]]);
   });
 
-  it("plan, add, plan again: a day that used its 6 added sets is offered nothing more", async () => {
+  it("plan, add, plan again: a day that used its 12 added sets is offered nothing more", async () => {
     await saveGoals({ sessionsPerWeek: 1 });
     await planGymDay();
     await renderCard();
     const first = Number(within(day(WED)).getByText(/^\d+ sets? · \d+ exercises?$/).textContent!.match(/\d+/)![0]);
-    expect(first).toBe(MAX_ADDED_SETS_PER_DAY);
+    expect(first).toBe(MAX_ADDED_SETS_FREE_DAY);
     fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
     await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
     cleanup();
@@ -727,7 +728,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     cleanup();
     await renderCard();
     // Back on the plan, the stash kept for the pick is gone, so a later pick cannot bring it back.
-    expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull();
+    // The plan shows after the live queries load (outside act), so its mount effect may run a moment later.
+    await waitFor(() => expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull());
     expect(await db.catch_up_weeks.count()).toBe(0);
   });
 
@@ -784,6 +786,169 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(msg).toBe(`${short(THU)} already has a finished or skipped workout.`);
     expect((await getDay(THU))?.routine_id).toBe(id);
     expect(await listRoutines()).toHaveLength(before.length);
+  });
+
+  /** Uploads queued per table (and op), for checking that an add queues each row once. */
+  const queued = async () => {
+    const out: Record<string, number> = {};
+    for (const i of await db.outbox.toArray()) out[`${i.table} ${i.op}`] = (out[`${i.table} ${i.op}`] ?? 0) + 1;
+    return out;
+  };
+  const benchOn = (date: string) => ({ exercise_id: "bench", muscle: "Chest" as const, date, sets: 2, reason: "" });
+
+  it("a double call on a free day plans one Catch up routine, records it once and queues each row once", async () => {
+    const [a, b] = await Promise.all([addToDay(WED, [benchOn(WED)], NOW), addToDay(WED, [benchOn(WED)], NOW)]);
+    expect([a, b]).toEqual([`Planned a catch-up workout on ${short(WED)}.`, `Already added to ${short(WED)}.`]);
+    const routines = await listRoutines();
+    expect(routines.map((r) => r.name)).toEqual(["Catch up"]);
+    expect((await getDay(WED))!.routine_id).toBe(routines[0].id);
+    const week = (await db.catch_up_weeks.get(MON))!.data;
+    expect(week.added[WED]).toEqual({ routine_id: routines[0].id, sets: 2 });
+    // The parts are marked added in the same write as the record.
+    expect(week.done).toEqual([`${WED}|bench`]);
+    expect(await queued()).toEqual({ "routines upsert": 1, "routine_exercises upsert": 1, "planned_days upsert": 1, "catch_up_weeks upsert": 1 });
+  });
+
+  it("a double call on a day with a routine makes one copy with the sets added once", async () => {
+    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
+    await planDay(FRI, id);
+    const [a, b] = await Promise.all([addToDay(FRI, [benchOn(FRI)], NOW), addToDay(FRI, [benchOn(FRI)], NOW)]);
+    expect([a, b]).toEqual([`Added to Push on ${short(FRI)}.`, `Already added to ${short(FRI)}.`]);
+    expect((await listRoutines()).map((r) => r.name).sort()).toEqual(["Push", "Push + catch up"]);
+    const copy = await getRoutine((await getDay(FRI))!.routine_id!);
+    expect(copy!.exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["bench", 6]]);
+    expect((await db.catch_up_weeks.get(MON))!.data.added[FRI].sets).toBe(2);
+    // Push and its copy, nothing orphaned or deleted.
+    expect((await queued())["routines upsert"]).toBe(2);
+    expect((await queued())["routines delete"]).toBeUndefined();
+  });
+
+  it("a repeat after the add has finished adds nothing, until the day is planned with something else", async () => {
+    await addToDay(WED, [benchOn(WED)], NOW);
+    const before = await queued();
+    expect(await addToDay(WED, [benchOn(WED)], NOW)).toBe(`Already added to ${short(WED)}.`);
+    expect(await listRoutines()).toHaveLength(1);
+    expect(await queued()).toEqual(before);
+    // Re-planned, what Catch up added there no longer stands, so the add goes in again.
+    await planDay(WED, await createRoutine({ name: "Legs", exercises: [{ exercise_id: "row" }] }));
+    expect(await addToDay(WED, [benchOn(WED)], NOW)).toBe(`Added to Legs on ${short(WED)}.`);
+    expect((await getRoutine((await getDay(WED))!.routine_id!))!.exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["row", 3], ["bench", 2]]);
+  });
+
+  it("adds only the parts of an entry not yet added", async () => {
+    const parts = [{ key: `${FRI}|bench`, sets: 2 }, { key: `${FRI}|bench|fly`, sets: 3 }];
+    await addToDay(FRI, [{ ...benchOn(FRI), parts: [parts[0]] }], NOW);
+    expect(await addToDay(FRI, [{ ...benchOn(FRI), sets: 5, parts }], NOW)).toBe(`Added to Catch up on ${short(FRI)}.`);
+    const routines = await listRoutines();
+    expect(routines).toHaveLength(1);
+    expect(routines[0].exercises.map((e) => [e.exercise_id, e.target_sets])).toEqual([["bench", 5]]);
+    expect((await db.catch_up_weeks.get(MON))!.data).toMatchObject({ added: { [FRI]: { sets: 5 } }, done: parts.map((p) => p.key) });
+  });
+
+  it("a failure part way leaves no half state: no routine, the day and the week as they were, nothing queued", async () => {
+    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
+    await planDay(FRI, id);
+    const before = await queued();
+    // The week's record is the last write: it fails after the routine and the day were written.
+    const put = vi.spyOn(db.catch_up_weeks, "put").mockRejectedValueOnce(new Error("closed"));
+    await expect(addToDay(FRI, [benchOn(FRI)], NOW)).rejects.toThrow();
+    put.mockRestore();
+    expect((await listRoutines()).map((r) => r.name)).toEqual(["Push"]);
+    expect((await getDay(FRI))!.routine_id).toBe(id);
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    expect(await queued()).toEqual(before);
+    // Tried again, it goes in once.
+    expect(await addToDay(FRI, [benchOn(FRI)], NOW)).toBe(`Added to Push on ${short(FRI)}.`);
+    expect((await listRoutines()).map((r) => r.name).sort()).toEqual(["Push", "Push + catch up"]);
+  });
+
+  it("a failed second add keeps the first copy planned and recorded", async () => {
+    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: "bench", target_sets: 4 }] });
+    await planDay(FRI, id);
+    await addToDay(FRI, [benchOn(FRI)], NOW);
+    const first = (await getDay(FRI))!.routine_id!;
+    const rec = (await db.catch_up_weeks.get(MON))!.data;
+    const put = vi.spyOn(db.catch_up_weeks, "put").mockRejectedValueOnce(new Error("closed"));
+    await expect(addToDay(FRI, [{ exercise_id: "row", muscle: "Back", date: FRI, sets: 3, reason: "" }], NOW)).rejects.toThrow();
+    put.mockRestore();
+    expect((await getDay(FRI))!.routine_id).toBe(first);
+    expect(await getRoutine(first)).toBeDefined();
+    expect((await listRoutines()).map((r) => r.name).sort()).toEqual(["Push", "Push + catch up"]);
+    expect((await db.catch_up_weeks.get(MON))!.data).toEqual(rec);
+  });
+
+  /** A week row so close to the size cap that no added record fits in it. */
+  async function fullWeek() {
+    const empty = { plan: null, swaps: { k: "" }, added: {}, done: [] };
+    const pad = "a".repeat(32_768 - new TextEncoder().encode(JSON.stringify(empty)).length - 10);
+    await db.catch_up_weeks.put({ week: MON, data: { ...empty, swaps: { k: pad } }, updated_at: NOW.toISOString() });
+  }
+
+  it("undoes the add when the week's row is too big to take the record", async () => {
+    await fullWeek();
+    const fail = addToDay(WED, [benchOn(WED)], NOW);
+    await expect(fail).rejects.toThrow("Catch up record not saved");
+    await expect(fail).rejects.toMatchObject({ text: "This week's Catch up record is full." });
+    expect(await listRoutines()).toEqual([]);
+    expect(await getDay(WED)).toBeUndefined();
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("a day that has passed is not planned and leaves nothing behind", async () => {
+    const fail = addToDay(TUE, [benchOn(TUE)], NOW);
+    await expect(fail).rejects.toThrow("Day not planned");
+    await expect(fail).rejects.toMatchObject({ text: "That day has passed." });
+    expect(await listRoutines()).toEqual([]);
+    expect(await getDay(TUE)).toBeUndefined();
+    expect(await db.catch_up_weeks.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("tells the user the week's record is full, and plans nothing", async () => {
+    await planGymDay();
+    await fullWeek();
+    await renderCard();
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    expect(await within(day(WED)).findByText("This week's Catch up record is full.")).toBeInTheDocument();
+    expect(await listRoutines()).toEqual([]);
+    expect((await getDay(WED))!.routine_id).toBeNull();
+  });
+
+  it("a tap after the first add finished that replaces the plan keeps the Added marks, so nothing is added twice", async () => {
+    const plan1 = { trainingDays: [WED], additions: [{ ...benchOn(WED), in_routine: false, also: [] }] };
+    await savePlan(MON, plan1);
+    await addToDay(WED, [benchOn(WED)], NOW);
+    // The second tap's card still thought the plan was used up, so it saved its plan in place of the first.
+    await savePlan(MON, { ...plan1, trainingDays: [WED, FRI] }, true);
+    expect((await db.catch_up_weeks.get(MON))!.data.done).toEqual([`${WED}|bench`]);
+    expect(await addToDay(WED, [benchOn(WED)], NOW)).toBe(`Already added to ${short(WED)}.`);
+    expect(await listRoutines()).toHaveLength(1);
+    expect((await db.catch_up_weeks.get(MON))!.data.added[WED].sets).toBe(2);
+  });
+
+  it("with a workout in progress, a double call adds each part once", async () => {
+    await startWorkout({ name: "Now", exercises: [{ exercise_id: "hip-thrust", target_sets: 2 }] });
+    const items = [
+      { exercise_id: "hip-thrust", muscle: "Glutes" as const, date: WED, sets: 3, reason: "" },
+      { exercise_id: "glute-bridge", muscle: "Glutes" as const, date: WED, sets: 2, reason: "" },
+    ];
+    const msgs = await Promise.all([addToDay(WED, items, NOW), addToDay(WED, items, NOW)]);
+    expect(msgs).toEqual(["Added 5 sets to your current workout.", "Already added to your current workout."]);
+    expect((await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([["hip-thrust", 5], ["glute-bridge", 2]]);
+    expect(await getDay(WED)).toBeUndefined();
+    expect(await listRoutines()).toEqual([]);
+  });
+
+  it("a double tap on the day's Add plans one Catch up routine", async () => {
+    await planGymDay();
+    await renderCard();
+    const button = within(plan()).getByRole("button", { name: "Add to next workout" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    await waitFor(async () => expect((await db.catch_up_weeks.get(MON))?.data.added[WED]).toBeDefined());
+    expect((await listRoutines()).filter((r) => r.name === "Catch up")).toHaveLength(1);
+    expect((await queued())["catch_up_weeks upsert"]).toBe(2);
   });
 
   it("has no AI step: no button, and the plan never calls the network", async () => {
