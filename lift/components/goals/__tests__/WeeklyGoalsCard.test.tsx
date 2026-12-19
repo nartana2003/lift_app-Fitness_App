@@ -284,13 +284,16 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.queryByRole("group", { name: "Didn't fit this week" })).not.toBeInTheDocument();
   });
 
-  it("hides the Catch up section on the next open once every suggestion has been added, keeping the Added ticks until then", async () => {
+  it("hides the Catch up section as soon as every suggestion has been added, and on the next open", async () => {
     await planGymDay();
     await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 2 } });
     await renderCard();
     fireEvent.click(await within(plan()).findByRole("button", { name: "Add to next workout" }));
-    expect(await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+    expect((await getDay(WED))?.status).toBe("planned");
+    // The added sets show as planned on the bars instead.
+    expect(screen.getByLabelText("Key")).toBeInTheDocument();
     cleanup();
     render(<WeeklyGoalsCard workouts={[]} />);
     expect(await screen.findByRole("heading", { name: "Weekly goals" })).toBeInTheDocument();
@@ -413,13 +416,12 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(within(day(WED)).getByText("Added")).toBeInTheDocument();
   });
 
-  it("Add all to my week plans every day in one tap and then hides itself", async () => {
+  it("Add all to my week plans every day in one tap and then hides Catch up", async () => {
     await planGymDay();
     await renderCard();
     fireEvent.click(screen.getByRole("button", { name: "Add all to my week" }));
-    expect(await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`)).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument());
-    expect(within(plan()).getAllByText("Added").length).toBeGreaterThan(1);
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument();
     expect((await getDay(WED))?.status).toBe("planned");
     expect((await getDay(FRI))?.status).toBe("planned");
   });
@@ -656,7 +658,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const first = Number(within(day(WED)).getByText(/^\d+ sets? · \d+ exercises?$/).textContent!.match(/\d+/)![0]);
     expect(first).toBe(MAX_ADDED_SETS_PER_DAY);
     fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
-    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument());
     cleanup();
 
     // Opened again (as after a reload), the plan counts what was added: nothing more for Wednesday.

@@ -38,7 +38,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const routines = useLiveQuery(() => listRoutines(), []);
   const from = dayKey(startOfWeek(new Date(), weekStart));
   const planned = useLiveQuery(() => db.planned_days.where("date").between(from, dayKey(addDays(new Date(from + "T00:00:00"), 6)), true, true).toArray(), [from]);
-  // Set once an add starts, so the plan stays (with its Added ticks) while it is being saved.
+  // True while an add is being saved, so the plan stays put until it is done.
   const [adding, setAdding] = useState(false);
   // Whether a workout is in progress, and this week's saved plan: its swaps, what Catch up added on
   // each day and what is in already (null when nothing was added or swapped this week).
@@ -94,7 +94,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const savedLeft = !!saved && applySwaps(saved.additions, week?.swaps ?? {}).some((a) => !addParts(a).every((p) => savedDone(p.key)));
   // Nothing left to add in the saved plan (its days passed, were trained or skipped, or all is added):
   // the week is planned afresh, so Catch up never goes quiet while sets are still behind.
-  // In the visit that added the last of it, the saved plan stays with its ticks.
+  // Once the last of it is added, Catch up hides (the bars show the added sets as planned).
   const useSaved = !!saved && saved.additions.length > 0 && (savedLeft || adding);
   const shown = plan && useSaved ? { ...plan, ...saved, unmet: (week?.plan?.unmet as CatchUpPlanData["unmet"] | undefined) ?? plan.unmet } : plan;
   // Swaps name the saved plan's suggestions; a plan made afresh starts without them (older swaps
@@ -171,7 +171,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
               swaps={swaps}
               savedDone={useSaved ? savedDone : () => false}
               week={from}
-              onAdd={() => setAdding(true)}
+              onAdding={setAdding}
               get={get}
             />
           )}
@@ -341,7 +341,7 @@ export async function addToDay(date: string, additions: GapAddition[], now = new
  * device. `fresh`: the plan is not the saved one (none yet, or nothing left of it),
  * so the first add or pick saves it in place of the old one.
  */
-function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
+function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdding, get }: {
   plan: CatchUpPlanData;
   fresh: boolean;
   /** Exercises picked on the Exercises tab to replace a suggestion. */
@@ -349,7 +349,8 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
   /** Whether a part is marked added in the saved week (and that day still stands). */
   savedDone: (key: string) => boolean;
   week: string;
-  onAdd: () => void;
+  /** Told when an add starts and when it is done. */
+  onAdding: (adding: boolean) => void;
   get: (id: string) => Exercise | undefined;
 }) {
   const nameOf = (id: string) => get(id)?.name ?? id;
@@ -394,7 +395,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
   /** Adds the given exercises, one day at a time. The plan is frozen at the first add. */
   async function add(batches: { date: string; items: GapAddition[] }[]) {
     if (!frozen) setFrozen(plan);
-    onAdd();
+    onAdding(true);
     setBusy(true);
     try {
       // The suggestions are saved first, so they stay put from here on.
@@ -416,6 +417,7 @@ function CatchUpPlan({ plan, fresh, swaps, savedDone, week, onAdd, get }: {
       }
     } finally {
       setBusy(false);
+      onAdding(false);
     }
   }
 
