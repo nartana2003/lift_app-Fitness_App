@@ -31,3 +31,19 @@ test-results/
 
 # UI mockups and their screenshots
 .claude/mockups/
+
+# keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Supabase local state
+supabase/.temp/
+supabase/.env*
+lift/supabase/.temp/
+lift/supabase/.env*
+
+# coverage output
+coverage/
+.vercel/
