@@ -1,0 +1,12 @@
+title = "Lift gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholders and generated files"
+paths = [
+  '''lift/\.env\.example$''',
+  '''lift/package-lock\.json$''',
+  '''lift/coverage/''',
+]
