@@ -202,7 +202,7 @@ describe("flush row mapping end to end", () => {
   it("a custom exercise upload cannot claim another owner", async () => {
     await db.outbox.add({ table: "exercises", op: "upsert", row: { id: "custom-1", name: "X", custom: true, owner_id: "attacker" }, created_at: "t" });
     await flush();
-    expect(server.table("exercises").get("custom-1")).toEqual({ id: "custom-1", name: "X", owner_id: UID });
+    expect(server.table("exercises").get("custom-1")).toEqual({ id: "custom-1", name: "X", owner_id: UID, deleted_at: null });
   });
 });
 

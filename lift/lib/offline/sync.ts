@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
 import { db, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -17,8 +17,14 @@ import { claimOwner, OWNER_KEY } from "./owner";
  *   overwrite another device's change to it, its own reminder time included.
  * - Deletes: a delete made on this device is queued and sent. A delete made on
  *   another device removes local workouts in the pulled window (pull), but not
- *   planned days, routines, measurements or custom exercises (pullTables is
- *   upsert only; there are no server tombstones).
+ *   planned days, routines or measurements (pullTables is upsert only; there
+ *   are no server tombstones). Custom exercises are the exception: a delete is
+ *   sent as a soft delete (exercises.deleted_at, migration 0010, see send), so
+ *   finished workouts still point at a real row, and pullTables removes the
+ *   exercise on every device. An upsert sends deleted_at null (last write wins).
+ *   Before 0010 flush falls back to the hard delete; if the server refuses it
+ *   (23503, the exercise is in a finished workout) the delete is dead-lettered
+ *   and re-sent on every app start (retryDeadLetters) until 0010 is applied.
  * - A row the server rejects for good (see classifySyncError) is moved to the
  *   dead-letter list in meta (DEAD_LETTER_KEY) with its queued children, so it
  *   never blocks the rest of the queue. Network/auth/server errors are retried
@@ -289,11 +295,20 @@ async function deadLetterWorkoutIds(): Promise<Set<string>> {
 }
 
 /**
+ * A delete of one of the user's own exercises. Before migration 0010 the
+ * server refused it while a finished workout used the exercise (23503); flush
+ * now sends it as a soft delete, so it is always worth another try.
+ */
+const isExerciseDelete = (d: Pick<DeadLetter, "table" | "op">) => d.table === "exercises" && d.op === "delete";
+
+/**
  * Re-queue dead letters (in their original order, so parents go before their
  * children). 42703 / PGRST204 / 23503 usually mean the app was deployed before
  * migration 0002 was applied, not that the row is bad, so they are worth
  * another try. An item that has been rejected MAX_DEAD_LETTER_TRIES times stays
- * in the list and is not re-sent. Returns how many were re-queued.
+ * in the list and is not re-sent, except an exercise delete (isExerciseDelete),
+ * which is re-sent on every app start until migration 0010 lets it through.
+ * Returns how many were re-queued.
  */
 export async function retryDeadLetters(): Promise<number> {
   // Nothing stored: no write transaction at all (this runs on every app start).
@@ -307,13 +322,14 @@ export async function retryDeadLetters(): Promise<number> {
     const gone = obsoleteDeadLetters(all, await db.outbox.toArray());
     for (const d of await deletedLocally(all)) gone.add(d);
     const list = all.filter((d) => !gone.has(d));
-    const again = list.filter((d) => (d.tries ?? 1) < MAX_DEAD_LETTER_TRIES);
+    const retry = (d: DeadLetter) => (d.tries ?? 1) < MAX_DEAD_LETTER_TRIES || isExerciseDelete(d);
+    const again = list.filter(retry);
     if (!again.length) {
       if (gone.size) await db.meta.put({ key: DEAD_LETTER_KEY, value: list });
       return 0;
     }
     await db.outbox.bulkAdd(again.map((d) => ({ table: d.table, op: d.op, row: d.row, created_at: now(), retries: d.tries ?? 1 })));
-    await db.meta.put({ key: DEAD_LETTER_KEY, value: list.filter((d) => (d.tries ?? 1) >= MAX_DEAD_LETTER_TRIES) });
+    await db.meta.put({ key: DEAD_LETTER_KEY, value: list.filter((d) => !retry(d)) });
     return again.length;
   });
   if (n) void flush();
@@ -424,6 +440,31 @@ async function guardForeignKeys(table: SyncTable, row: Record<string, unknown>):
   return row;
 }
 
+type SendResult = { error: { code?: string; message?: string } | null; status?: number };
+
+/**
+ * Send one queued item. A user's own exercise is never deleted on the server
+ * (migration 0010): finished workouts keep pointing at it (foreign key), so a
+ * queued delete sets its deleted_at and pull removes it on every device. A
+ * server without 0010 gets the hard delete and upserts without the column.
+ */
+async function send(supabase: Client, item: OutboxItem, row: Record<string, unknown>): Promise<SendResult> {
+  const q = () => supabase.from(item.table);
+  const id = item.row.id as string;
+  if (item.table === "exercises" && item.op === "upsert") {
+    const res = await q().upsert(row);
+    if (!isMissingDeletedAt(res.error)) return res;
+    const old = { ...row };
+    delete old.deleted_at;
+    return q().upsert(old);
+  }
+  if (item.table === "exercises") {
+    const res = await q().update({ deleted_at: item.created_at || now() }).eq("id", id);
+    return isMissingDeletedAt(res.error) ? q().delete().eq("id", id) : res;
+  }
+  return item.op === "upsert" ? q().upsert(row) : q().delete().eq("id", id);
+}
+
 async function flushOnce(): Promise<number> {
   if (!supabaseConfigured) return 0;
   if (typeof navigator !== "undefined" && !navigator.onLine) return 0;
@@ -445,12 +486,10 @@ async function flushOnce(): Promise<number> {
       ? await db.outbox.orderBy("seq").filter((i) => !skipped.has(i.table)).first()
       : await db.outbox.orderBy("seq").first();
     if (!item) break;
-    const q = supabase.from(item.table);
     // A user's own exercises are rows in the shared `exercises` table, owned by them.
     // toRemoteRow also makes planned_days.was_marked and routines.split_day_id explicit.
     const row = await guardForeignKeys(item.table, toRemoteRow(item.table, item.row, uid));
-    const { error, status } =
-      item.op === "upsert" ? await q.upsert(row) : await q.delete().eq("id", item.row.id as string);
+    const { error, status } = await send(supabase, item, row);
     if (error) {
       if (isPerExercise(item.table) && isMissingTable(error, status)) {
         skipped.add(item.table);
@@ -626,6 +665,20 @@ async function pullPlannedDays(supabase: Client) {
   return (await selectAll(supabase, "planned_days", `${PLANNED_COLUMNS}, reminder_time`)) ?? (await selectAll(supabase, "planned_days", PLANNED_COLUMNS));
 }
 
+const CUSTOM_COLUMNS = "id, name, muscle_groups, secondary_groups, equipment, category, mechanic, force, level, instructions, image_urls, tiktok_url, video_url";
+
+/**
+ * The user's own exercises with deleted_at; a server without that column
+ * (migration 0010 not applied) still returns the rest. Only a missing column
+ * falls back: after any other error a deleted exercise must not come back.
+ */
+async function pullCustomExercises(supabase: Client, uid: string) {
+  const get = (columns: string) => supabase.from("exercises").select(columns).eq("owner_id", uid);
+  let { data, error } = await get(`${CUSTOM_COLUMNS}, deleted_at`);
+  if (isMissingDeletedAt(error)) ({ data, error } = await get(CUSTOM_COLUMNS));
+  return !error && Array.isArray(data) ? (data as unknown as Record<string, unknown>[]) : null;
+}
+
 const clean = <T>(rows: Record<string, unknown>[] | null, map: (r: Record<string, unknown>) => T | null): T[] | null =>
   rows ? rows.map(map).filter((x): x is T => x !== null) : null;
 
@@ -660,7 +713,8 @@ async function pullMedia(supabase: Client) {
  *
  * Upsert only: rows on the server are written locally, local rows are never
  * deleted here (a delete made on another device does not remove a row on this
- * one; last write wins, no tombstones). Runs only with an empty outbox (queued
+ * one; last write wins, no tombstones), except custom exercises the server
+ * marks deleted (deleted_at, migration 0010). Runs only with an empty outbox (queued
  * renames and pictures aside), so it never overwrites unsent edits. Renames and
  * pictures are merged row by row instead: the later change wins, a reset or
  * removal included (Catch up weeks too). A table that fails to load is skipped,
@@ -681,9 +735,7 @@ export async function pullTables(): Promise<boolean> {
     selectAll(supabase, "routines", "id, name, day_label, source, kind, source_url, platform, thumbnail_url, creator, notes, created_at, split_day_id"),
     selectAll(supabase, "routine_exercises", "id, routine_id, exercise_id, position, target_sets, target_reps"),
     selectAll(supabase, "measurements", "id, type, value, date"),
-    selectAll(supabase, "exercises", "id, name, muscle_groups, secondary_groups, equipment, category, mechanic, force, level, instructions, image_urls, tiktok_url, video_url", (q) =>
-      q.eq("owner_id", uid),
-    ),
+    pullCustomExercises(supabase, uid),
     selectAll(supabase, RENAMES, "exercise_id, name, updated_at"),
     pullMedia(supabase),
     selectAll(supabase, CATCH_UP, "week, data, updated_at"),
@@ -694,6 +746,7 @@ export async function pullTables(): Promise<boolean> {
   const res = clean(routineExercises, routineExerciseFromRemote);
   const ms = clean(measurements, measurementFromRemote);
   const cs = clean(custom, customExerciseFromRemote);
+  const csGone = custom ? deletedCustomExerciseIds(custom) : [];
   const rn = clean(renames, renameFromRemote);
   const md = clean(media, mediaFromRemote);
   const cw = clean(weeks, catchUpWeekFromRemote);
@@ -735,6 +788,8 @@ export async function pullTables(): Promise<boolean> {
       await db.measurements.bulkPut(ms);
     }
     if (cs) await db.custom_exercises.bulkPut(cs);
+    // Deleted on some device (deleted_at): the server keeps the row for finished workouts, this device drops it.
+    if (csGone.length) await db.custom_exercises.bulkDelete(csGone);
     if (rn?.length) {
       // Row by row, the later change wins: a rename or reset queued here and not
       // yet sent stays when it is newer (the server will keep it too).

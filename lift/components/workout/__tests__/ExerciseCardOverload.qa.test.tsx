@@ -255,13 +255,14 @@ describe("QA overload: units, offline and setting", () => {
       throw new TypeError("Failed to fetch");
     });
     await seedLast("bench", last3x12);
-    await seedActive("bench", [set("a", { is_warmup: true, weight: 40, reps: 10 }), set("b"), set("c", { done: true, weight: 60, reps: 12 })]);
+    // A ticked working set collapses the suggestion to a line with no Use, so every working set here is still to do.
+    await seedActive("bench", [set("a", { is_warmup: true, weight: 40, reps: 10 }), set("b"), set("c")]);
     render(<Harness ex={BENCH} />);
     fireEvent.click(await screen.findByRole("button", { name: /Use suggestion: 2×8 @ 62\.5kg/ }));
     await waitFor(async () => expect((await liveSets())[1]).toMatchObject({ weight: 62.5, reps: 8 }));
     const s = await liveSets();
     expect(s[0]).toMatchObject({ weight: 40, reps: 10 }); // warm-up untouched
-    expect(s[2]).toMatchObject({ weight: 60, reps: 12 }); // done set untouched
+    expect(s[2]).toMatchObject({ weight: 62.5, reps: 8 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

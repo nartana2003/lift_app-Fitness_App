@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  cardioSeries,
   dayKey,
   exerciseSeries,
   filterByRange,
+  fmtCardioChange,
+  fmtCardioValue,
   isBodyweightHistory,
   isoWeek,
   monthGrid,
@@ -142,5 +145,48 @@ describe("calendar + titles", () => {
     expect(workoutTitle({ started_at: at(2026, 10, 8, 14), notes: null })).toBe("Afternoon workout");
     expect(workoutTitle({ started_at: at(2026, 10, 8, 19), notes: null })).toBe("Evening workout");
     expect(workoutTitle({ started_at: at(2026, 10, 8, 19), notes: "Leg day" })).toBe("Leg day");
+  });
+});
+
+describe("cardio series", () => {
+  const cs = (d: string, sets: { duration_sec?: number; distance_km?: number; is_warmup?: boolean }[]) => ({
+    workout: { started_at: d },
+    sets: sets.map((x) => ({ reps: 0, weight: 0, ...x })),
+  });
+  const sessions = [
+    cs(at(2026, 10, 8), [{ duration_sec: 1500, distance_km: 5 }, { duration_sec: 300, distance_km: 1 }]),
+    cs(at(2026, 9, 1), [{ duration_sec: 1800, distance_km: 5 }, { duration_sec: 600, distance_km: 3, is_warmup: true }]),
+    cs(at(2026, 9, 5), [{ duration_sec: 900 }]),
+    cs(at(2026, 9, 6), [{ distance_km: 2 }]),
+    cs(at(2026, 9, 7), [{ duration_sec: 0, distance_km: 0 }]),
+  ];
+
+  it("distance sums km per session, oldest first, warm-ups and empty sessions ignored", () => {
+    expect(cardioSeries(sessions, "distance").map((p) => p.value)).toEqual([5, 2, 6]);
+  });
+
+  it("time sums minutes per session", () => {
+    expect(cardioSeries(sessions, "time").map((p) => p.value)).toEqual([30, 15, 30]);
+  });
+
+  it("pace is seconds per km and skips sessions without both", () => {
+    expect(cardioSeries(sessions, "pace").map((p) => p.value)).toEqual([360, 300]);
+  });
+
+  it("rounds distance to 2 decimals", () => {
+    expect(cardioSeries([cs(at(2026, 9, 1), [{ distance_km: 1.234 }, { distance_km: 2.222 }])], "distance")[0].value).toBe(3.46);
+  });
+
+  it("formats values and changes", () => {
+    expect(fmtCardioValue("distance", 6.2)).toBe("6.2 km");
+    expect(fmtCardioValue("time", 32)).toBe("32 min");
+    expect(fmtCardioValue("time", 65)).toBe("1h 05m");
+    expect(fmtCardioValue("pace", 330)).toBe("5:30 /km");
+    expect(fmtCardioChange("distance", 1.5)).toBe("+1.5 km");
+    expect(fmtCardioChange("distance", -1)).toBe("-1 km");
+    expect(fmtCardioChange("time", -5)).toBe("-5 min");
+    expect(fmtCardioChange("time", 70)).toBe("+1h 10m");
+    expect(fmtCardioChange("pace", -41)).toBe("-0:41 /km");
+    expect(fmtCardioChange("pace", 5)).toBe("+0:05 /km");
   });
 });

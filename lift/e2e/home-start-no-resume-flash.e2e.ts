@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Bug: "Start Workout shows Resume workout when I hit it sometimes". Starting
+// Bug: "Start Workout shows Workout in progress when I hit it sometimes". Starting
 // writes the active workout before /workout opens, so while the workout screen
-// loaded (slow on an iPhone PWA) Home flipped the button to "Resume workout"
+// loaded (slow on an iPhone PWA) Home flipped the button to "Workout in progress"
 // and a second tap started again. The workout route is delayed here to make
 // that window wide, and an observer records any Resume link shown on Home.
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
@@ -18,7 +18,7 @@ async function home(page: Page) {
     window.__resumeSeen = 0;
     new MutationObserver(() => {
       if (location.pathname !== "/") return;
-      if ([...document.querySelectorAll("a")].some((a) => a.textContent?.trim() === "Resume workout")) window.__resumeSeen++;
+      if ([...document.querySelectorAll("a")].some((a) => a.textContent?.trim() === "Workout in progress")) window.__resumeSeen++;
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   await page.route(/\/workout/, async (route) => {
@@ -100,7 +100,7 @@ test("Start Workout with no routines: a double tap keeps Start and opens one wor
   const start = page.getByRole("button", { name: "Start Workout" });
   await start.dblclick();
   await expect(start).toBeDisabled();
-  await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toHaveCount(0);
   await expectWorkoutOpenedWithoutResume(page);
   expect(dialogs).toEqual([]);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
@@ -110,7 +110,7 @@ test("Start Workout with no routines: a double tap keeps Start and opens one wor
   await page.getByRole("button", { name: "Save workout" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("button", { name: "Start Workout" })).toBeEnabled();
-  await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toHaveCount(0);
 });
 
 test("the routine planned for today starts on a double tap without a Resume flash or a discard prompt", async ({ page }) => {
@@ -133,16 +133,16 @@ test("the routine planned for today starts on a double tap without a Resume flas
   // Minimising keeps the workout: Home offers Resume, as before.
   await page.getByRole("button", { name: "Minimise workout" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("link", { name: "Resume workout" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toBeVisible();
 
   // Deleting it returns Home with Start again.
-  await page.getByRole("link", { name: "Resume workout" }).click();
+  await page.getByRole("link", { name: "Workout in progress" }).click();
   await expect(page).toHaveURL(/\/workout$/);
   await page.getByRole("button", { name: "Delete workout" }).click();
   await page.getByRole("alertdialog", { name: "Delete this workout?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("button", { name: "Start workout E2E Flash Push" })).toBeEnabled();
-  await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toHaveCount(0);
 });
 
 test("a routine from the Start menu keeps the menu and Start until the workout opens", async ({ page }) => {

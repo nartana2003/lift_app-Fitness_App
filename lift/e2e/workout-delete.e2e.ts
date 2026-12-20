@@ -40,7 +40,7 @@ test("running workout: Home has Resume, tab bar does not, Delete workout and swi
   await page.waitForLoadState("networkidle");
 
   await expect(page.getByRole("navigation").getByRole("link", { name: "Resume" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Resume workout" }).click();
+  await page.getByRole("link", { name: "Workout in progress" }).click();
   await expect(page).toHaveURL(/\/workout$/);
 
   // The card starts collapsed; open it to reach the set rows.
@@ -64,7 +64,7 @@ test("running workout: Home has Resume, tab bar does not, Delete workout and swi
   await page.getByRole("button", { name: "Delete workout" }).click();
   await page.getByRole("alertdialog", { name: "Delete this workout?" }).getByRole("button", { name: "Delete" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("link", { name: "Resume workout" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toHaveCount(0);
 });
 
 test("history card three-dot menu deletes a workout", async ({ page }) => {

@@ -27,14 +27,14 @@ const bench: Exercise = {
   tiktok_url: "",
 };
 
-async function seed(reps: number) {
+async function seed(reps: number, firstDone = false) {
   await db.active.put({
     key: "active",
     id: "w-live",
     started_at: new Date().toISOString(),
     routine_id: null,
     name: null,
-    exercises: [{ id: "card-1", exercise_id: EX_ID, sets: ["a", "b", "c"].map((id) => ({ id, reps: "", weight: "", is_warmup: false, rir: null, done: false })), target_reps: "8-12" }],
+    exercises: [{ id: "card-1", exercise_id: EX_ID, sets: ["a", "b", "c"].map((id) => ({ id, reps: "", weight: "", is_warmup: false, rir: null, done: firstDone && id === "a" })), target_reps: "8-12" }],
   });
   await db.workouts.put({ id: "w-old", started_at: LAST_START, ended_at: LAST_START, notes: null, routine_id: null });
   await db.workout_exercises.put({ id: "we-old", workout_id: "w-old", exercise_id: EX_ID, position: 0 });
@@ -70,6 +70,14 @@ describe("ExerciseCard: training-load hold", () => {
     render(<Harness load={{ Chest: { thisWeek: 9, baseline: 4 } }} />);
     expect(await screen.findByRole("button", { name: /Repeat last session: 3\u00d712 @ 60kg/ })).toBeInTheDocument();
     expect(screen.getByText(/High chest volume this week\. Hold at 60\./)).toBeInTheDocument();
+  });
+
+  it("keeps only the reason once a set is logged", async () => {
+    await seed(12, true);
+    render(<Harness load={{ Chest: { thisWeek: 9, baseline: 4 } }} />);
+    expect(await screen.findByText("High chest volume this week. Hold at 60.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Repeat last session/ })).toBeNull();
+    expect(screen.queryByText(/Repeat last session/)).toBeNull();
   });
 
   it("raises the weight as usual without a busy week", async () => {

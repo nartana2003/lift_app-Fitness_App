@@ -107,7 +107,8 @@ test("a 24-set day gets no catch-up and chest skips the day after it", async ({ 
 
   // Adding it plans a catch-up workout on Saturday and leaves the heavy routine as it was.
   await plan.getByRole("button", { name: "Add to next workout" }).click();
-  await expect(satBlock.getByRole("status")).toHaveText(`Planned a catch-up workout on ${sat}.`);
+  // Saturday was the only day to add to, so once it is added the Catch up section hides.
+  await expect(c.getByRole("heading", { name: "Catch up" })).toHaveCount(0);
   const sets = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("lift");
@@ -219,7 +220,8 @@ test("catch-up plans only the top 3 muscles, adds at most 12 sets on a day with 
   await expect(noRoom).toContainText("Biceps 2");
 
   await c.getByRole("list", { name: "Catch-up plan" }).getByRole("button", { name: "Add to next workout" }).click();
-  await expect(c.getByRole("status")).toHaveText(`Planned a catch-up workout on ${await weekday(page, WED)}.`);
+  // Wednesday was the only day to add to, so once it is added the Catch up section hides.
+  await expect(c.getByRole("heading", { name: "Catch up" })).toHaveCount(0);
   const rows = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const r = indexedDB.open("lift");

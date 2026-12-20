@@ -117,7 +117,7 @@ describe("workout detail: one combined record badge per set", () => {
     await db.workouts.put({ id: "w2", started_at: later.toISOString(), ended_at: new Date(later.getTime() + 40 * 60e3).toISOString(), notes: null, routine_id: null });
     await db.workout_exercises.put({ id: "w2-we", workout_id: "w2", exercise_id: "ex", position: 0 });
     await db.sets.put({ id: "w2-s0", workout_exercise_id: "w2-we", set_no: 1, reps: 12, weight: 142.5, is_warmup: false, rir: null, completed_at: later.toISOString() });
-    await db.sets.put({ id: "w2-s1", workout_exercise_id: "w2-we", set_no: 2, reps: 11, weight: 140, is_warmup: false, rir: null, completed_at: later.toISOString() });
+    await db.sets.put({ id: "w2-s1", workout_exercise_id: "w2-we", set_no: 2, reps: 13, weight: 140, is_warmup: false, rir: null, completed_at: later.toISOString() });
     const card = await open();
     await within(card).findByText("+2.5kg · +310kg vol");
     const [first, second] = rows(card);

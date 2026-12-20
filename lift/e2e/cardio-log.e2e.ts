@@ -137,7 +137,7 @@ test("finishing with the stopwatch running saves its set; the first session sets
   // Leaving the screen and coming back: the card opens on its own with the timer still running.
   await page.getByRole("button", { name: "Minimise workout" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("link", { name: "Resume workout" }).click();
+  await page.getByRole("link", { name: "Workout in progress" }).click();
   await expect(page.getByRole("button", { name: "Stop timer, set 1" })).toBeVisible();
 
   await page.getByRole("button", { name: "Finish" }).click();

@@ -69,11 +69,11 @@ describe("Home Start Workout", () => {
     expect((await db.active.get("active"))?.routine_id).toBeNull();
   });
 
-  it("shows Resume workout instead when a workout is in progress", async () => {
+  it("shows Workout in progress instead when a workout is in progress", async () => {
     await createRoutine({ name: "Push day", exercises: [{ exercise_id: "bench" }] });
     await db.active.put({ key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] });
     render(<Home />);
-    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Workout in progress" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
   });
 
@@ -88,10 +88,10 @@ describe("Home Start Workout", () => {
     expect(float.className).toContain("bottom-[calc(");
   });
 
-  it("floats the Resume workout link the same way", async () => {
+  it("floats the Workout in progress link the same way", async () => {
     await db.active.put({ key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] });
     render(<Home />);
-    const link = await screen.findByRole("link", { name: "Resume workout" });
+    const link = await screen.findByRole("link", { name: "Workout in progress" });
     expect(link).toHaveClass("rounded-full");
     expect(link.parentElement).toHaveClass("fixed", "z-30");
     expect(link).toHaveAttribute("href", "/workout");
@@ -370,7 +370,7 @@ describe("Home Start Workout", () => {
     render(<Home />);
     expect(await screen.findAllByLabelText("No change from last week")).toHaveLength(3);
   });
-  // Bug: "Start Workout shows Resume workout when I hit it sometimes". Starting
+  // Bug: "Start Workout shows Workout in progress when I hit it sometimes". Starting
   // writes the active row before /workout opens; the live query then flipped
   // the button to the Resume link mid-start.
   const settle = () => act(() => new Promise((r) => setTimeout(r, 100)));
@@ -382,7 +382,7 @@ describe("Home Start Workout", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith("/workout"));
     expect(await db.active.get("active")).toBeDefined();
     await settle();
-    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Workout in progress" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
   });
 
@@ -411,7 +411,7 @@ describe("Home Start Workout", () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect((await db.active.get("active"))?.routine_id).toBe(id);
-    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Workout in progress" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start workout Push day" })).toBeDisabled();
   });
 
@@ -429,7 +429,7 @@ describe("Home Start Workout", () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect((await db.active.get("active"))?.name).toBe("Push day");
-    expect(screen.queryByRole("link", { name: "Resume workout" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Workout in progress" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start Workout" })).toBeDisabled();
     expect(go).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Routine" })).toBeDisabled();
@@ -439,7 +439,7 @@ describe("Home Start Workout", () => {
     await db.active.put({ key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] });
     render(<Home />);
     expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Workout in progress" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start Workout" })).not.toBeInTheDocument();
   });
 
@@ -457,7 +457,7 @@ describe("Home Start Workout", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Discard your workout in progress?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Workout in progress" })).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
     expect((await db.active.get("active"))?.id).toBe("w-other");
   });
@@ -466,11 +466,11 @@ describe("Home Start Workout", () => {
     const { finishWorkout, discardWorkout, startWorkout } = await import("@/lib/workout");
     await startWorkout();
     render(<Home />);
-    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Workout in progress" })).toBeInTheDocument();
     await act(() => finishWorkout().then(() => undefined));
     expect(await screen.findByRole("button", { name: "Start Workout" })).toBeEnabled();
     await act(() => startWorkout().then(() => undefined));
-    expect(await screen.findByRole("link", { name: "Resume workout" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Workout in progress" })).toBeInTheDocument();
     await act(() => discardWorkout());
     expect(await screen.findByRole("button", { name: "Start Workout" })).toBeEnabled();
   });

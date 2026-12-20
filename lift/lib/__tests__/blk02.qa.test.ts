@@ -420,7 +420,7 @@ describe("remote row mapping", () => {
     const copy = JSON.stringify(row);
     const out = toRemoteRow("exercises", row, "me");
     expect(JSON.stringify(row)).toBe(copy);
-    expect(out).toEqual({ id: "custom-1", name: "X", owner_id: "me" });
+    expect(out).toEqual({ id: "custom-1", name: "X", owner_id: "me", deleted_at: null });
     expect(toRemoteRow("routines", { id: "r", name: "n", split_day_id: "" }, "u").split_day_id).toBeNull();
     expect(toRemoteRow("routines", { id: "r", name: "n", split_day_id: 5 }, "u").split_day_id).toBeNull();
     expect(toRemoteRow("routines", { id: "r", name: "n", split_day_id: "sd" }, "u").split_day_id).toBe("sd");

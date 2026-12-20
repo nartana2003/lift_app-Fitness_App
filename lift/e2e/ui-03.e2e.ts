@@ -159,7 +159,8 @@ test("catch-up adds sets to the planned routine as a copy and does not star exer
   await page.waitForLoadState("networkidle");
 
   await todayBlock.getByRole("button", { name: /Add to/ }).click();
-  await expect(c.getByText(`Added to E2E Push on ${today}.`)).toBeVisible();
+  // Today shows Added while other days are left to add; once everything is added, Catch up hides.
+  await expect(todayBlock.getByRole("button", { name: /Add to/ })).toHaveCount(0);
 
   const result = await page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -204,9 +205,11 @@ test("Add all to my week plans every training day in one tap", async ({ page }) 
   const plan = c.getByRole("list", { name: "Catch-up plan" });
   await expect(plan.getByRole("button", { name: /^Add to/ }).first()).toBeVisible();
   await c.getByRole("button", { name: "Add all to my week" }).click();
+  // Everything is added, so the Catch up section hides and the bars show the sets as planned.
+  await expect(c.getByRole("heading", { name: "Catch up" })).toHaveCount(0);
+  await expect(plan).toHaveCount(0);
   await expect(c.getByRole("button", { name: "Add all to my week" })).toHaveCount(0);
-  await expect(plan.getByRole("button", { name: /^Add to/ })).toHaveCount(0);
-  expect(await plan.getByText("Added", { exact: true }).count()).toBeGreaterThan(1);
+  await expect(c.getByLabel(/done, \d+ more projected$/).first()).toBeVisible();
 });
 
 test("each exercise in the catch-up plan can be added on its own", async ({ page }) => {

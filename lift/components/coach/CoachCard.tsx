@@ -7,6 +7,9 @@ import { useSplit } from "@/lib/splits";
 /** Query value that opens the Optimise card on /coach. */
 export const OPEN_OPTIMISE = "optimise";
 export const OPTIMISE_HREF = `/coach?open=${OPEN_OPTIMISE}`;
+/** Query value that opens the Goals card on /coach, where the weekly set targets are edited. */
+export const OPEN_GOALS = "goals";
+export const GOALS_HREF = `/coach?open=${OPEN_GOALS}`;
 
 /**
  * Plain summary of a split's builtFor (a goalsFingerprint), e.g.
