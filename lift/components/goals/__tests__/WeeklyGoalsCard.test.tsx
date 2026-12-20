@@ -757,6 +757,32 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("the bars and Didn't fit follow the saved plan, brought up to date with what is still behind", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20, Back: 10 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 4, reason: "", in_routine: false, also: [] }],
+      unmet: [{ muscle: "Back", sets: 5 }],
+    });
+    await renderCard();
+    // The plan made today uses Friday (planned) and Wednesday (the free day furthest from it). Neither has a routine
+    // of the user's, so each takes up to MAX_ADDED_SETS_FREE_DAY (12) sets. Bench Press and Barbell Row are the only
+    // Chest and Back exercises, and one exercise takes at most MAX_SETS (6) added sets on a day, so each day holds
+    // 6 Chest and 6 Back at most. Today's plan: Wednesday Bench 6, Row 5; Friday Row 5, Bench 6; Chest 8 left over.
+    // reconcilePlan keeps the saved Friday Bench 4 and tops each muscle up from today's plan:
+    // Chest needs 20 but today's plan places only 12, so 12 - 4 = 8 more: Wednesday Bench 6, then 2 on Friday's Bench (4 + 2 = 6).
+    // Back needs 10 and today's plan places all 10: Wednesday Row 5 and Friday Row 5.
+    expect(within(day(FRI)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("5 sets · Back")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("5 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 20 done, 12 more projected")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 10 done, 10 more projected")).toBeInTheDocument();
+    // Didn't fit follows the plan as it is now, not the saved Back 5: Back all fits, Chest 20 - 12 = 8 does not.
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 8"]);
+  });
+
+  it("drops the saved plan's Didn't fit once the plan brought up to date fits everything", async () => {
     await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 10, Back: 5 } });
     await planGymDay(FRI);
     await savePlan(MON, {
