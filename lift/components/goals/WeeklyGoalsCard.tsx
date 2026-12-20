@@ -106,13 +106,21 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     const pick = week?.swaps[swapKey(a.date, a.exercise_id)];
     return savedDone(swapKey(a.date, a.exercise_id)) || (!!pick && savedDone(`${swapKey(a.date, pick)}|${a.exercise_id}`));
   };
-  const reconciled = plan && live ? reconcilePlan(live, plan, addedAlready, week?.swaps) : null;
+  // Every suggestion of the saved plan is added and all its days are still ahead: the week is planned.
+  // It is kept as it is (not topped up or planned afresh) and Catch up hides; the bars show the added sets as planned.
+  // Waits until the routines Catch up planned have loaded, so the bars count them by the time it hides.
+  const addedAll =
+    !!live &&
+    live.additions.length > 0 &&
+    live.additions.length === (week?.plan?.additions.length ?? 0) &&
+    live.additions.every((a) => !!routines?.some((r) => r.id === week?.added[a.date]?.routine_id)) &&
+    applySwaps(live.additions, week?.swaps ?? {}).every((a) => addParts(a).every((p) => savedDone(p.key)));
+  const reconciled = plan && live && !addedAll ? reconcilePlan(live, plan, addedAlready, week?.swaps) : null;
   const saved = reconciled ?? live;
   const savedLeft = !!saved && applySwaps(saved.additions, week?.swaps ?? {}).some((a) => !addParts(a).every((p) => savedDone(p.key)));
-  // Nothing left to add in the saved plan (its days passed, were trained or skipped, or all is added):
+  // Nothing left to add in the saved plan because its days passed, were trained or skipped:
   // the week is planned afresh, so Catch up never goes quiet while sets are still behind.
-  // Once the last of it is added, Catch up hides (the bars show the added sets as planned).
-  const useSaved = !!saved && saved.additions.length > 0 && (savedLeft || adding);
+  const useSaved = !!saved && saved.additions.length > 0 && (savedLeft || adding || addedAll);
   const shown = plan && useSaved ? { ...plan, ...saved, unmet: reconciled?.unmet ?? (week?.plan?.unmet as CatchUpPlanData["unmet"] | undefined) ?? plan.unmet } : plan;
   // Swaps name the saved plan's suggestions; a plan made afresh starts without them (older swaps
   // kept without a plan still apply).
@@ -168,7 +176,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
       </ul>
 
       {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All {month ? "monthly" : "weekly"} targets are met.</p>}
-      {shown && focusFirst.length > 0 && (emptyWeek || !(ready && !shown.noSessionsLeft && shown.additions.length === 0 && !adding)) && (
+      {shown && focusFirst.length > 0 && !(addedAll && !adding) && (emptyWeek || !(ready && !shown.noSessionsLeft && shown.additions.length === 0 && !adding)) && (
         <>
           <h3 className="font-semibold mt-5 mb-1">Catch up</h3>
           {!ready ? null : shown.noSessionsLeft && shown.sessionsReached ? (

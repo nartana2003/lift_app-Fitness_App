@@ -73,6 +73,9 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
 });
 
 test("marking two dates shows the earlier one; works offline at 390px without overflow", async ({ page, context }) => {
+  // Past days are not markable, so on the last day of the week there is only one day left to mark.
+  // A Wednesday at noon always leaves several days (and "Today 11:59 pm" still lies ahead).
+  await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
   const errs = errors(page);
   await setTime(page, "23:59");
   await page.goto("/");

@@ -427,6 +427,34 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect((await getDay(FRI))?.status).toBe("planned");
   });
 
+  it("hides Catch up once the saved plan is all added, though a new plan would still find room", async () => {
+    // Chest needs 20 but Bench Press takes at most 6 added sets, so the plan is 6 sets and 14 do not fit.
+    // Once added, the free day still has room for 2 more bench sets: a plan made afresh would suggest them.
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20 } });
+    await planGymDay();
+    await renderCard();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    // The added sets show as planned, and what did not fit is still listed.
+    expect(screen.getByLabelText("0 of 20 done, 6 more projected")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 14"]);
+    // The same on the next open.
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByLabelText("0 of 20 done, 6 more projected")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
+    // Taking the added routine off the day frees it: Catch up comes back with the saved plan.
+    cleanup();
+    await clearDay(WED);
+    await planGymDay();
+    await renderCard();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(plan()).getByRole("button", { name: "Add to next workout" })).toBeInTheDocument();
+  });
+
   it("lists every muscle with a target, met or behind, with no show-all toggle", async () => {
     await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 11, Glutes: 1 } });
     // One glute set done this week, so Glutes is met and Chest is behind.
