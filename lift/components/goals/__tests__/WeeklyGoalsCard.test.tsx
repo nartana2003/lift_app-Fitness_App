@@ -1115,7 +1115,7 @@ describe("WeeklyGoalsCard muscle history", () => {
     expect(screen.getAllByRole("button", { name: /history$/ }).length).toBe(MUSCLE_GROUPS.length);
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
     const sheet = screen.getByRole("dialog", { name: "Back history" });
-    expect(within(sheet).getByText("Sets per week · goal 10")).toBeInTheDocument();
+    expect(await within(sheet).findByText("Sets per week · goal 10")).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
@@ -1129,6 +1129,8 @@ describe("WeeklyGoalsCard muscle history", () => {
     render(<WeeklyGoalsCard workouts={[rowWorkout("2026-10-06", 5), rowWorkout("2026-09-29", 2)]} />);
     await screen.findByText("Tap a muscle to see past weeks");
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
+    // Saved goals load after the first render (default targets until then): wait for Back's goal of 4.
+    await within(screen.getByRole("dialog")).findByText("Sets per week · goal 4");
     const list = within(screen.getByRole("dialog")).getByRole("list", { name: "Recent weeks" });
     const items = within(list).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("5-11 Oct");

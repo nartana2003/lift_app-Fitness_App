@@ -19,7 +19,7 @@ import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines 
 import { bigFirst, CATCH_UP_NAME, CATCH_UP_SUFFIX, historyCounts, isCatchUpRoutine, loggedByDay, planCatchUp, sessionsThisWeek, usedByDay, type CatchUpPlan as CatchUpPlanData } from "@/lib/catchUp";
 import { addPlannedSets, getActive, isAdded } from "@/lib/workout";
 import { addParts, applySwaps, loadOpenDays, rememberScroll, restoreScroll, saveOpenDays, swapKey, type AddPart } from "@/lib/catchUpSwaps";
-import { addedStands, clearPlanStash, copyExercises, livePlan, reconcilePlan, recordAdded, savePlan, stashPlan, weekOf } from "@/lib/catchUpWeek";
+import { addedMuscles, addedStands, clearPlanStash, copyExercises, livePlan, reconcilePlan, recordAdded, savePlan, stashPlan, weekOf } from "@/lib/catchUpWeek";
 import { writeAndQueue } from "@/lib/offline/sync";
 import type { Swaps } from "@/lib/catchUpSwaps";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
@@ -94,6 +94,8 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
     // Sets put into a workout in progress are not counted here: the plan suggests them again and shows them
     // as added (isAdded), so counting them would move the same sets to other days.
     used: usedByDay(week?.added ?? {}, planned ?? []),
+    // What Catch up added keeps its muscles' places, so once all of it is added Catch up hides.
+    added: addedMuscles(week, planned ?? []),
   });
   // Once saved, the plan keeps its days and exercises for the week: days that passed or were trained
   // drop off, and it is brought in line with what is still behind (reconcilePlan): sets a muscle got

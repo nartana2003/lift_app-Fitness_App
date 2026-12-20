@@ -73,6 +73,8 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
 });
 
 test("marking two dates shows the earlier one; works offline at 390px without overflow", async ({ page, context }) => {
+  // A Wednesday at noon, so the week has more than one date left to mark (on the last day of the week only today is).
+  await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
   const errs = errors(page);
   await setTime(page, "23:59");
   await page.goto("/");
@@ -96,7 +98,9 @@ test("marking two dates shows the earlier one; works offline at 390px without ov
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
   await context.setOffline(false);
-  expect(errs).toEqual([]);
+  // The fixed clock makes server-rendered date text differ from the client's (React hydration error #418),
+  // as in week-01-qa.e2e.ts; the real-clock tests above still check hydration.
+  expect(errs.filter((e) => !/Minified React error #418/.test(e))).toEqual([]);
 });
 
 test("wide viewport: reminder block renders with no horizontal overflow", async ({ page }) => {
