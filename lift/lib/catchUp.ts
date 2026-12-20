@@ -71,6 +71,8 @@ export type CatchUpInput = {
   logged?: Map<string, string[]>;
   /** Day key -> sets Catch up already added there (usedByDay). They count against MAX_ADDED_SETS_PER_DAY, and such a day gets no 7th exercise. */
   used?: Map<string, number>;
+  /** Muscles Catch up already added sets for this week, still planned (addedMuscles). They take their TOP_MUSCLES places first. */
+  added?: MuscleGroup[];
 };
 
 export type CatchUpPlan = {
@@ -261,11 +263,15 @@ export function planCatchUp(input: CatchUpInput): CatchUpPlan {
   // show as no room this week.
   const focus = new Set(input.focus ?? []);
   const group = (m: MuscleGroup) => (focus.has(m) ? 0 : SMALL_MUSCLES.includes(m) ? 2 : 1);
+  // Muscles Catch up already added sets for this week keep their places (first, or used up once they
+  // need nothing more), so an add never makes room for muscles that did not fit.
+  const kept = new Set(input.added ?? []);
+  const places = Math.max(0, TOP_MUSCLES - [...kept].filter((m) => !needs.some((n) => n.muscle === m)).length);
   const top = needs
     .filter((n) => picksFor(n.muscle).length > 0)
     .map((n, i) => ({ ...n, i, g: group(n.muscle) }))
-    .sort((a, b) => a.g - b.g || b.remaining - a.remaining || a.i - b.i)
-    .slice(0, TOP_MUSCLES);
+    .sort((a, b) => Number(kept.has(b.muscle)) - Number(kept.has(a.muscle)) || a.g - b.g || b.remaining - a.remaining || a.i - b.i)
+    .slice(0, places);
   const pieces = top.reduce((n, x) => n + splitSets(x.remaining).length, 0);
   const openDays = trainingDays.filter((d) => d !== input.closed);
   const slots = openDays.reduce((n, d) => n + Math.max(0, MAX_PER_DAY - onDay.get(d)!.size), 0);

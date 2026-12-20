@@ -5,6 +5,7 @@ import { db, type CatchUpWeekData, type PlannedDayRow } from "../offline/db";
 import { LEGACY_RENAME_TIME } from "../offline/remote";
 import { CATCH_UP_ADDED_KEY, type CatchUpAddition } from "../catchUp";
 import {
+  addedMuscles,
   addedStands,
   clearPlanStash,
   copyExercises,
@@ -308,6 +309,17 @@ describe("saving a reconciled plan", () => {
     expect(data.done).toEqual([`${WED}|bench`]);
   });
 
+  it("keeps every Added mark, even of a day with no added record (a fresh plan keeps only those with one)", async () => {
+    await savePlan(MON, { trainingDays: [WED, THU], additions: [item("bench", WED), item("row", THU)] });
+    const id = await createRoutine({ name: "Catch up", source: "ai", favorite: false, exercises: [] });
+    await recordAdded(WED, id, [{ exercise_id: "bench", target_sets: 3, target_reps: "8" }], null, [`${WED}|bench`]);
+    await markDone(MON, [`${THU}|row`]);
+    await savePlan(MON, { trainingDays: [WED, THU], additions: [item("bench", WED), item("row", THU, 1)] }, false, true);
+    expect((await row())!.data.done).toEqual([`${WED}|bench`, `${THU}|row`]);
+    await savePlan(MON, { trainingDays: [FRI], additions: [item("dip", FRI)] }, true);
+    expect((await row())!.data.done).toEqual([`${WED}|bench`]);
+  });
+
   it("a pick from a reconciled plan saves it too", async () => {
     await savePlan(MON, { trainingDays: [WED], additions: [item("bench", WED)] });
     stashPlan(MON, { trainingDays: [WED, FRI], additions: [item("bench", WED), item("fly", FRI)] }, false, true);
@@ -488,6 +500,38 @@ describe("addedStands", () => {
     await db.planned_days.update((await getDay(FRI))!.id, { status: "skipped" });
     expect(addedStands(data, await db.planned_days.toArray(), FRI)).toBe(false);
     expect(addedStands(null, [], FRI)).toBe(false);
+  });
+});
+
+describe("addedMuscles", () => {
+  const back = (exercise_id: string, date: string): CatchUpAddition => ({ ...item(exercise_id, date), muscle: "Back" });
+  const quads = (exercise_id: string, date: string): CatchUpAddition => ({ ...item(exercise_id, date), muscle: "Quads" });
+  const week = (over: Partial<CatchUpWeekData> = {}): CatchUpWeekData => ({
+    ...emptyWeek(),
+    plan: { trainingDays: [WED, FRI], additions: [item("bench", WED), back("row", WED), quads("squat", FRI)] },
+    added: { [WED]: { routine_id: "cu-wed", sets: 6 }, [FRI]: { routine_id: "cu-fri", sets: 3 } },
+    ...over,
+  });
+  const planned = [day(WED, "planned", "cu-wed"), day(FRI, "planned", "cu-fri")];
+
+  it("lists each muscle of the parts marked added, once", () => {
+    expect(addedMuscles(week({ done: [`${WED}|bench`, `${WED}|row`, `${FRI}|squat`] }), planned).sort()).toEqual(["Back", "Chest", "Quads"]);
+    expect(addedMuscles(week({ plan: { trainingDays: [WED], additions: [item("bench", WED), item("fly", WED)] }, done: [`${WED}|bench`, `${WED}|fly`] }), planned)).toEqual(["Chest"]);
+    expect(addedMuscles(week({ done: [`${WED}|bench`] }), planned)).toEqual(["Chest"]);
+  });
+
+  it("skips a day whose add no longer stands, and is empty with no plan", () => {
+    const done = [`${WED}|bench`, `${FRI}|squat`];
+    expect(addedMuscles(week({ done }), [day(WED, "planned", "cu-wed"), day(FRI, "skipped", "cu-fri")])).toEqual(["Chest"]);
+    expect(addedMuscles(week({ done }), [])).toEqual([]);
+    expect(addedMuscles(week({ plan: null, done }), planned)).toEqual([]);
+    expect(addedMuscles(null, planned)).toEqual([]);
+  });
+
+  it("counts a swapped suggestion by its pick's part, under the muscle it was for", () => {
+    const swaps = { [`${FRI}|squat`]: "leg-press" };
+    expect(addedMuscles(week({ swaps, done: [`${FRI}|leg-press|squat`] }), planned)).toEqual(["Quads"]);
+    expect(addedMuscles(week({ swaps, done: [`${FRI}|squat`] }), planned)).toEqual([]);
   });
 });
 

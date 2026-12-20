@@ -616,7 +616,9 @@ describe("exercise detail page: your own photo or video", () => {
   it("Remove ignores a second tap while it runs and shows a message when it fails", async () => {
     await db.exercise_media.put({ exercise_id: "squat", photo: PHOTO, thumbnail_url: null, video_url: null, updated_at: "2026-12-01T10:00:00.000Z" });
     await open("squat");
-    fireEvent.click(await screen.findByRole("button", { name: "Change photo or video" }));
+    // The saved picture loads after the first render; the sheet only offers Remove once it has.
+    await waitFor(() => expect(hero()).toHaveAttribute("src", PHOTO));
+    fireEvent.click(screen.getByRole("button", { name: "Change photo or video" }));
     let fail: (e: Error) => void = () => {};
     removeMedia.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
     const remove = within(dialog()).getByRole("button", { name: "Remove photo and video" });
