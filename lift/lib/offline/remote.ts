@@ -26,7 +26,7 @@ type Row = Record<string, unknown>;
 /**
  * The row the outbox sends for `table`. Fills columns the server would
  * otherwise keep stale on an upsert (PostgREST only updates the columns sent):
- * - exercises: owned by the user, local-only `custom` marker dropped;
+ * - exercises: owned by the user, local-only `custom` marker dropped, `deleted_at` null (not deleted);
  * - planned_days: `was_marked` always explicit (the app deletes the field to clear it); `reminder_time` only when set or cleared (null);
  * - routines: `split_day_id` always explicit (absent = unassigned);
  * - exercise_renames: only its own columns, owned by the user, `name` null for a reset;
@@ -53,7 +53,8 @@ export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
   if (table === "exercises") {
     const rest: Row = { ...row };
     delete rest.custom;
-    return { ...rest, owner_id: uid };
+    // An upsert is a live exercise: it undoes a soft delete (0010), never makes one.
+    return { ...rest, owner_id: uid, deleted_at: null };
   }
   if (table === "planned_days") {
     // reminder_time is sent only when set, or as null when it was cleared. A row that never had one leaves the
@@ -200,10 +201,11 @@ export function measurementFromRemote(r: Row): MeasurementRow | null {
   return { id, type, value, date: d };
 }
 
+/** Server exercises row to the local custom exercise, or null when unusable or deleted (deleted_at, 0010). */
 export function customExerciseFromRemote(r: Row): CustomExerciseRow | null {
   const id = str(r.id);
   const name = str(r.name);
-  if (!id || !name || !id.startsWith("custom-")) return null;
+  if (!id || !name || !id.startsWith("custom-") || r.deleted_at != null) return null;
   const out: CustomExerciseRow = {
     id,
     name,
@@ -222,6 +224,16 @@ export function customExerciseFromRemote(r: Row): CustomExerciseRow | null {
   const video = str(r.video_url);
   if (video) out.video_url = video;
   return out;
+}
+
+/** Ids of the user's own exercises deleted on some device (deleted_at set, 0010): pull removes them here. */
+export function deletedCustomExerciseIds(rows: readonly Row[]): string[] {
+  return rows.filter((r) => r.deleted_at != null && typeof r.id === "string" && r.id.startsWith("custom-")).map((r) => r.id as string);
+}
+
+/** The server has no exercises.deleted_at yet (migration 0010 not applied): an error naming the column. */
+export function isMissingDeletedAt(error: { code?: unknown; message?: unknown } | null | undefined): boolean {
+  return !!error && typeof error.message === "string" && /deleted_at/.test(error.message);
 }
 
 // ---------- Exercise renames ----------

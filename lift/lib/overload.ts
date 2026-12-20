@@ -15,6 +15,8 @@ export type Suggestion = {
   reason: string;
   /** Set when a busy week held the weight instead of raising it; the card then shows the reason. */
   held?: boolean;
+  /** Set when time off since the last session lowered the target; the card then shows the reason. */
+  timeOff?: boolean;
 };
 
 export function parseRepRange(s: string | undefined, fallback: RepRange = { min: 8, max: 12 }): RepRange {
@@ -135,8 +137,8 @@ export function suggest(
   if (days >= 14) {
     const pct = days >= 56 ? 80 : days >= 28 ? 90 : 95;
     const reason = `Back after ${Math.floor(days / 7)} weeks. Start at ${pct}%.`;
-    if (step === 0) return { sets, reps: Math.max(1, Math.round((last.reps * pct) / 100)), weight: top, reason };
-    return { sets, reps: range.min, weight: Math.min(top, round2(roundTo((top * pct) / 100, step))) || top, reason };
+    if (step === 0) return { sets, reps: Math.max(1, Math.round((last.reps * pct) / 100)), weight: top, reason, timeOff: true };
+    return { sets, reps: range.min, weight: Math.min(top, round2(roundTo((top * pct) / 100, step))) || top, reason, timeOff: true };
   }
 
   // Drops. Only misses at this same weight count, so a new weight after a drop gets its own first try.

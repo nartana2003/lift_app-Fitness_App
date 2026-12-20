@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compare, daysLeftInWeek, delta, goalProgress, startOfWeek } from "../stats";
-import { applySet, bestsFromHistory, e1rm, emptyBests, isVolumePr, setPrs } from "../prs";
+import { applySet, bestsFromHistory, e1rm, emptyBests, isVolumePr, mostRepsAtOrAbove, setPrs } from "../prs";
 import { formatSets, parseRepRange, repeatsLast, suggest, type LoggedSet } from "../overload";
 import { mapEquipment, mapMuscles, tiktokAppSearchUrl, tiktokUrl } from "../muscles";
 
@@ -77,6 +77,26 @@ describe("PRs", () => {
     expect(setPrs({ reps: 5, weight: 62.5 }, b)).toEqual(["weight"]);
     expect(setPrs({ reps: 9, weight: 60 }, b)).toEqual([]);
     expect(setPrs({ reps: 20, weight: 100, is_warmup: true }, b)).toEqual([]);
+  });
+
+  it("more reps at a lighter weight isn't a reps PR when a heavier set had as many", () => {
+    // Seated leg curl: history 19x12, 24x9, 24x12; today 20x8 then 20x10.
+    let b = bestsFromHistory([[{ reps: 12, weight: 19 }, { reps: 9, weight: 24 }, { reps: 12, weight: 24 }]]);
+    expect(setPrs({ reps: 8, weight: 20 }, b)).toEqual([]);
+    b = applySet(b, { reps: 8, weight: 20 });
+    expect(setPrs({ reps: 10, weight: 20 }, b)).toEqual([]);
+    // Beating every set at 20kg or heavier still counts.
+    expect(setPrs({ reps: 13, weight: 20 }, b)).toEqual(["reps"]);
+  });
+
+  it("mostRepsAtOrAbove counts the same weight and heavier, nothing lighter", () => {
+    const b = bestsFromHistory([[{ reps: 15, weight: 10 }, { reps: 9, weight: 20 }, { reps: 7, weight: 30 }]]);
+    expect(mostRepsAtOrAbove(b, 20)).toBe(9);
+    expect(mostRepsAtOrAbove(b, 25)).toBe(7);
+    expect(mostRepsAtOrAbove(b, 40)).toBeUndefined();
+    expect(mostRepsAtOrAbove(emptyBests(), 20)).toBeUndefined();
+    // A tie at the same weight is not a record.
+    expect(setPrs({ reps: 9, weight: 20 }, b)).toEqual([]);
   });
 
   it("first-ever set isn't a reps PR at an unseen weight, but is a weight PR", () => {

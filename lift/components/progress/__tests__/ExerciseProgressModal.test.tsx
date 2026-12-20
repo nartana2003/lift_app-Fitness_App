@@ -31,6 +31,17 @@ async function session(startedAt: string, sets: [number, number, boolean?][]) {
   );
 }
 
+/** A finished session of a cardio exercise with sets as [duration_sec, distance_km]. */
+async function cardioSession(exerciseId: string, startedAt: string, sets: [number, number][]) {
+  const workout_id = uuid();
+  const we = uuid();
+  await db.workouts.add({ id: workout_id, started_at: startedAt, ended_at: startedAt, notes: null, routine_id: null });
+  await db.workout_exercises.add({ id: we, workout_id, exercise_id: exerciseId, position: 0 });
+  await db.sets.bulkAdd(
+    sets.map(([duration_sec, distance_km], i) => ({ id: uuid(), workout_exercise_id: we, set_no: i + 1, reps: 0, weight: 0, is_warmup: false, rir: null, completed_at: startedAt, duration_sec, distance_km })),
+  );
+}
+
 const stat = (label: string) => screen.getByText(label).nextElementSibling!.textContent;
 const points = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
@@ -84,6 +95,40 @@ describe("ExerciseProgressModal: bodyweight exercise", () => {
     expect(stat("Latest")).toBe("11");
     expect(stat("Best")).toBe("11");
     expect(stat("Change")).toBe("+5");
+  });
+});
+
+describe("ExerciseProgressModal: cardio exercise", () => {
+  const RUN = "Running_Treadmill";
+  it("shows Distance (default), Time and Pace instead of the strength metrics", async () => {
+    await cardioSession(RUN, daysAgo(20), [[1800, 5]]);
+    await cardioSession(RUN, daysAgo(3), [[1740, 6]]);
+    render(<ExerciseProgressModal exerciseId={RUN} onClose={() => {}} />);
+    expect(await screen.findByRole("button", { name: "Distance" })).toHaveClass("bg-accent");
+    for (const name of ["Est. Strength", "Weight", "Volume"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.queryByText("Most reps in one set")).not.toBeInTheDocument();
+    expect(points()).toEqual(["5", "6"]);
+    expect(stat("Latest")).toBe("6 km");
+    expect(stat("Best")).toBe("6 km");
+    expect(stat("Change")).toBe("+1 km");
+
+    fireEvent.click(screen.getByRole("button", { name: "Time" }));
+    expect(points()).toEqual(["30", "29"]);
+    expect(stat("Latest")).toBe("29 min");
+    expect(stat("Best")).toBe("30 min");
+    expect(stat("Change")).toBe("-1 min");
+
+    fireEvent.click(screen.getByRole("button", { name: "Pace" }));
+    expect(points()).toEqual(["360", "290"]);
+    expect(stat("Latest")).toBe("4:50 /km");
+    expect(stat("Best")).toBe("4:50 /km");
+    expect(stat("Change")).toBe("-1:10 /km");
+  });
+
+  it("with no time or distance logged it shows the empty note", async () => {
+    render(<ExerciseProgressModal exerciseId={RUN} onClose={() => {}} />);
+    expect(await screen.findByText("No sessions in this range.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Pace" })).toBeInTheDocument();
   });
 });
 

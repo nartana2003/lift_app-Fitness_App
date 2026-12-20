@@ -109,6 +109,8 @@ export async function deleteCustomExercise(id: string) {
 
     await db.custom_exercises.delete(id);
     // Last: routine_exercises.exercise_id references exercises(id) with no cascade, and the outbox sends in order.
+    // flush sends it as a soft delete (deleted_at, migration 0010): finished workouts keep their sets, which
+    // still reference the row, and every other device drops the exercise on its next pull.
     items.push({ table: "exercises", op: "delete", row: { id } });
     await enqueue(items);
   });

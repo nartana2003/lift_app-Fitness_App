@@ -113,12 +113,14 @@ test("editing the goal saves it and it stays after a reload; Cancel keeps the ol
   await expect(c.getByRole("spinbutton")).toHaveCount(0);
 });
 
-test("the Weekly goals Edit pill still opens the goals on Profile", async ({ page }) => {
+test("the Weekly goals Edit pill opens the goals on Coach", async ({ page }) => {
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
   const edit = goalsCard(page).getByRole("link", { name: "Edit weekly goals" });
   await expect(edit).toHaveText("Edit");
   await expect(goalsCard(page).getByText("Edit goals")).toHaveCount(0);
   await edit.click();
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/coach\?open=goals$/);
+  await expect(page.getByRole("button", { name: /^Goals/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("button.chip", { hasText: /^Chest$/ }).first()).toBeVisible();
 });

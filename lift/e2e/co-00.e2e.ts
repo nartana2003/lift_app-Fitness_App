@@ -31,7 +31,7 @@ test("the Coach tab opens Goals and My split, and Profile links to it", async ({
   await expect(page.getByRole("link", { name: /Goals and split are in Coach/ })).toHaveCount(0);
 });
 
-test("with a workout running, the tab bar stays at five items and Home shows Resume workout", async ({ page }) => {
+test("with a workout running, the tab bar stays at five items and Home shows Workout in progress", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await page.evaluate(
@@ -60,5 +60,5 @@ test("with a workout running, the tab bar stays at five items and Home shows Res
   expect(scrolls).toBe(false);
 
   await nav(page).getByRole("link", { name: "Home" }).click();
-  await expect(page.getByRole("link", { name: "Resume workout" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Workout in progress" })).toBeVisible();
 });

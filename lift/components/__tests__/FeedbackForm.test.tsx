@@ -299,7 +299,7 @@ describe("FeedbackThread", () => {
     getReply = thread([dev, { ...dev, body: "Second" }]);
     render(<FeedbackThread number={7} />);
     await screen.findByText("Second");
-    expect(JSON.parse(localStorage.getItem("lift.feedbackSeen")!)).toEqual({ 3: 2, 7: 2 });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("lift.feedbackSeen")!)).toEqual({ 3: 2, 7: 2 }));
   });
 
   it("sends a reply, shows it at once and reloads the thread", async () => {

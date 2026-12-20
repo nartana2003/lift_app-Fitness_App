@@ -178,3 +178,53 @@ test("the old browser-only swaps and additions move into the saved week at app s
   expect(meta.some((m) => m.key === "catchUpAdded")).toBe(false);
   expect(await page.evaluate(() => localStorage.getItem("lift.catchUpSwaps"))).toBeNull();
 });
+
+test("a saved plan drops a skipped day and plans its sets again on the days left", async ({ page }) => {
+  await seed(page);
+  const thu = "2026-10-15";
+  const row = "Bent_Over_Barbell_Row";
+  // Saved earlier this week: Chest today, Back on Thursday. Thursday is then skipped.
+  await page.evaluate(
+    async ({ bench, row, mon, wed, thu }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const r = indexedDB.open("lift");
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      const now = new Date().toISOString();
+      const tx = db.transaction(["catch_up_weeks", "planned_days"], "readwrite");
+      const add = (exercise_id: string, muscle: string, date: string) => ({ exercise_id, muscle, date, sets: 3, reason: "", in_routine: false, also: [] });
+      tx.objectStore("catch_up_weeks").put({
+        week: mon,
+        data: { plan: { trainingDays: [wed, thu], additions: [add(bench, "Chest", wed), add(row, "Back", thu)], unmet: [] }, swaps: {}, added: {}, done: [] },
+        updated_at: now,
+      });
+      tx.objectStore("planned_days").put({ id: "e2e-saved-thu", date: thu, routine_id: null, status: "skipped", workout_id: null, skip_reason: "busy", skip_note: null, moved_to: null, moved_from: null, created_at: now });
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    },
+    { bench: BENCH, row, mon: MON, wed: WED, thu },
+  );
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  const short = (k: string) => page.evaluate((key) => new Date(key + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" }), k);
+  const plan = card(page).getByRole("list", { name: "Catch-up plan" });
+  await expect(plan.getByRole("listitem", { name: await short(WED), exact: true })).toBeVisible();
+  await expect(plan.getByRole("listitem", { name: await short(thu), exact: true })).toHaveCount(0);
+  const days = plan.getByRole("listitem").filter({ has: page.locator("button[aria-expanded]") });
+  for (let i = 0; i < (await days.count()); i++) await openDay(days.nth(i));
+  // The saved Chest suggestion stays today; Thursday's Back sets are planned again.
+  await expect(plan.getByRole("listitem", { name: await short(WED), exact: true }).getByText(/sets? · Chest/).first()).toBeVisible();
+  await expect(plan.getByText(/sets? · Back/).first()).toBeVisible();
+
+  // The next add saves the plan as it is now.
+  await plan.getByRole("button", { name: "Add to next workout" }).click();
+  await expect.poll(async () => {
+    const week = (await read(page, ["catch_up_weeks"])).catch_up_weeks.find((w) => w.week === MON);
+    const additions = (week?.data as { plan: { additions: { muscle: string; date: string }[] } }).plan.additions;
+    return additions.some((a) => a.muscle === "Back" && a.date !== thu);
+  }).toBe(true);
+});
