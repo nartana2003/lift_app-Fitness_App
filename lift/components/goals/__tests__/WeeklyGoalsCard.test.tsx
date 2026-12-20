@@ -427,6 +427,62 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect((await getDay(FRI))?.status).toBe("planned");
   });
 
+  it("hides Catch up once the saved plan is all added, though a new plan would still find room", async () => {
+    // Chest needs 20 but Bench Press takes at most 6 added sets, so the plan is 6 sets and 14 do not fit.
+    // Once added, the free day still has room for 2 more bench sets: a plan made afresh would suggest them.
+    await saveGoals({ sessionsPerWeek: 1, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20 } });
+    await planGymDay();
+    await renderCard();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    // The added sets show as planned, and what did not fit is still listed.
+    expect(screen.getByLabelText("0 of 20 done, 6 more projected")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 14"]);
+    // The same on the next open.
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    expect(await screen.findByLabelText("0 of 20 done, 6 more projected")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
+    // Taking the added routine off the day frees it: Catch up comes back with the saved plan.
+    cleanup();
+    await clearDay(WED);
+    await planGymDay();
+    await renderCard();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(plan()).getByRole("button", { name: "Add to next workout" })).toBeInTheDocument();
+  });
+
+  it("adding day by day keeps the saved plan while part is left, then hides Catch up once all of it is added", async () => {
+    // Both rules at once: what Catch up added keeps its muscles' places in the plan made today (addedMuscles),
+    // and once the whole saved plan is added the section hides (addedAll).
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20, Back: 10, Glutes: 8 } });
+    await planGymDay();
+    await planGymDay(FRI);
+    await renderCard();
+    const parts = (key: string) => within(day(key)).getAllByText(/^\d+ sets · \w+$/).map((el) => el.textContent);
+    const wedBefore = parts(WED);
+    const friBefore = parts(FRI);
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    // Part of the plan is added: Catch up stays with the same days and parts, and only Friday is left to add.
+    expect(within(day(WED)).getByText("Added")).toBeInTheDocument();
+    expect(parts(WED)).toEqual(wedBefore);
+    expect(parts(FRI)).toEqual(friBefore);
+    expect(within(plan()).queryByRole("button", { name: "Add to next workout" })).not.toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole("button", { name: `Add to ${short(FRI)}` }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    // The same on the next open.
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByText("Tap a muscle to see past weeks");
+    await waitFor(() => expect(screen.getByLabelText(/^0 of 20 done, \d+ more projected$/)).toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
+  });
+
   it("lists every muscle with a target, met or behind, with no show-all toggle", async () => {
     await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 11, Glutes: 1 } });
     // One glute set done this week, so Glutes is met and Chest is behind.
@@ -801,6 +857,26 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.getByLabelText("0 of 5 done, 5 more projected")).toBeInTheDocument();
     // The saved plan's Didn't fit (Back 5) follows the plan as it is now: nothing is left over.
     expect(screen.queryByRole("group", { name: "Didn't fit this week" })).not.toBeInTheDocument();
+  });
+
+  it("lists what still does not fit once the saved plan is brought up to date", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 7, Back: 14 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 4, reason: "", in_routine: false, also: [] }],
+      unmet: [{ muscle: "Back", sets: 14 }],
+    });
+    await renderCard();
+    // The saved suggestion stays as it was; the sets it leaves behind are planned on the days the week still has.
+    // Both days are free days, so each takes up to 12 added sets (MAX_ADDED_SETS_FREE_DAY).
+    expect(within(day(FRI)).getByText("4 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("3 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("6 sets · Back")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("5 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 7 done, 7 more projected")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 14 done, 11 more projected")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Back 3"]);
   });
 
   it("keeps a saved plan as it is while nothing behind it changed, even where a new plan would differ", async () => {

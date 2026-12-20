@@ -320,7 +320,9 @@ export function reconcilePlan(
       const twin = items.find((a) => a.date === f.date && (a.exercise_id === f.exercise_id || swaps[swapKey(a.date, a.exercise_id)] === f.exercise_id));
       // Already added there: its Added mark would cover the new sets too.
       if (twin && done.has(twin)) continue;
-      const gave = Math.min(short, f.sets, room, twin ? MAX_SETS - twin.sets : Infinity);
+      // A twin grows no further than the fresh plan's sets for that exercise there, which already keep it
+      // within MAX_SETS and, with the routine's own sets, MAX_CATCH_UP_SETS_PER_EXERCISE.
+      const gave = Math.min(short, f.sets, room, twin ? Math.min(MAX_SETS, f.sets) - twin.sets : Infinity);
       if (gave <= 0) continue;
       if (twin) twin.sets += gave;
       else {

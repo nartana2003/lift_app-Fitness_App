@@ -225,6 +225,16 @@ describe("reconcilePlan", () => {
     expect(out.additions).toEqual([back("row", FRI, 6), back("pulldown", FRI, 2)]);
   });
 
+  it("never tops a saved suggestion past the fresh plan's sets for that exercise (the per-exercise cap with the routine's sets)", () => {
+    // Friday's routine already has Row: the fresh plan gives it only 4 more (8 in all), the rest on Pulldown.
+    const saved = { trainingDays: [FRI], additions: [{ ...back("row", FRI, 3), in_routine: true }] };
+    const out = reconcilePlan(saved, fresh([{ ...back("row", FRI, 4), in_routine: true }, back("pulldown", FRI, 4)]), none);
+    expect(out.additions).toEqual([{ ...back("row", FRI, 4), in_routine: true }, back("pulldown", FRI, 4)]);
+    // A saved suggestion already above that keeps its sets: a top-up never trims.
+    const over = reconcilePlan({ trainingDays: [FRI], additions: [back("row", FRI, 5)] }, fresh([back("row", FRI, 4), back("pulldown", FRI, 4)]), none);
+    expect(over.additions).toEqual([back("row", FRI, 5), back("pulldown", FRI, 3)]);
+  });
+
   it("never puts more on a day than the fresh plan does", () => {
     // Friday already holds the 3 saved Chest sets, and the fresh plan gives it 3 sets in all.
     const saved = { trainingDays: [FRI], additions: [item("bench", FRI)] };

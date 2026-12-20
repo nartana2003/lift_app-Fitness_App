@@ -4,9 +4,11 @@ import { seedReminders } from "./reminders-helpers";
 // REM-01 QA: marked dates drive the Profile next reminder; unmarking restores
 // the empty message; persists across reload; usual weekdays still work.
 
-const errors = (page: Page) => {
+const errors = (page: Page, ignore418 = false) => {
   const list: string[] = [];
-  page.on("pageerror", (e) => list.push(e.message));
+  page.on("pageerror", (e) => {
+    if (!ignore418 || !/Minified React error #418/.test(e.message)) list.push(e.message);
+  });
   return list;
 };
 
@@ -73,9 +75,11 @@ test("a stored usual weekday alone gives a next reminder; gym day chips and thei
 });
 
 test("marking two dates shows the earlier one; works offline at 390px without overflow", async ({ page, context }) => {
-  // A Wednesday at noon, so the week has more than one date left to mark (on the last day of the week only today is).
+  // Past days are not markable, so on the last day of the week there is only one day left to mark.
+  // A Wednesday at noon always leaves several days (and "Today 11:59 pm" still lies ahead).
   await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
-  const errs = errors(page);
+  // The pinned clock makes server-rendered dates differ from the client's (React #418). That is ignored here only.
+  const errs = errors(page, true);
   await setTime(page, "23:59");
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -98,9 +102,7 @@ test("marking two dates shows the earlier one; works offline at 390px without ov
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
   await context.setOffline(false);
-  // The fixed clock makes server-rendered date text differ from the client's (React hydration error #418),
-  // as in week-01-qa.e2e.ts; the real-clock tests above still check hydration.
-  expect(errs.filter((e) => !/Minified React error #418/.test(e))).toEqual([]);
+  expect(errs).toEqual([]);
 });
 
 test("wide viewport: reminder block renders with no horizontal overflow", async ({ page }) => {
