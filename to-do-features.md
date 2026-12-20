@@ -35,3 +35,21 @@ When setting it up:
 - Post the issue as a bot, so GitHub sends an email (it usually does not for issues posted under your own account).
 - Count only a comment from the developer's account as approval.
 
+
+# Weekly and Monthly AI Summaries
+-Every week on Monday at 8 am it shows the Weekly Summary. Summaries from all Weeks/Months are accesible easily.
+-Summary talks about : which exercises are stalling, and some other stuff etc, whih mucle targets I am not hitting consistently, which ones I am etc
+-Some personalised insights would be good
+
+# Split+Routine buider
+-Uses AI to study goals, priorities,equipment, days available etc and suggest a split with some exercises in it
+-There should be a way to refine and existing split also
+-The logic for this seems hard to mock-up ngl
+
+# Progress Tab
+-The bar chart for weekly progress looks weird I wanna change back to OG
+-The Inivisual charts of exercises also fix UI looks weird ass
+-I wanna add that Weekly and Monthly Progfress views when you tap them like Lyfta has
+
+# Catch-Up
+-Should catch-up shpw projected in the Progeress chart if user has not added the suggested exercise?

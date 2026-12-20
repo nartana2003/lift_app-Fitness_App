@@ -1,0 +1,1 @@
+{"add":[["Cable_Chest_Press","Chest",3,[]],["Bent_Over_Barbell_Row","Back",3,[]],["Barbell_Side_Split_Squat","Quads",3,[]],["Decline_Dumbbell_Bench_Press","Chest",3,[]]],"unmet":[{"muscle":"Chest","sets":5},{"muscle":"Back","sets":8},{"muscle":"Quads","sets":8},{"muscle":"Glutes","sets":11},{"muscle":"Biceps","sets":2}]}
