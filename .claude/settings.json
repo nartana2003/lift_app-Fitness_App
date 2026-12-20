@@ -30,12 +30,10 @@
     "deny": [
       "Bash(git clean:*)",
       "Bash(git reset:*)",
-      "Bash(git checkout:*)",
       "Bash(git restore:*)",
       "Bash(git stash:*)",
       "Bash(git -C lift clean:*)",
       "Bash(git -C lift reset:*)",
-      "Bash(git -C lift checkout:*)",
       "Bash(git -C lift restore:*)",
       "Bash(git -C lift stash:*)",
       "Bash(rm -rf:*)",
