@@ -4,9 +4,11 @@ import { seedReminders } from "./reminders-helpers";
 // REM-01 QA: marked dates drive the Profile next reminder; unmarking restores
 // the empty message; persists across reload; usual weekdays still work.
 
-const errors = (page: Page) => {
+const errors = (page: Page, ignore418 = false) => {
   const list: string[] = [];
-  page.on("pageerror", (e) => list.push(e.message));
+  page.on("pageerror", (e) => {
+    if (!ignore418 || !/Minified React error #418/.test(e.message)) list.push(e.message);
+  });
   return list;
 };
 
@@ -76,7 +78,8 @@ test("marking two dates shows the earlier one; works offline at 390px without ov
   // Past days are not markable, so on the last day of the week there is only one day left to mark.
   // A Wednesday at noon always leaves several days (and "Today 11:59 pm" still lies ahead).
   await page.clock.setFixedTime(new Date("2026-10-14T12:00:00"));
-  const errs = errors(page);
+  // The pinned clock makes server-rendered dates differ from the client's (React #418). That is ignored here only.
+  const errs = errors(page, true);
   await setTime(page, "23:59");
   await page.goto("/");
   await page.waitForLoadState("networkidle");
