@@ -23,18 +23,24 @@ function open(extra: { planned?: number; workouts?: WorkoutLite[]; target?: numb
   return onClose;
 }
 
+const rows = () => within(screen.getByRole("list", { name: "Weeks" })).getAllByRole("listitem");
+const pick = (label: string) => fireEvent.click(within(screen.getByRole("group", { name: "Range" })).getByRole("button", { name: label }));
+
 describe("MuscleHistorySheet", () => {
-  it("offers the Progress ranges 1, 3, 6 and 12 months, starting on 3 months", () => {
+  it("offers the Progress ranges 1, 3, 6 and 12 months as tabs, starting on 3 months", () => {
     open();
-    const select = screen.getByRole("combobox", { name: "Range" }) as HTMLSelectElement;
-    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["1 Month", "3 Months", "6 Months", "1 Year"]);
-    expect(select.value).toBe("3m");
-    // 13 weeks, one bar each
-    expect(screen.getAllByRole("button", { name: /sets/ })).toHaveLength(13);
-    fireEvent.change(select, { target: { value: "1y" } });
-    expect(screen.getAllByRole("button", { name: /sets/ })).toHaveLength(52);
-    fireEvent.change(select, { target: { value: "1m" } });
-    expect(screen.getAllByRole("button", { name: /sets/ })).toHaveLength(5);
+    const tabs = within(screen.getByRole("group", { name: "Range" })).getAllByRole("button");
+    expect(tabs.map((b) => b.textContent)).toEqual(["1M", "3M", "6M", "1Y"]);
+    expect(tabs.map((b) => b.getAttribute("aria-label"))).toEqual(["1 Month", "3 Months", "6 Months", "1 Year"]);
+    expect(screen.getByRole("button", { name: "3 Months" })).toHaveAttribute("aria-pressed", "true");
+    // 13 weeks, one row each
+    expect(rows()).toHaveLength(13);
+    pick("1 Year");
+    expect(rows()).toHaveLength(52);
+    expect(screen.getByRole("button", { name: "1 Year" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "3 Months" })).toHaveAttribute("aria-pressed", "false");
+    pick("1 Month");
+    expect(rows()).toHaveLength(5);
   });
 
   it("shows the summary numbers with this week's planned sets", () => {
@@ -46,31 +52,43 @@ describe("MuscleHistorySheet", () => {
     expect(screen.getByText("this week")).toBeInTheDocument();
   });
 
-  it("labels bars and the list with each week's start and end date", () => {
+  it("lists weeks newest first as compact rows with this week on top", () => {
     open({ planned: 4, workouts: [wk("2026-12-08", 12), wk("2026-12-01", 6)] });
-    expect(screen.getByRole("button", { name: "14-20 Dec: 0 sets, 4 planned" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "30 Nov - 6 Dec: 6 sets, missed" })).toBeInTheDocument();
-    const items = within(screen.getByRole("list", { name: "Recent weeks" })).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("7-13 Dec12 setsMet");
-    expect(items[1]).toHaveTextContent("30 Nov - 6 Dec6 sets5 short");
+    const [cur, last, prev] = rows();
+    expect(cur).toHaveAccessibleName("14-20 Dec: 0 sets, 4 planned");
+    expect(cur).toHaveTextContent("This week0/11");
+    expect(last).toHaveAccessibleName("7-13 Dec: 12 sets, met");
+    expect(last).toHaveTextContent("7-13 Dec12/11");
+    expect(prev).toHaveAccessibleName("30 Nov - 6 Dec: 6 sets, missed");
+    expect(prev).toHaveTextContent("30 Nov - 6 Dec6/11");
   });
 
-  it("shows the tapped week in the readout, and this week by default", () => {
-    open({ planned: 2, workouts: [wk("2026-12-08", 12)] });
-    const readout = screen.getByTestId("muscle-readout");
-    expect(readout).toHaveTextContent("14-20 Dec: 0 sets + 2 planned");
-    fireEvent.click(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" }));
-    expect(readout).toHaveTextContent("7-13 Dec: 12 sets");
-    fireEvent.keyDown(screen.getByRole("button", { name: "14-20 Dec: 0 sets, 2 planned" }), { key: "Enter" });
-    expect(readout).toHaveTextContent("14-20 Dec: 0 sets + 2 planned");
+  it("fills met weeks black and missed weeks grey, and draws this week's planned sets hatched up to the goal", () => {
+    open({ planned: 20, workouts: [wk("2026-12-15", 3), wk("2026-12-08", 12), wk("2026-12-01", 6)] });
+    const fill = (li: HTMLElement) => li.querySelector(".rounded-full > .left-0") as HTMLElement;
+    const [cur, met, missed] = rows();
+    expect(fill(met)).toHaveClass("bg-accent");
+    expect(fill(met).style.width).toBe("100%");
+    expect(fill(missed)).toHaveClass("bg-muted");
+    // This week stays grey even past the goal; only the 8 sets left under the goal of 11 are hatched.
+    expect(fill(cur)).toHaveClass("bg-muted");
+    const hatch = cur.querySelector("[style*='repeating-linear-gradient']") as HTMLElement;
+    expect(hatch.style.width).toBe(`${(8 / 11) * 100}%`);
+    expect(missed.querySelector("[style*='repeating-linear-gradient']")).toBeNull();
   });
 
-  it("shows dashes and no list when there is no completed week yet, and closes from the backdrop", () => {
+  it("shows dashes when there is no completed week yet, and closes from the backdrop", () => {
     const onClose = open({ workouts: [] });
-    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "1m" } });
+    pick("1 Month");
     expect(screen.getAllByText("0 of 4")).toHaveLength(1);
     fireEvent.click(screen.getByRole("dialog").parentElement!);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes with Escape and the Close button", () => {
+    const onClose = open({ workouts: [] });
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

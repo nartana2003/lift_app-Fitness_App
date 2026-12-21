@@ -103,7 +103,7 @@ test("an empty week asks to plan the week first, with no suggestions", async ({ 
   await page.waitForLoadState("networkidle");
   const c = card(page);
   await expect(c.getByRole("heading", { name: "Catch up" })).toBeVisible();
-  const link = c.getByRole("link", { name: "Plan your week first" });
+  const link = c.getByRole("link", { name: "Plan your week" });
   await expect(link).toBeVisible();
   await expect(c.getByRole("list", { name: "Catch-up plan" })).toHaveCount(0);
   await expect(c.getByRole("button", { name: "Add all to my week" })).toHaveCount(0);
