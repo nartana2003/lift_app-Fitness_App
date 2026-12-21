@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ExerciseDemo } from "@/components/ExerciseDemo";
-import { fmtDuration, isCardio } from "@/lib/cardio";
+import { isCardio } from "@/lib/cardio";
 import { useCatalogue } from "@/lib/catalogue";
 import { exerciseSessions } from "@/lib/history";
 import { cardioSeries, exerciseSeries, filterByRange, fmtCardioChange, fmtCardioValue, isBodyweightHistory, RANGES, type CardioMetric, type ExerciseMetric, type RangeKey } from "@/lib/progress";
@@ -18,10 +18,10 @@ const METRICS: { value: ExerciseMetric; label: string }[] = [
   { value: "volume", label: "Volume" },
 ];
 
+// Pace stays in lib/progress but is not offered on the sheet.
 const CARDIO_METRICS: { value: CardioMetric; label: string }[] = [
   { value: "distance", label: "Distance" },
   { value: "time", label: "Time" },
-  { value: "pace", label: "Pace" },
 ];
 
 /** Progress sheet for one exercise, opened from Progress > Exercises and from the exercise page. */
@@ -32,7 +32,9 @@ export function ExerciseProgressModal({ exerciseId, onClose }: { exerciseId: str
   const [chosen, setChosen] = useState<ExerciseMetric>("e1rm");
   const [cardioChosen, setCardioChosen] = useState<CardioMetric>("distance");
   const cardio = isCardio(exerciseId);
-  const [range, setRange] = useState<RangeKey>("3m");
+  const [chosenRange, setRange] = useState<RangeKey>("3m");
+  // Cardio shows a small trend over a fixed 3 months.
+  const range: RangeKey = cardio ? "3m" : chosenRange;
   const sessions = useLiveQuery(() => exerciseSessions(exerciseId, 1000), [exerciseId]);
   // Bodyweight exercises are charted by reps only, so they get no metric switch.
   const bodyweight = sessions ? isBodyweightHistory(sessions) : false;
@@ -48,9 +50,7 @@ export function ExerciseProgressModal({ exerciseId, onClose }: { exerciseId: str
 
   const suffix = metric === "reps" ? "" : ` ${unit}`;
   const metricLabel = cardio ? CARDIO_METRICS.find((m) => m.value === cardioChosen)?.label : bodyweight ? "Most reps" : METRICS.find((m) => m.value === metric)?.label;
-  // For pace lower is better.
-  const pick = cardioChosen === "pace" && cardio ? Math.min : Math.max;
-  const best = data.length ? pick(...data.map((d) => d.value)) : 0;
+  const best = data.length ? Math.max(...data.map((d) => d.value)) : 0;
   const first = data[0]?.value ?? 0;
   const last = data.at(-1)?.value ?? 0;
 
@@ -66,39 +66,64 @@ export function ExerciseProgressModal({ exerciseId, onClose }: { exerciseId: str
           <p className="text-sm text-muted">{ex?.muscle_groups.join(", ")}</p>
         </div>
 
-        {sessions &&
-          (cardio ? (
-            <div className="overflow-x-auto no-scrollbar -mx-1 px-1 mb-2">
+        {cardio ? (
+          sessions && (
+            <div className="flex items-center justify-between gap-3 mb-2">
               <Segmented value={cardioChosen} onChange={setCardioChosen} options={CARDIO_METRICS} />
+              <span className="text-xs text-muted shrink-0">Last 3 months</span>
             </div>
-          ) : bodyweight ? (
-            <p className="text-xs text-muted mb-2">Most reps in one set</p>
-          ) : (
-            <div className="overflow-x-auto no-scrollbar -mx-1 px-1 mb-2">
-              <Segmented value={chosen} onChange={setChosen} options={METRICS} />
-            </div>
-          ))}
-        <select className="field w-auto py-1.5 text-sm mb-2" value={range} onChange={(e) => setRange(e.target.value as RangeKey)}>
-          {RANGES.map((r) => (
-            <option key={r.key} value={r.key}>{r.label}</option>
-          ))}
-        </select>
+          )
+        ) : (
+          <>
+            {sessions &&
+              (bodyweight ? (
+                <p className="text-xs text-muted mb-2">Most reps in one set</p>
+              ) : (
+                <div className="overflow-x-auto no-scrollbar -mx-1 px-1 mb-2">
+                  <Segmented value={chosen} onChange={setChosen} options={METRICS} />
+                </div>
+              ))}
+            <select className="field w-auto py-1.5 text-sm mb-2" value={range} onChange={(e) => setRange(e.target.value as RangeKey)}>
+              {RANGES.map((r) => (
+                <option key={r.key} value={r.key}>{r.label}</option>
+              ))}
+            </select>
+          </>
+        )}
 
         {data.length === 0 ? (
           <p className="text-sm text-muted py-10 text-center">No sessions in this range.</p>
         ) : (
           <>
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={{ stroke: "#e5e7eb" }} minTickGap={24} />
-                  <YAxis width={40} tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={false} domain={["auto", "auto"]} reversed={cardio && cardioChosen === "pace"} tickFormatter={cardio ? axisTick(cardioChosen) : undefined} />
-                  <Tooltip formatter={(v) => [cardio ? fmtCardioValue(cardioChosen, Number(v)) : `${v}${suffix}`, metricLabel]} contentStyle={{ borderRadius: 12, border: "1px solid #e5e7eb", fontSize: 12 }} />
-                  <Line type="monotone" dataKey="value" stroke="#111111" strokeWidth={2} dot={{ r: 3, fill: "#111111" }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            {cardio ? (
+              <div className="card rounded-xl p-3 text-text">
+                <div className="h-[70px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={data} margin={{ top: 6, right: 6, left: 6, bottom: 6 }}>
+                      {/* Hidden axis so the line fills the height instead of starting at 0. */}
+                      <YAxis hide domain={["dataMin", "dataMax"]} />
+                      <Line type="monotone" dataKey="value" stroke="currentColor" strokeWidth={2} dot={(p) => (p.index === data.length - 1 ? <circle key={p.index} cx={p.cx} cy={p.cy} r={3} fill="currentColor" /> : <g key={p.index} />)} activeDot={false} isAnimationActive={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="flex justify-between text-xs text-muted mt-1">
+                  <span>{data[0].label}</span>
+                  <span>{data.at(-1)?.label}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                    <CartesianGrid stroke="#e5e7eb" strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={{ stroke: "#e5e7eb" }} minTickGap={24} />
+                    <YAxis width={40} tick={{ fontSize: 10, fill: "#6b7280" }} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
+                    <Tooltip formatter={(v) => [`${v}${suffix}`, metricLabel]} contentStyle={{ borderRadius: 12, border: "1px solid #e5e7eb", fontSize: 12 }} />
+                    <Line type="monotone" dataKey="value" stroke="#111111" strokeWidth={2} dot={{ r: 3, fill: "#111111" }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2 text-center mt-2">
               <Stat label="Latest" value={cardio ? fmtCardioValue(cardioChosen, last) : `${last}${suffix}`} />
               <Stat label="Best" value={cardio ? fmtCardioValue(cardioChosen, best) : `${best}${suffix}`} />
@@ -110,9 +135,6 @@ export function ExerciseProgressModal({ exerciseId, onClose }: { exerciseId: str
     </div>
   );
 }
-
-/** Y axis labels: pace as m:ss, the others as plain numbers (km or minutes). */
-const axisTick = (m: CardioMetric) => (v: number) => (m === "pace" ? fmtDuration(v) : String(v));
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
