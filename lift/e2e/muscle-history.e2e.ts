@@ -14,18 +14,17 @@ test("a muscle row opens its weekly history sheet", async ({ page }) => {
   const sheet = page.getByRole("dialog", { name: "Chest history" });
   await expect(sheet).toBeVisible();
   await expect(sheet.getByText(/^Sets per week · goal \d/)).toBeVisible();
-  // Weeks are compact rows, newest first: this week on top, then the latest completed week, each with its dates.
-  const weeks = sheet.getByRole("list", { name: "Weeks" }).getByRole("listitem");
-  await expect(weeks.first()).toHaveAccessibleName(/^12-18 Oct: 0 sets/);
-  await expect(weeks.first()).toContainText("This week");
-  await expect(weeks.nth(1)).toContainText("5-11 Oct");
-  await expect(weeks).toHaveCount(13);
+  // This week's bar and the latest completed week both carry their dates.
+  await expect(sheet.getByRole("button", { name: /^12-18 Oct: 0 sets/ })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^5-11 Oct: \d+ sets/ })).toBeVisible();
+  await expect(sheet.getByTestId("muscle-readout")).toContainText("12-18 Oct");
+  await expect(sheet.getByRole("button", { name: /sets/ })).toHaveCount(13);
 
   const range = sheet.getByRole("group", { name: "Range" });
   await expect(range.getByRole("button")).toHaveText(["1M", "3M", "6M", "1Y"]);
   await range.getByRole("button", { name: "1 Month" }).click();
   await expect(range.getByRole("button", { name: "1 Month" })).toHaveAttribute("aria-pressed", "true");
-  await expect(weeks).toHaveCount(5);
+  await expect(sheet.getByRole("button", { name: /sets/ })).toHaveCount(5);
 
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();

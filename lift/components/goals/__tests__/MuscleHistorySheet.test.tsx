@@ -23,7 +23,7 @@ function open(extra: { planned?: number; workouts?: WorkoutLite[]; target?: numb
   return onClose;
 }
 
-const rows = () => within(screen.getByRole("list", { name: "Weeks" })).getAllByRole("listitem");
+const bars = () => screen.getAllByRole("button", { name: /sets/ });
 const pick = (label: string) => fireEvent.click(within(screen.getByRole("group", { name: "Range" })).getByRole("button", { name: label }));
 
 describe("MuscleHistorySheet", () => {
@@ -33,17 +33,17 @@ describe("MuscleHistorySheet", () => {
     expect(tabs.map((b) => b.textContent)).toEqual(["1M", "3M", "6M", "1Y"]);
     expect(tabs.map((b) => b.getAttribute("aria-label"))).toEqual(["1 Month", "3 Months", "6 Months", "1 Year"]);
     expect(screen.getByRole("button", { name: "3 Months" })).toHaveAttribute("aria-pressed", "true");
-    // 13 weeks, one row each
-    expect(rows()).toHaveLength(13);
+    // 13 weeks, one bar each
+    expect(bars()).toHaveLength(13);
     pick("1 Year");
-    expect(rows()).toHaveLength(52);
+    expect(bars()).toHaveLength(52);
     expect(screen.getByRole("button", { name: "1 Year" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "3 Months" })).toHaveAttribute("aria-pressed", "false");
     pick("1 Month");
-    expect(rows()).toHaveLength(5);
+    expect(bars()).toHaveLength(5);
   });
 
-  it("shows the summary numbers with this week's planned sets", () => {
+  it("shows the summary numbers on one line with this week's planned sets", () => {
     open({ planned: 4, workouts: [wk("2026-12-15", 7), wk("2026-12-08", 12), wk("2026-12-01", 6)] });
     expect(screen.getByText("1 of 12")).toBeInTheDocument();
     expect(screen.getByText("weeks hit")).toBeInTheDocument();
@@ -52,29 +52,43 @@ describe("MuscleHistorySheet", () => {
     expect(screen.getByText("this week")).toBeInTheDocument();
   });
 
-  it("lists weeks newest first as compact rows with this week on top", () => {
+  it("labels each bar with the week's start and end date, and has no key or week list", () => {
     open({ planned: 4, workouts: [wk("2026-12-08", 12), wk("2026-12-01", 6)] });
-    const [cur, last, prev] = rows();
-    expect(cur).toHaveAccessibleName("14-20 Dec: 0 sets, 4 planned");
-    expect(cur).toHaveTextContent("This week0/11");
-    expect(last).toHaveAccessibleName("7-13 Dec: 12 sets, met");
-    expect(last).toHaveTextContent("7-13 Dec12/11");
-    expect(prev).toHaveAccessibleName("30 Nov - 6 Dec: 6 sets, missed");
-    expect(prev).toHaveTextContent("30 Nov - 6 Dec6/11");
+    expect(screen.getByRole("button", { name: "14-20 Dec: 0 sets, 4 planned" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "30 Nov - 6 Dec: 6 sets, missed" })).toBeInTheDocument();
+    expect(screen.getByText("Black weeks hit the goal, grey missed, striped is planned.")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Key")).not.toBeInTheDocument();
   });
 
-  it("fills met weeks black and missed weeks grey, and draws this week's planned sets hatched up to the goal", () => {
-    open({ planned: 20, workouts: [wk("2026-12-15", 3), wk("2026-12-08", 12), wk("2026-12-01", 6)] });
-    const fill = (li: HTMLElement) => li.querySelector(".rounded-full > .left-0") as HTMLElement;
-    const [cur, met, missed] = rows();
-    expect(fill(met)).toHaveClass("bg-accent");
-    expect(fill(met).style.width).toBe("100%");
-    expect(fill(missed)).toHaveClass("bg-muted");
-    // This week stays grey even past the goal; only the 8 sets left under the goal of 11 are hatched.
-    expect(fill(cur)).toHaveClass("bg-muted");
-    const hatch = cur.querySelector("[style*='repeating-linear-gradient']") as HTMLElement;
-    expect(hatch.style.width).toBe(`${(8 / 11) * 100}%`);
-    expect(missed.querySelector("[style*='repeating-linear-gradient']")).toBeNull();
+  it("fills met weeks black and missed weeks grey, keeps a faint stub for empty weeks and hatches planned sets", () => {
+    open({ planned: 3, workouts: [wk("2026-12-08", 12), wk("2026-12-01", 6)] });
+    const fill = (name: string) => screen.getByRole("button", { name }).querySelector("rect[rx='2']") as SVGRectElement;
+    expect(fill("7-13 Dec: 12 sets, met")).toHaveClass("fill-accent");
+    expect(fill("30 Nov - 6 Dec: 6 sets, missed")).toHaveClass("fill-muted");
+    expect(fill("30 Nov - 6 Dec: 6 sets, missed")).toHaveAttribute("opacity", "1");
+    expect(fill("23-29 Nov: 0 sets, missed")).toHaveAttribute("opacity", "0.35");
+    expect(fill("23-29 Nov: 0 sets, missed")).toHaveAttribute("height", "2");
+    expect(screen.getByRole("button", { name: "14-20 Dec: 0 sets, 3 planned" }).querySelector("rect[fill='url(#mh-hatch)']")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" }).querySelector("rect[fill='url(#mh-hatch)']")).toBeNull();
+    expect(screen.getByText("Goal 11")).toBeInTheDocument();
+    expect(screen.getByText("This wk")).toBeInTheDocument();
+  });
+
+  it("shows the tapped week in the readout, and this week by default", () => {
+    open({ planned: 2, workouts: [wk("2026-12-08", 12)] });
+    const readout = screen.getByTestId("muscle-readout");
+    expect(readout).toHaveTextContent("14-20 Dec: 0 sets + 2 planned");
+    fireEvent.click(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" }));
+    expect(readout).toHaveTextContent("7-13 Dec: 12 sets");
+    expect(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(screen.getByRole("button", { name: "14-20 Dec: 0 sets, 2 planned" }), { key: "Enter" });
+    expect(readout).toHaveTextContent("14-20 Dec: 0 sets + 2 planned");
+    // Changing the range goes back to this week.
+    fireEvent.click(screen.getByRole("button", { name: "7-13 Dec: 12 sets, met" }));
+    pick("1 Month");
+    expect(readout).toHaveTextContent("14-20 Dec: 0 sets + 2 planned");
   });
 
   it("shows dashes when there is no completed week yet, and closes from the backdrop", () => {
