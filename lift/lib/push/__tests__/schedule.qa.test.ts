@@ -12,7 +12,7 @@ describe("reminderDue invalid input", () => {
     for (const tz of ["", "x", "UTC+5", "Mars/Base", "a".repeat(100), null, undefined, 5, {}, "America/New_York\u0000"]) {
       expect(() => reminderDue(settings({ days: [1], time: "18:00" }), [], at("2026-10-26T18:10:00Z"), tz as string)).not.toThrow();
     }
-    expect(reminderDue(settings({ days: [1], time: "18:00" }), [], at("2026-10-26T18:10:00Z"), "Mars/Base")).toEqual({ kind: "gym", date: "2026-10-26" });
+    expect(reminderDue(settings({ days: [1], time: "18:00" }), [], at("2026-10-26T18:10:00Z"), "Mars/Base")).toEqual({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T18:00:00.000Z" });
     expect(safeTimeZone("Asia/Kolkata")).toBe("Asia/Kolkata");
   });
   it("junk days/time/skip/snooze are normalised, not trusted", () => {
@@ -28,7 +28,7 @@ describe("reminderDue invalid input", () => {
   it("gym dates with junk / far dates are ignored", () => {
     const r = settings({ days: [], time: "18:00" });
     expect(reminderDue(r, ["2026-02-30", "", "2026-10-2", "2026-10-26 "], at("2026-10-26T18:10:00Z"), "UTC")).toBeNull();
-    expect(reminderDue(r, ["2026-10-26"], at("2026-10-26T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26" });
+    expect(reminderDue(r, ["2026-10-26"], at("2026-10-26T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T18:00:00.000Z" });
   });
   it("empty days and no marked dates: never due for a whole week of minutes", () => {
     const r = settings({ days: [], time: "18:00" });
@@ -67,22 +67,22 @@ describe("hourly cron fires each reminder exactly once", () => {
 describe("midnight and day edges", () => {
   it("00:00 reminder belongs to the new day; tick at 00:30 fires it", () => {
     const r = settings({ days: [2], time: "00:00" });
-    expect(reminderDue(r, [], at("2026-10-27T00:30:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-27" });
+    expect(reminderDue(r, [], at("2026-10-27T00:30:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-27", dueAt: "2026-10-27T00:00:00.000Z" });
     expect(reminderDue(r, [], at("2026-10-26T23:30:00Z"), "UTC")).toBeNull();
   });
   it("23:30 reminder with a tick after midnight uses yesterday's weekday and skip date", () => {
     const r = settings({ days: [1], time: "23:30" });
-    expect(reminderDue(r, [], at("2026-10-27T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26" });
+    expect(reminderDue(r, [], at("2026-10-27T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T23:30:00.000Z" });
     expect(reminderDue({ ...r, skipDate: "2026-10-26" }, [], at("2026-10-27T00:10:00Z"), "UTC")).toBeNull();
     // Skipping the new day does not cancel last night's late reminder.
-    expect(reminderDue({ ...r, skipDate: "2026-10-27" }, [], at("2026-10-27T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26" });
+    expect(reminderDue({ ...r, skipDate: "2026-10-27" }, [], at("2026-10-27T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T23:30:00.000Z" });
   });
   it("year and leap-day roll over", () => {
     expect(shiftDate("2028-02-28", 1)).toBe("2028-02-29");
     expect(shiftDate("2026-12-31", 1)).toBe("2027-01-01");
     expect(shiftDate("2027-01-01", -1)).toBe("2026-12-31");
     const r = settings({ days: [], time: "23:50" });
-    expect(reminderDue(r, ["2026-12-31"], at("2027-01-01T00:20:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-12-31" });
+    expect(reminderDue(r, ["2026-12-31"], at("2027-01-01T00:20:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-12-31", dueAt: "2026-12-31T23:50:00.000Z" });
   });
   it("date line zones: the same instant is two different local days", () => {
     const t = at("2026-10-26T11:30:00Z");
@@ -104,18 +104,18 @@ describe("snooze and skip", () => {
   });
   it("snooze over a gym reminder: gym suppressed when snooze is later the same day, snooze fires", () => {
     const r = settings({ days: [1], time: "18:00", snoozedUntil: `${MON}T18:30:00Z` });
-    expect(reminderDue(r, [], at(`${MON}T18:45:00Z`), "UTC")).toEqual({ kind: "snooze" });
+    expect(reminderDue(r, [], at(`${MON}T18:45:00Z`), "UTC")).toEqual({ kind: "snooze", dueAt: `${MON}T18:30:00.000Z` });
     expect(reminderDue(r, [], at(`${MON}T18:20:00Z`), "UTC")).toBeNull();
   });
   it("snooze that ended before the gym time does not hide the gym reminder", () => {
     const r = settings({ days: [1], time: "18:00", snoozedUntil: `${MON}T10:00:00Z` });
-    expect(reminderDue(r, [], at(`${MON}T18:10:00Z`), "UTC")).toEqual({ kind: "gym", date: MON });
+    expect(reminderDue(r, [], at(`${MON}T18:10:00Z`), "UTC")).toEqual({ kind: "gym", date: MON, dueAt: `${MON}T18:00:00.000Z` });
   });
   it("snooze set for the skipped local day is silent in any zone", () => {
     const r = settings({ days: [], time: "18:00", snoozedUntil: "2026-10-26T20:00:00Z", skipDate: "2026-10-27" });
     // 20:00Z is Tuesday 05:00 in Tokyo (skipped), Monday in UTC (not skipped).
     expect(reminderDue(r, [], at("2026-10-26T20:10:00Z"), "Asia/Tokyo")).toBeNull();
-    expect(reminderDue(r, [], at("2026-10-26T20:10:00Z"), "UTC")).toEqual({ kind: "snooze" });
+    expect(reminderDue(r, [], at("2026-10-26T20:10:00Z"), "UTC")).toEqual({ kind: "snooze", dueAt: "2026-10-26T20:00:00.000Z" });
   });
   it("future snooze or invalid snooze date never fires early", () => {
     const r = settings({ days: [], snoozedUntil: "2026-10-26T20:00:00Z" });
@@ -166,11 +166,11 @@ describe("agrees with nextReminder minute by minute (no DST in range)", () => {
     const skipped = toggleSkipToday(base, now);
     expect(nextReminder(skipped, now)!.getDate()).toBe(21);
     expect(reminderDue(skipped, [], new Date(2026, 6, 14, 6, 5, 0), tz)).toBeNull();
-    expect(reminderDue(skipped, [], new Date(2026, 6, 21, 6, 5, 0), tz)).toEqual({ kind: "gym", date: "2026-07-21" });
+    expect(reminderDue(skipped, [], new Date(2026, 6, 21, 6, 5, 0), tz)).toEqual({ kind: "gym", date: "2026-07-21", dueAt: new Date(2026, 6, 21, 6, 0, 0).toISOString() });
     const snoozed = toggleSnooze({ ...base, snoozeMin: 120 }, now); // until 07:00
     expect(nextReminder(snoozed, now)!.getHours()).toBe(7);
     expect(reminderDue(snoozed, [], new Date(2026, 6, 14, 6, 10, 0), tz, 30)).toBeNull();
-    expect(reminderDue(snoozed, [], new Date(2026, 6, 14, 7, 10, 0), tz, 30)).toEqual({ kind: "snooze" });
+    expect(reminderDue(snoozed, [], new Date(2026, 6, 14, 7, 10, 0), tz, 30)).toEqual({ kind: "snooze", dueAt: new Date(2026, 6, 14, 7, 0, 0).toISOString() });
     expect(localDateKey(new Date(2026, 6, 14))).toBe("2026-07-14");
   });
 });
@@ -216,8 +216,8 @@ describe("DST in the user's zone (America/New_York)", () => {
 
 describe("payload", () => {
   it("is plain and stable per kind", () => {
-    const g = reminderPayload({ kind: "gym", date: "2026-10-26" });
-    const s = reminderPayload({ kind: "snooze" });
+    const g = reminderPayload({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T18:00:00.000Z" });
+    const s = reminderPayload({ kind: "snooze", dueAt: "2026-10-26T18:30:00.000Z" });
     expect(g.tag).not.toBe(s.tag);
     expect(JSON.stringify(g)).not.toMatch(/[<>]/);
     expect(g.url).toBe("/");

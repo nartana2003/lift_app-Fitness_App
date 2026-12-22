@@ -310,7 +310,7 @@ const cronReq = (auth?: string) => new Request("http://x/api/cron/reminders", { 
 describe("handleReminderCron", () => {
   const mk = (over: Partial<{ store: ReminderStore; env: Record<string, string | undefined> }> = {}) => {
     const loads: number[] = [];
-    const store: ReminderStore = over.store ?? { loadTargets: async () => (loads.push(1), [target(1)]), removeSubscription: async () => {} };
+    const store: ReminderStore = over.store ?? { loadTargets: async () => (loads.push(1), [target(1)]), removeSubscription: async () => {}, claim: async () => true, release: async () => {} };
     return { loads, deps: { env: over.env ?? CRON_ENV, store: () => store, send: (): PushSender => async () => ({ ok: true }), now: () => NOW } };
   };
   it("401 for missing/wrong secret, before the 503 check and before touching the store", async () => {
@@ -340,6 +340,8 @@ describe("handleReminderCron", () => {
           throw new Error("db password");
         },
         removeSubscription: async () => {},
+        claim: async () => true,
+        release: async () => {},
       },
     });
     const res = await handleReminderCron(cronReq("Bearer sec"), bad.deps);
@@ -359,6 +361,8 @@ describe("runReminderJob", () => {
       if (failRemove) throw new Error("x");
       removed.push(e);
     },
+    claim: async () => true,
+    release: async () => {},
   });
   it("404/410 (gone) deletes only that subscription, others still get the push", async () => {
     const removed: string[] = [];
