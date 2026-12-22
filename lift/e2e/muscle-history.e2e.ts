@@ -18,13 +18,16 @@ test("a muscle row opens its weekly history sheet", async ({ page }) => {
   await expect(sheet.getByRole("button", { name: /^12-18 Oct: 0 sets/ })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^5-11 Oct: \d+ sets/ })).toBeVisible();
   await expect(sheet.getByTestId("muscle-readout")).toContainText("12-18 Oct");
-  await expect(sheet.getByRole("button", { name: /sets/ })).toHaveCount(13);
-
-  const range = sheet.getByRole("group", { name: "Range" });
-  await expect(range.getByRole("button")).toHaveText(["1M", "3M", "6M", "1Y"]);
-  await range.getByRole("button", { name: "1 Month" }).click();
-  await expect(range.getByRole("button", { name: "1 Month" })).toHaveAttribute("aria-pressed", "true");
+  // Opens on 1 month: five weekly bars, the key, and no week list under the chart.
   await expect(sheet.getByRole("button", { name: /sets/ })).toHaveCount(5);
+  await expect(sheet.getByLabel("Key")).toBeVisible();
+  await expect(sheet.getByRole("list")).toHaveCount(0);
+
+  const range = sheet.getByRole("combobox", { name: "Range" });
+  await expect(range).toHaveValue("1m");
+  await expect(range.locator("option")).toHaveText(["1 Month", "3 Months", "6 Months", "1 Year"]);
+  await range.selectOption("3m");
+  await expect(sheet.getByRole("button", { name: /sets/ })).toHaveCount(13);
 
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();
