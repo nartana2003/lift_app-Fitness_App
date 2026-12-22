@@ -9,9 +9,8 @@ import { isCustomId } from "@/lib/customExercises";
 import { addExercises, discardWorkout, finishWorkout, stopwatchSetSaved } from "@/lib/workout";
 import { restTimer, fmtClock } from "@/lib/restTimer";
 import { useSettings } from "@/lib/settings";
-import { workoutsBetween } from "@/lib/history";
-import { addDays, startOfWeek } from "@/lib/stats";
-import { BASELINE_WEEKS, weeklyLoad } from "@/lib/trainingLoad";
+import { loadWorkouts } from "@/lib/history";
+import { weeklyLoad } from "@/lib/trainingLoad";
 import { dispNum } from "@/lib/units";
 import type { AnyPrType } from "@/lib/prs";
 import { ExerciseCard, prText } from "@/components/workout/ExerciseCard";
@@ -40,7 +39,7 @@ export default function WorkoutPage() {
   const active = useLiveQuery(() => db.active.get("active"), [], null);
   const { get, loading } = useCatalogue();
   // Finished workouts of the usual weeks and this one, read once: the card holds the weight when a muscle is having a busy week.
-  const recent = useLiveQuery(() => workoutsBetween(addDays(startOfWeek(new Date(), weekStart), -7 * BASELINE_WEEKS), new Date(Date.now() + 864e5)), [weekStart]);
+  const recent = useLiveQuery(() => loadWorkouts(weekStart), [weekStart]);
   const load = useMemo(() => (recent ? weeklyLoad(recent, (id) => get(id), weekStart) : undefined), [recent, get, weekStart]);
   const [picker, setPicker] = useState(false);
   const [pr, setPr] = useState<{ title: string; detail: string } | null>(null);

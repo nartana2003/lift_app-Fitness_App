@@ -210,7 +210,7 @@ export type Fix = {
   swap_exercise_id: string | null;
   /** extra_set only: sets to add per session (1..2). */
   extra_sets: number | null;
-  /** deload only: percent of the current top working weight. */
+  /** deload only: percent of the current top working weight, or of the usual reps for a lift without weight. */
   deload_percent: number | null;
   /** deload only: that percent of the top working weight in kg, rounded to the equipment step. Null for bodyweight. */
   deload_weight: number | null;
@@ -233,11 +233,20 @@ export type PlateauFixResult = {
 };
 
 /** A different rep range from the one the lifter is stuck in. */
-export function ruleRepRange(typicalReps: number, goal: GoalType | null): RepRange {
+export function ruleRepRange(typicalReps: number, goal: GoalType | null, byReps = false): RepRange {
+  // Without weight, fewer reps would only be easier: go up instead. From REP_MAX reps on, no range is offered (noHigherRange).
+  if (byReps) {
+    if (typicalReps <= 7) return { min: 8, max: 12 };
+    if (typicalReps <= 12) return { min: 12, max: 20 };
+    return { min: Math.max(20, typicalReps), max: Math.max(REP_MAX, typicalReps + 1) };
+  }
   if (goal === "strength" && typicalReps > 5) return { min: 3, max: 5 };
   if (typicalReps <= 7) return { min: 8, max: 12 };
   return { min: 5, max: 8 };
 }
+
+/** A lift without weight already at REP_MAX reps or more: no allowed rep range is higher. */
+const noHigherRange = (ctx: FixContext) => !!ctx.stall.reps && ctx.typicalReps >= REP_MAX;
 
 /** percent of weight, rounded to the equipment's step (0.5 kg for anything without one). Null when there is no load. */
 export function deloadWeight(topWeight: number, percent: number, equipment: Equipment | string): number | null {
@@ -255,8 +264,9 @@ export function kindReason(kind: FixKind, ctx: FixContext): string {
     case "swap":
       return "Swap in a close variation for a few weeks, then come back.";
     case "extra_set":
-      return "Add a set to raise weekly volume before adding weight.";
+      return ctx.stall.reps ? "Add a set to raise weekly volume." : "Add a set to raise weekly volume before adding weight.";
     case "deload":
+      if (ctx.stall.reps) return "Take an easier week with fewer reps, then build back up.";
       return `Take a lighter week, then build back up from your ${ctx.exercise.name} working weight.`;
   }
 }
@@ -282,7 +292,8 @@ export function ruleFixOf(ctx: FixContext): Fix {
       deload_weight: deloadWeight(ctx.topWeight, RULE_DELOAD_PERCENT, ctx.exercise.equipment),
     };
   }
-  if (weeks >= 4) return { ...emptyFix("rep_range", advice, DEFAULT_DURATION.rep_range), rep_range: ruleRepRange(ctx.typicalReps, ctx.goal_type) };
+  if (weeks >= 4 && noHigherRange(ctx)) return { ...emptyFix("extra_set", kindReason("extra_set", ctx), DEFAULT_DURATION.extra_set), extra_sets: 1 };
+  if (weeks >= 4) return { ...emptyFix("rep_range", advice, DEFAULT_DURATION.rep_range), rep_range: ruleRepRange(ctx.typicalReps, ctx.goal_type, !!ctx.stall.reps) };
   return { ...emptyFix("extra_set", advice, DEFAULT_DURATION.extra_set), extra_sets: 1 };
 }
 
@@ -333,6 +344,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 export function promptData(ctx: FixContext) {
   const recent = ctx.sessions.slice(-PROMPT_SESSIONS);
   const rule = ruleFixOf(ctx);
+  const byReps = ctx.stall.reps;
   return {
     exercise: {
       id: ctx.exercise.id,
@@ -343,19 +355,19 @@ export function promptData(ctx: FixContext) {
     goal_type: ctx.goal_type,
     stall: {
       weeks_without_improvement: ctx.stall.weeks,
-      best_e1rm_kg: ctx.stall.bestE1rm,
-      last_e1rm_kg: ctx.stall.lastE1rm,
+      // A lift without weight is judged by reps, and its data has no weights.
+      ...(byReps ? { best_reps: byReps.best, last_reps: byReps.last } : { best_e1rm_kg: ctx.stall.bestE1rm, last_e1rm_kg: ctx.stall.lastE1rm }),
       sessions_since_best: ctx.stall.sessions,
     },
     sessions: recent.map((s) => {
       const work = working(s.sets);
       return {
         date: s.date,
-        working_sets: work.map((x) => ({ weight_kg: x.weight, reps: x.reps })),
-        top_e1rm_kg: work.length ? round1(Math.max(...work.map((x) => e1rm(x.weight, x.reps)))) : 0,
+        working_sets: work.map((x) => (byReps ? { reps: x.reps } : { weight_kg: x.weight, reps: x.reps })),
+        ...(byReps ? {} : { top_e1rm_kg: work.length ? round1(Math.max(...work.map((x) => e1rm(x.weight, x.reps)))) : 0 }),
       };
     }),
-    last_session: { working_sets: ctx.lastSets, typical_reps: ctx.typicalReps, top_weight_kg: ctx.topWeight },
+    last_session: { working_sets: ctx.lastSets, typical_reps: ctx.typicalReps, ...(byReps ? {} : { top_weight_kg: ctx.topWeight }) },
     equipment: ctx.allowed ? [...ctx.allowed] : "any",
     swap_candidates: ctx.candidates.map((e) => ({ id: e.id, name: e.name, equipment: e.equipment })),
     rule_fix: {
@@ -411,6 +423,7 @@ export function parseResponse(json: unknown, ctx: FixContext): PlateauFixResult 
 
   const kind = typeof json.kind === "string" ? (json.kind.trim() as FixKind) : null;
   if (!kind || !FIX_KINDS.includes(kind)) return fallback();
+  if (kind === "rep_range" && noHigherRange(ctx)) return fallback();
 
   let adjusted = 0;
   let reason = cleanReason(json.reason);
@@ -427,11 +440,12 @@ export function parseResponse(json: unknown, ctx: FixContext): PlateauFixResult 
     case "rep_range": {
       const lo = json.rep_min;
       const hi = json.rep_max;
-      if (isInt(lo, REP_MIN, REP_MAX) && isInt(hi, REP_MIN, REP_MAX) && lo <= hi && hi - lo <= MAX_REP_SPAN) {
+      const lowest = ctx.stall.reps ? ctx.typicalReps : REP_MIN;
+      if (isInt(lo, lowest, REP_MAX) && isInt(hi, REP_MIN, REP_MAX) && lo <= hi && hi > lowest && hi - lo <= MAX_REP_SPAN) {
         fix.rep_range = { min: lo, max: hi };
       } else {
         adjusted++;
-        fix.rep_range = ruleRepRange(ctx.typicalReps, ctx.goal_type);
+        fix.rep_range = ruleRepRange(ctx.typicalReps, ctx.goal_type, !!ctx.stall.reps);
       }
       break;
     }

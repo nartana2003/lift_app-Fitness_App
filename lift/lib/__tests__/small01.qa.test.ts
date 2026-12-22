@@ -206,12 +206,12 @@ describe("lighterWeekSuggestion QA", () => {
     expect(r.weight).toBeGreaterThan(0);
     expect(r.weight).toBeLessThanOrEqual(2);
   });
-  it("bodyweight stays at weight and reps drop, min 1; reps never exceed range min", () => {
+  it("bodyweight stays at weight and reps drop below last time, min 1", () => {
     const r = lighterWeekSuggestion(work(3, 10, 0), range, "Body Only", lw({ percent: 90 }))!;
     expect(r.weight).toBe(0);
-    expect(r.reps).toBeLessThanOrEqual(range.min);
+    expect(r.reps).toBeLessThan(10);
     expect(r.reps).toBeGreaterThanOrEqual(1);
-    expect(lighterWeekSuggestion(work(3, 10, 0), { min: 0, max: 0 }, "Body Only", lw())!.reps).toBe(1);
+    expect(lighterWeekSuggestion(work(3, 1, 0), { min: 0, max: 0 }, "Body Only", lw())!.reps).toBe(1);
   });
   it("huge weights stay finite", () => {
     const r = lighterWeekSuggestion(work(1, 5, 1e9), range, "Barbell", lw())!;

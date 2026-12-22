@@ -7,7 +7,7 @@
 // "Today" suggestion for that lift becomes a lighter one. It is opt-in: only
 // a record the user started by tapping "Start lighter week" changes anything,
 // and the suggestion is still only applied on a tap.
-import { increment, type LoggedSet, type RepRange, type Suggestion } from "./overload";
+import { increment, typical, type LoggedSession, type LoggedSet, type RepRange, type Suggestion } from "./overload";
 import type { Equipment } from "./muscles";
 
 /** Same key as APPLIED_KEY in components/progress/PlateauCard.tsx (checked by a test). */
@@ -53,14 +53,25 @@ export function activeLighterWeek(applied: unknown, exerciseId: string, now: Dat
   return { percent, weight, until: rec.until };
 }
 
+/**
+ * The latest session from before the lighter week began (`sessions`: newest first), else the latest:
+ * a second session in the week is a percent of the usual one, not of the first easy one.
+ */
+export function usualSession<T extends LoggedSession>(sessions: T[], applied: unknown, exerciseId: string): T | undefined {
+  const rec = isObj(applied) && Object.hasOwn(applied, exerciseId) ? applied[exerciseId] : null;
+  const from = isObj(rec) && typeof rec.applied_at === "string" ? Date.parse(rec.applied_at) : NaN;
+  return sessions.find((s) => Date.parse(s.date) <= from) ?? sessions[0];
+}
+
 const roundTo = (x: number, step: number) => (step > 0 ? Math.round(x / step) * step : x);
 
 /**
  * The lighter "Today" suggestion from the last session's working sets: same
  * number of sets at the top weight, the saved lighter weight (or `percent` of
  * last time's top weight, rounded to the equipment step), never heavier than
- * last time, at the bottom of the rep range. With no weight step (bodyweight,
- * bands) the weight stays and the reps drop to `percent` of the range bottom.
+ * last time, at the bottom of the rep range. With no weight last time, or no
+ * weight step (bodyweight, bands) and no saved weight, the weight stays and the
+ * reps drop to `percent` of last time's typical reps.
  * Null when last time has no working sets.
  */
 export function lighterWeekSuggestion(
@@ -72,13 +83,14 @@ export function lighterWeekSuggestion(
   const work = last.filter((s) => !s.is_warmup && s.reps > 0);
   if (work.length === 0) return null;
   const top = Math.max(...work.map((s) => s.weight));
-  const sets = work.filter((s) => s.weight === top).length;
+  const atTop = work.filter((s) => s.weight === top);
+  const sets = atTop.length;
   const step = increment(equipment);
-  const reason = `Lighter week: about ${lw.percent}% of your usual weight. Keep every set easy.`;
-  if (step === 0 && lw.weight === null) {
-    const reps = Math.max(1, Math.round((range.min * lw.percent) / 100));
-    return { sets, reps, weight: top, reason };
+  if (top === 0 || (step === 0 && lw.weight === null)) {
+    const reps = Math.max(1, Math.round((typical(atTop.map((s) => s.reps)) * lw.percent) / 100));
+    return { sets, reps, weight: top, reason: `Easier week: about ${lw.percent}% of your usual reps. Keep every set easy.` };
   }
+  const reason = `Lighter week: about ${lw.percent}% of your usual weight. Keep every set easy.`;
   const raw = lw.weight ?? roundTo((top * lw.percent) / 100, step);
   let weight = Math.max(0, Math.min(top, Math.round(raw * 100) / 100));
   // A very light lift can round to nothing; keep one step (never above last time).

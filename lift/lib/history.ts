@@ -3,6 +3,8 @@
 // Read helpers over the local store.
 import { db, type SetRow, type WorkoutRow } from "./offline/db";
 import { bestsFromHistory, emptyBests, type Bests } from "./prs";
+import { addDays, startOfWeek } from "./stats";
+import { BASELINE_WEEKS } from "./trainingLoad";
 
 export type ExerciseSession = { workout: WorkoutRow; sets: SetRow[] };
 
@@ -95,6 +97,10 @@ export async function workoutsBetween(from: Date, to: Date): Promise<WorkoutDeta
     .sortBy("started_at");
   return detailsFor(ws);
 }
+
+/** Finished workouts of the usual weeks and this one: what weeklyLoad() (lib/trainingLoad.ts) needs. */
+export const loadWorkouts = (weekStart: 0 | 1) =>
+  workoutsBetween(addDays(startOfWeek(new Date(), weekStart), -7 * BASELINE_WEEKS), new Date(Date.now() + 864e5));
 
 /** Every exercise that has been logged in a finished workout, most recently done first. */
 export async function loggedExercises(): Promise<{ exercise_id: string; last: string; count: number }[]> {

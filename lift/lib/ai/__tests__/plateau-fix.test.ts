@@ -14,6 +14,7 @@ import {
   MAX_REASON,
   MAX_SESSIONS,
   PROMPT_SESSIONS,
+  REP_MAX,
   SYSTEM_PROMPT,
   buildContext,
   buildPrompt,
@@ -271,6 +272,66 @@ describe("rule-based fix", () => {
 });
 
 // --- prompt -----------------------------------------------------------------
+
+describe("a lift without weight", () => {
+  const ctx = (weeks: number, reps = 9) => ctxOf({ exercise_id: "push_up", sessions: flat(weeks, 0, reps) });
+
+  it("validates, and the rule fix follows the reps advice with no weight in it", () => {
+    expect(ruleFixOf(ctx(3))).toMatchObject({ kind: "extra_set", extra_sets: 1, reason: "Add one set, or aim for one more rep per set." });
+    expect(ruleFixOf(ctx(4))).toMatchObject({ kind: "rep_range", rep_range: { min: 12, max: 20 } });
+    expect(ruleFixOf(ctx(6))).toMatchObject({ kind: "deload", deload_percent: 60, deload_weight: null });
+    for (const w of [3, 4, 6]) expect(ruleFixOf(ctx(w)).reason).not.toMatch(/weight/i);
+  });
+
+  it("moves the rep range up, never down", () => {
+    expect(ruleRepRange(5, "strength", true)).toEqual({ min: 8, max: 12 });
+    expect(ruleRepRange(12, null, true)).toEqual({ min: 12, max: 20 });
+    expect(ruleRepRange(18, "strength", true)).toEqual({ min: 20, max: 30 });
+    // A bad model range falls back to the same rule.
+    expect(parseResponse(answer({ rep_min: 90, rep_max: 99 }), ctx(4))!.fix.rep_range).toEqual({ min: 12, max: 20 });
+  });
+
+  it("never offers a range below the current reps", () => {
+    for (let reps = 1; reps < REP_MAX; reps++) {
+      const r = ruleRepRange(reps, "strength", true);
+      expect(r.min).toBeGreaterThanOrEqual(reps);
+      expect(r.max).toBeGreaterThan(reps);
+      expect(r.max).toBeLessThanOrEqual(REP_MAX);
+    }
+    // The model's lower range is replaced, its higher one kept.
+    expect(parseResponse(answer({ rep_min: 5, rep_max: 8 }), ctx(4, 25))!).toMatchObject({ adjusted: 1, fix: { rep_range: { min: 25, max: 30 } } });
+    expect(parseResponse(answer({ rep_min: 12, rep_max: 15 }), ctx(4))!).toMatchObject({ source: "ai", fix: { rep_range: { min: 12, max: 15 } } });
+  });
+
+  it("offers an extra set instead of a rep range at 30 reps or more", () => {
+    for (const reps of [30, 40]) {
+      const extra = { kind: "extra_set", rep_range: null, extra_sets: 1, reason: "Add a set to raise weekly volume." };
+      expect(ruleFixOf(ctx(4, reps))).toMatchObject(extra);
+      expect(parseResponse(answer({ rep_min: 20, rep_max: 30 }), ctx(4, reps))!).toMatchObject({ source: "rule", fix: extra });
+    }
+    expect(SYSTEM_PROMPT).toContain('"typical_reps" is 30 or more, never choose "rep_range"');
+  });
+
+  it("the default reasons do not mention weight", () => {
+    for (const k of FIX_KINDS) expect(kindReason(k, ctx(4))).not.toMatch(/weight/i);
+  });
+
+  it("sends reps and no weights to the model", () => {
+    const d = promptData(ctx(4));
+    expect(d.stall).toEqual({ weeks_without_improvement: 4, best_reps: 9, last_reps: 9, sessions_since_best: 4 });
+    expect(d.sessions[0]).toEqual({ date: expect.any(String), working_sets: [{ reps: 9 }, { reps: 9 }, { reps: 9 }] });
+    expect(d.last_session).toEqual({ working_sets: 3, typical_reps: 9 });
+    expect(JSON.stringify(d)).not.toMatch(/_kg/);
+    expect(SYSTEM_PROMPT).toContain("best_reps");
+  });
+
+  it("a weighted lift still sends its weights", () => {
+    const d = promptData(ctxOf());
+    expect(d.stall).toHaveProperty("best_e1rm_kg", 116.7);
+    expect(d.sessions[0]).toMatchObject({ working_sets: [{ weight_kg: 100, reps: 5 }, { weight_kg: 100, reps: 5 }, { weight_kg: 100, reps: 5 }], top_e1rm_kg: 116.7 });
+    expect(d.last_session).toHaveProperty("top_weight_kg", 100);
+  });
+});
 
 describe("buildPrompt", () => {
   it("puts validated data in a single user_data block, never in the system prompt", () => {
