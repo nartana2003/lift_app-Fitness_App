@@ -6,6 +6,7 @@
  * Weekly: Sunday 20:00. Monthly: the last day of the month, 20:00. Both in the
  * user's time zone (profiles.timezone).
  */
+import type { WeekStart } from "../summary";
 import { DEFAULT_WINDOW_MIN, localParts, safeTimeZone, shiftDate, zonedInstant } from "./schedule";
 
 const SUMMARY_MINUTES = 20 * 60;
@@ -29,8 +30,13 @@ export type DueSummary = {
   to: Date;
 };
 
+/** The week start a device saved in profiles.reminders (lib/push/client.ts), Monday when there is none. */
+export function savedWeekStart(reminders: unknown): WeekStart {
+  return (reminders as { weekStart?: unknown } | null | undefined)?.weekStart === 0 ? 0 : 1;
+}
+
 /** The summaries due in the `windowMin` minutes after 20:00, like reminderDue. */
-export function summariesDue(now: Date, timeZone: string, windowMin: number = DEFAULT_WINDOW_MIN): DueSummary[] {
+export function summariesDue(now: Date, timeZone: string, windowMin: number = DEFAULT_WINDOW_MIN, weekStart: WeekStart = 1): DueSummary[] {
   const tz = safeTimeZone(timeZone);
   const { date: today, weekday } = localParts(now, tz);
   const late = now.getTime() - zonedInstant(today, SUMMARY_MINUTES, tz);
@@ -38,9 +44,12 @@ export function summariesDue(now: Date, timeZone: string, windowMin: number = DE
   const midnight = (date: string) => new Date(zonedInstant(date, 0, tz));
   const tomorrow = shiftDate(today, 1);
   const out: DueSummary[] = [];
-  // The week start setting is only on the device. Saturday is in the week that ends this weekend
-  // for both settings (Monday to today, or last Sunday to yesterday), so the link holds Saturday.
-  if (weekday === 0) out.push({ kind: "week", date: shiftDate(today, -1), claimAt: `${today}T20:00:00.000001Z`, from: midnight(shiftDate(today, -6)), to: midnight(tomorrow) });
+  // The week that ends this weekend: Monday to today, or last Sunday to yesterday. Saturday is in
+  // both, so the link holds Saturday and opens the right week even if the saved setting is old.
+  if (weekday === 0) {
+    const [from, to] = weekStart === 0 ? [shiftDate(today, -7), today] : [shiftDate(today, -6), tomorrow];
+    out.push({ kind: "week", date: shiftDate(today, -1), claimAt: `${today}T20:00:00.000001Z`, from: midnight(from), to: midnight(to) });
+  }
   if (tomorrow.endsWith("-01")) out.push({ kind: "month", date: today, claimAt: `${today}T20:00:00.000002Z`, from: midnight(`${today.slice(0, 7)}-01`), to: midnight(tomorrow) });
   return out;
 }

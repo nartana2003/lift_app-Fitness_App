@@ -5,7 +5,7 @@ import { parsePeriod } from "../../summary";
 import type { PushSub } from "../endpoint";
 import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
-import { summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "../summaryPush";
+import { savedWeekStart, summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "../summaryPush";
 
 const at = (iso: string) => new Date(iso);
 const kinds = (iso: string, tz = "UTC") => summariesDue(at(iso), tz).map((s) => s.kind);
@@ -45,6 +45,24 @@ describe("summariesDue", () => {
     // Berlin leaves summer time on Sunday 25 Oct 2026: 20:00 is 19:00 UTC.
     expect(kinds("2026-10-25T18:30:00Z", "Europe/Berlin")).toEqual([]);
     expect(summariesDue(at("2026-10-25T19:01:00Z"), "Europe/Berlin")[0]).toMatchObject({ from: at("2026-10-18T22:00:00Z"), to: at("2026-10-25T23:00:00Z") });
+  });
+});
+
+describe("week start", () => {
+  it("Sunday: last Sunday to yesterday, with the same link and claim", () => {
+    const [monday] = summariesDue(at(`${SUNDAY}T20:01:00Z`), "UTC");
+    const [sunday] = summariesDue(at(`${SUNDAY}T20:01:00Z`), "UTC", 60, 0);
+    expect(sunday).toEqual({ ...monday, from: at("2026-12-13T00:00:00Z"), to: at("2026-12-20T00:00:00Z") });
+    expect(monday).toMatchObject({ from: at("2026-12-14T00:00:00Z"), to: at("2026-12-21T00:00:00Z") });
+  });
+
+  it("leaves the month alone", () => {
+    expect(summariesDue(at("2026-12-31T20:01:00Z"), "UTC", 60, 0)).toEqual(summariesDue(at("2026-12-31T20:01:00Z"), "UTC"));
+  });
+
+  it("is Monday unless the stored reminders say Sunday", () => {
+    expect(savedWeekStart({ days: [1], weekStart: 0 })).toBe(0);
+    for (const r of [null, undefined, {}, [], "x", { weekStart: 1 }, { weekStart: "0" }, { weekStart: null }]) expect(savedWeekStart(r)).toBe(1);
   });
 });
 

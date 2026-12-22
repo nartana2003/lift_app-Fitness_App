@@ -59,16 +59,18 @@ vi.stubGlobal("Notification", {
 });
 vi.stubGlobal("fetch", fetchMock);
 
-const { enablePush, disablePush, currentPushState, pushAvailable, syncReminderSettings, SUBSCRIBE_URL } = await import("../client");
+const { enablePush, disablePush, currentPushState, pushAvailable, syncReminderSettings, syncWeekStart, SUBSCRIBE_URL } = await import("../client");
 const { mergeServerPauses } = await import("../client");
 const { DEFAULT_REMINDERS, getReminders, saveReminders, localDateKey } = await import("../../reminders");
+const { saveSettings } = await import("../../settings");
 
 afterAll(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await saveSettings({ weekStart: 1 });
   pm.current = null;
   pm.subscribeArgs.length = 0;
   notification.permission = "default";
@@ -199,6 +201,50 @@ describe("push client", () => {
     supa.state.readError = { message: "x" };
     expect(await syncReminderSettings(R)).toBe(false);
     expect(supa.state.upserts).toEqual([]);
+  });
+});
+
+describe("week start for the summary push", () => {
+  const saved = () => supa.state.upserts.map((u) => u.reminders);
+  const pushOn = async () => {
+    await pm.subscribe({});
+    notification.permission = "granted";
+  };
+
+  it("syncReminderSettings saves it with the schedule", async () => {
+    await saveSettings({ weekStart: 0 });
+    expect(await syncReminderSettings(R)).toBe(true);
+    expect(saved()).toEqual([{ ...R, weekStart: 0 }]);
+  });
+
+  it("syncWeekStart changes only the week start and keeps every other stored field", async () => {
+    await pushOn();
+    await saveSettings({ weekStart: 0 });
+    const server = { ...R, time: "05:45", skipDate: "2026-12-25", other: "kept", weekStart: 1 };
+    supa.state.server = server;
+    await syncWeekStart();
+    expect(supa.state.upserts).toEqual([{ table: "profiles", id: "u1", reminders: { ...server, weekStart: 0 } }]);
+  });
+
+  it("syncWeekStart fills it in when nothing is stored, and writes nothing when it already matches", async () => {
+    await pushOn();
+    await syncWeekStart();
+    expect(saved()).toEqual([{ weekStart: 1 }]);
+    supa.state.server = { ...R, weekStart: 1 };
+    await syncWeekStart();
+    expect(saved()).toHaveLength(1);
+  });
+
+  it("syncWeekStart writes nothing with push off, signed out, or when the server cannot be read", async () => {
+    await saveSettings({ weekStart: 0 });
+    await syncWeekStart();
+    await pushOn();
+    supa.state.session = false;
+    await syncWeekStart();
+    supa.state.session = true;
+    supa.state.readError = { message: "x" };
+    await syncWeekStart();
+    expect(saved()).toEqual([]);
   });
 });
 

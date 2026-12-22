@@ -31,12 +31,12 @@ import { normalizeNudgeReminder, reminderActions } from "./nudges";
 import { signActionToken } from "./reminderAction";
 import { DEFAULT_WINDOW_MIN, localParts, reminderDue, reminderPayload, safeTimeZone, shiftDate } from "./schedule";
 import type { PushSender } from "./send";
-import { summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "./summaryPush";
+import { savedWeekStart, summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "./summaryPush";
 
 export type ReminderTarget = {
   userId: string;
   timezone: string;
-  /** profiles.reminders (jsonb), normalised by reminderDue. */
+  /** profiles.reminders (jsonb), normalised by reminderDue and savedWeekStart. */
   reminders: unknown;
   /** planned_days dates with status "planned" around today. */
   gymDates: string[];
@@ -98,7 +98,7 @@ export async function runReminderJob(
         : {};
       messages.push({ claimAt: due.dueAt, payload: JSON.stringify({ ...reminderPayload(due), ...buttons }) });
     }
-    for (const s of summariesDue(now, t.timezone, windowMin)) {
+    for (const s of summariesDue(now, t.timezone, windowMin, savedWeekStart(t.reminders))) {
       try {
         if (!(await store.hasWorkout?.(t.userId, s.from, s.to))) continue;
       } catch {
