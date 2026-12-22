@@ -20,7 +20,12 @@ const target = (o: Partial<ReminderTarget> = {}): ReminderTarget => ({
   subscriptions: [sub(1)],
   ...o,
 });
-const store = (targets: ReminderTarget[]): ReminderStore => ({ loadTargets: async () => targets, removeSubscription: async () => {} });
+const store = (targets: ReminderTarget[]): ReminderStore => ({
+  loadTargets: async () => targets,
+  removeSubscription: async () => {},
+  claim: async () => true,
+  release: async () => {},
+});
 const capture = () => {
   const sent: { endpoint: string; payload: Record<string, unknown> }[] = [];
   const send: PushSender = async (s, p) => (sent.push({ endpoint: s.endpoint, payload: JSON.parse(p) }), { ok: true });
@@ -59,7 +64,7 @@ describe("runReminderJob with extras", () => {
 
   it("a subscription reported gone is removed and counted once", async () => {
     const removed: string[] = [];
-    const st: ReminderStore = { loadTargets: async () => [target({ subscriptions: [sub(1), sub(2)] })], removeSubscription: async (e) => void removed.push(e) };
+    const st: ReminderStore = { ...store([target({ subscriptions: [sub(1), sub(2)] })]), removeSubscription: async (e) => void removed.push(e) };
     const send = vi.fn<PushSender>(async (s) => (s.endpoint.endsWith("/1") ? { ok: false, gone: true } : { ok: true }));
     const r = await runReminderJob(st, send, THU, 60, { signAction: actionSigner(SECRET, THU) });
     expect(r).toEqual({ users: 1, due: 1, sent: 1, failed: 1, removed: 1 });

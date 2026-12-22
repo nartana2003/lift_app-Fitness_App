@@ -50,8 +50,8 @@ describe("reminderDue (UTC)", () => {
 
   it("fires in the window after the reminder time on a usual weekday", () => {
     const r = settings({ days: [1], time: "18:00" });
-    expect(reminderDue(r, [], at(`${MON}T18:00:00Z`), "UTC")).toEqual({ kind: "gym", date: MON });
-    expect(reminderDue(r, [], at(`${MON}T18:59:00Z`), "UTC")).toEqual({ kind: "gym", date: MON });
+    expect(reminderDue(r, [], at(`${MON}T18:00:00Z`), "UTC")).toEqual({ kind: "gym", date: MON, dueAt: `${MON}T18:00:00.000Z` });
+    expect(reminderDue(r, [], at(`${MON}T18:59:00Z`), "UTC")).toEqual({ kind: "gym", date: MON, dueAt: `${MON}T18:00:00.000Z` });
     expect(reminderDue(r, [], at(`${MON}T17:59:00Z`), "UTC")).toBeNull();
     expect(reminderDue(r, [], at(`${MON}T19:00:00Z`), "UTC")).toBeNull();
     expect(reminderDue(r, [], at("2026-10-27T18:30:00Z"), "UTC")).toBeNull();
@@ -59,15 +59,15 @@ describe("reminderDue (UTC)", () => {
 
   it("fires on a marked date and across midnight", () => {
     const r = settings({ days: [], time: "23:30" });
-    expect(reminderDue(r, ["2026-10-28"], at("2026-10-28T23:45:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-28" });
-    expect(reminderDue(r, ["2026-10-28"], at("2026-10-29T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-28" });
+    expect(reminderDue(r, ["2026-10-28"], at("2026-10-28T23:45:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-28", dueAt: "2026-10-28T23:30:00.000Z" });
+    expect(reminderDue(r, ["2026-10-28"], at("2026-10-29T00:10:00Z"), "UTC")).toEqual({ kind: "gym", date: "2026-10-28", dueAt: "2026-10-28T23:30:00.000Z" });
     expect(reminderDue(r, ["2026-10-28"], at("2026-10-29T00:40:00Z"), "UTC")).toBeNull();
     expect(reminderDue(r, ["bad", 5 as unknown as string], at("2026-10-28T23:45:00Z"), "UTC")).toBeNull();
   });
 
   it("uses the user's time zone", () => {
     const r = settings({ days: [2], time: "08:00" }); // Tuesday 08:00 in Tokyo = Monday 23:00 UTC
-    expect(reminderDue(r, [], at(`${MON}T23:10:00Z`), "Asia/Tokyo")).toEqual({ kind: "gym", date: "2026-10-27" });
+    expect(reminderDue(r, [], at(`${MON}T23:10:00Z`), "Asia/Tokyo")).toEqual({ kind: "gym", date: "2026-10-27", dueAt: "2026-10-26T23:00:00.000Z" });
     expect(reminderDue(r, [], at(`${MON}T23:10:00Z`), "UTC")).toBeNull();
   });
 
@@ -79,7 +79,7 @@ describe("reminderDue (UTC)", () => {
   it("a snooze replaces the day's earlier reminder and fires when it ends", () => {
     const r = settings({ days: [1], time: "18:00", snoozedUntil: `${MON}T18:30:00Z` });
     expect(reminderDue(r, [], at(`${MON}T18:10:00Z`), "UTC", 15)).toBeNull();
-    expect(reminderDue(r, [], at(`${MON}T18:40:00Z`), "UTC", 15)).toEqual({ kind: "snooze" });
+    expect(reminderDue(r, [], at(`${MON}T18:40:00Z`), "UTC", 15)).toEqual({ kind: "snooze", dueAt: `${MON}T18:30:00.000Z` });
     // Snooze on a skipped day never fires.
     expect(reminderDue({ ...r, skipDate: MON }, [], at(`${MON}T18:40:00Z`), "UTC", 15)).toBeNull();
   });
@@ -118,10 +118,10 @@ describe("agrees with nextReminder (lib/reminders.ts) in this machine's zone", (
 
 describe("reminderPayload", () => {
   it("plain text, no emojis, per-day tag", () => {
-    const p = reminderPayload({ kind: "gym", date: "2026-10-26" });
+    const p = reminderPayload({ kind: "gym", date: "2026-10-26", dueAt: "2026-10-26T18:00:00.000Z" });
     expect(p).toMatchObject({ title: "Lift", url: "/", tag: "lift-reminder-2026-10-26", kind: "reminder" });
     expect(/\p{Extended_Pictographic}/u.test(p.body)).toBe(false);
-    expect(reminderPayload({ kind: "snooze" }).body).toMatch(/Snooze/);
+    expect(reminderPayload({ kind: "snooze", dueAt: "2026-10-26T18:30:00.000Z" }).body).toMatch(/Snooze/);
   });
 });
 

@@ -719,6 +719,22 @@ describe("planCatchUp: asking for less", () => {
     expect(plan.unmet.filter((u) => u.muscle === "Calves" || u.muscle === "Chest")).toEqual([{ muscle: "Calves", sets: 8 }, { muscle: "Chest", sets: 3 }]);
   });
 
+  it("muscles Catch up already added for keep their places: met ones use them up, so the rest still do not fit", () => {
+    // Back, Glutes and Quads were added and are now covered (they are no longer behind): nothing more is planned.
+    const after = planCatchUp(input({ ...free3, catalogue, behind: behind.filter((b) => b.muscle === "Calves" || b.muscle === "Chest"), added: ["Back", "Glutes", "Quads"] }));
+    expect(after.additions).toEqual([]);
+    expect(after.unmet).toEqual([{ muscle: "Calves", sets: 8 }, { muscle: "Chest", sets: 3 }]);
+    // Without the record, the two left over would get the places.
+    expect(planned(planCatchUp(input({ ...free3, catalogue, behind: behind.filter((b) => b.muscle === "Calves" || b.muscle === "Chest") })))).toEqual(["Calves", "Chest"]);
+  });
+
+  it("a muscle already added for that still needs sets comes first; one met place leaves room for one more", () => {
+    // Glutes was added and is met; Calves was added and still needs sets, so it goes ahead of the big muscles.
+    const plan = planCatchUp(input({ ...free3, catalogue, behind: behind.filter((b) => b.muscle !== "Glutes"), added: ["Glutes", "Calves"] }));
+    expect(planned(plan)).toEqual(["Back", "Calves"]);
+    expect(plan.unmet.filter((u) => u.muscle === "Chest" || u.muscle === "Quads")).toEqual([{ muscle: "Chest", sets: 3 }, { muscle: "Quads", sets: 5 }]);
+  });
+
   it("takes focus muscles first, even small ones", () => {
     const plan = planCatchUp(input({ ...free3, catalogue, behind, focus: ["Calves"] }));
     expect(planned(plan)).toEqual(["Back", "Calves", "Quads"]);

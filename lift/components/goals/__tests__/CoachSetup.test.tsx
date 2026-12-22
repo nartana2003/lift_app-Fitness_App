@@ -466,6 +466,8 @@ describe("CoachSetup panel", () => {
     expect((await storedSplit())?.name).toBe("Push Pull Legs");
     click(panel, "Save");
     await waitFor(async () => expect((await storedSplit())?.name).toBe("Split B"));
+    // Let the save finish (it also writes the draft routines, which star their exercises) so it cannot write into the next test.
+    await screen.findByText("Coach setup saved.", {}, { timeout: 5000 });
   });
 
   it("adds exercises from the search and stars them only on Save", async () => {

@@ -1,0 +1,137 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { cardioHistory } from "@/lib/cardioGoal";
+import { dayMonth } from "@/lib/muscleHistory";
+import { RANGES, type RangeKey, type WorkoutLite } from "@/lib/progress";
+
+// Same ranges as the other Progress charts, without "All time".
+const SHEET_RANGES = RANGES.filter((r) => r.weeks > 0);
+
+const W = 335;
+const H = 168;
+const STEPS = [10, 25, 50, 100, 250, 500, 1000];
+
+/** Bottom sheet with cardio minutes per week against the weekly goal, opened from the Cardio goal card. */
+export function CardioHistorySheet({ goal, workouts, weekStart, onClose }: {
+  goal: number;
+  workouts: WorkoutLite[];
+  weekStart: 0 | 1;
+  onClose: () => void;
+}) {
+  const [range, setRange] = useState<RangeKey>("3m");
+  // The tapped bar; null is the current week.
+  const [picked, setPicked] = useState<number | null>(null);
+  const weeks = SHEET_RANGES.find((r) => r.key === range)?.weeks ?? 13;
+  const h = useMemo(() => cardioHistory(workouts, goal, weeks, weekStart), [workouts, goal, weeks, weekStart]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const goalLabel = `Goal ${goal}`;
+  // Right padding grows with the goal label so a wide goal such as 1500 is not clipped.
+  const PAD = { l: 32, r: Math.max(36, Math.ceil(goalLabel.length * 6) + 8), t: 12, b: 22 };
+  const n = h.weeks.length;
+  const top = Math.max(goal, ...h.weeks.map((w) => w.minutes));
+  const step = STEPS.find((s) => top / s <= 5) ?? 1000;
+  const max = Math.max(step, Math.ceil(top / step) * step);
+  const cw = W - PAD.l - PAD.r;
+  const ch = H - PAD.t - PAD.b;
+  const bw = cw / n;
+  const barW = Math.min(bw * 0.62, 28);
+  const y = (v: number) => PAD.t + ch - (v / max) * ch;
+  const ticks = Array.from({ length: max / step + 1 }, (_, i) => i * step);
+  const every = Math.ceil(n / 6);
+  const shown = h.weeks[picked ?? n - 1];
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Cardio history" className="card w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-b-none sm:rounded-b-2xl p-4 pb-safe" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start gap-3">
+          <div className="flex-1">
+            <h2 className="text-lg font-bold leading-tight">Cardio</h2>
+            <p className="text-xs text-muted">Minutes per week · goal {goal}</p>
+          </div>
+          <button className="size-9 rounded-full bg-surface-2 grid place-items-center" onClick={onClose} aria-label="Close">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+
+        <select className="field w-auto py-1.5 text-sm mt-3" aria-label="Range" value={range} onChange={(e) => { setRange(e.target.value as RangeKey); setPicked(null); }}>
+          {SHEET_RANGES.map((r) => (
+            <option key={r.key} value={r.key}>{r.label}</option>
+          ))}
+        </select>
+
+        <div className="grid grid-cols-2 gap-2 my-3">
+          <Stat value={h.past ? `${h.hit} of ${h.past}` : "-"} label="weeks hit" />
+          <Stat value={String(h.thisWeek)} label="this week" />
+        </div>
+
+        <p className="text-xs text-muted mb-1" aria-live="polite" data-testid="cardio-readout">
+          {shown.range}: <span className="text-text font-semibold tabular-nums">{shown.minutes} min</span>
+        </p>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label={`Cardio minutes per week, goal ${goal}`}>
+          {ticks.map((v) => (
+            <g key={v}>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="stroke-border" strokeWidth={1} />
+              <text x={PAD.l - 6} y={y(v) + 3.5} fontSize={10} textAnchor="end" className="fill-muted">{v}</text>
+            </g>
+          ))}
+          {h.weeks.map((w, i) => {
+            const x = PAD.l + i * bw + (bw - barW) / 2;
+            const label = `${w.range}: ${w.minutes} min${w.current ? "" : w.met ? ", met" : ", missed"}`;
+            const sel = (picked ?? n - 1) === i;
+            return (
+              <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
+                <title>{label}</title>
+                <rect x={PAD.l + i * bw} y={PAD.t} width={bw} height={ch} fill="transparent" />
+                <rect x={x} y={y(w.minutes)} width={barW} height={Math.max(0, y(0) - y(w.minutes))} rx={2} className={!w.current && w.met ? "fill-accent" : "fill-muted"} />
+                {sel && <rect x={x - 1} y={y(w.minutes) - 1} width={barW + 2} height={y(0) - y(w.minutes) + 2} rx={3} fill="none" className="stroke-text" strokeWidth={1} />}
+                {(i % every === (n - 1) % every) && (
+                  <text x={x + barW / 2} y={H - 6} fontSize={9.5} textAnchor="middle" className={w.current ? "fill-text" : "fill-muted"} fontWeight={w.current ? 600 : 400}>
+                    {w.current ? "This wk" : dayMonth(w.start)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <line x1={PAD.l} x2={W - PAD.r} y1={y(goal)} y2={y(goal)} className="stroke-text" strokeWidth={1.5} strokeDasharray="5 4" />
+          <text x={W - PAD.r + 4} y={y(goal) + 3.5} fontSize={10} fontWeight={600} className="fill-text">{goalLabel}</text>
+        </svg>
+
+        <p aria-label="Key" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted mt-2">
+          <Swatch className="bg-accent" label="Met" />
+          <Swatch className="bg-muted" label="Missed" />
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block w-4 border-t-[1.5px] border-dashed border-text" />
+            Goal
+          </span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-xl bg-surface-2 px-2.5 py-2">
+      <b className="block text-lg font-bold tabular-nums">{value}</b>
+      <span className="text-xs text-muted">{label}</span>
+    </div>
+  );
+}
+
+function Swatch({ className, label }: { className: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span aria-hidden className={`inline-block size-3 rounded-[3px] ${className}`} />
+      {label}
+    </span>
+  );
+}

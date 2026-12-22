@@ -135,4 +135,24 @@ describe("CardioGoalCard", () => {
     expect(byText("0 / 150 min")).toBeInTheDocument();
     expect(await db.meta.get("goals")).toBeUndefined();
   });
+
+  it("the progress row opens the cardio history sheet, and Close closes it", () => {
+    render(<CardioGoalCard workouts={WEEK} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Cardio history/ }));
+    const dialog = screen.getByRole("dialog", { name: "Cardio history" });
+    expect(dialog).toHaveTextContent("Minutes per week · goal 150");
+    expect(screen.getByTestId("cardio-readout")).toHaveTextContent("12-18 Oct: 90 min");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("the Edit pill is separate from the history button", () => {
+    render(<CardioGoalCard workouts={WEEK} />);
+    const history = screen.getByRole("button", { name: /^Cardio history/ });
+    expect(history).not.toContainElement(screen.getByRole("button", { name: "Edit cardio goal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit cardio goal" }));
+    expect(screen.queryByRole("button", { name: /^Cardio history/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });

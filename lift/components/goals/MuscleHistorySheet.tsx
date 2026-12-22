@@ -8,7 +8,6 @@ import { RANGES, type RangeKey, type WorkoutLite } from "@/lib/progress";
 
 // Same ranges as the other Progress charts, without "All time".
 const SHEET_RANGES = RANGES.filter((r) => r.weeks > 0);
-const LIST_WEEKS = 5;
 
 const W = 335;
 const H = 168;
@@ -25,10 +24,10 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
   muscleOf: (exerciseId: string) => CreditMuscles | undefined;
   onClose: () => void;
 }) {
-  const [range, setRange] = useState<RangeKey>("3m");
+  const [range, setRange] = useState<RangeKey>("1m");
   // The tapped bar; null is the current week.
   const [picked, setPicked] = useState<number | null>(null);
-  const weeks = SHEET_RANGES.find((r) => r.key === range)?.weeks ?? 13;
+  const weeks = SHEET_RANGES.find((r) => r.key === range)?.weeks ?? 5;
   const h = useMemo(() => muscleHistory(workouts, muscle, target, weeks, weekStart, muscleOf, planned), [workouts, muscle, target, weeks, weekStart, muscleOf, planned]);
 
   useEffect(() => {
@@ -49,7 +48,6 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
   const ticks = Array.from({ length: max / step + 1 }, (_, i) => i * step);
   const every = Math.ceil(n / 6);
   const shown = h.weeks[picked ?? n - 1];
-  const list = h.weeks.filter((w) => !w.current).slice(-LIST_WEEKS).reverse();
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
@@ -99,7 +97,7 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
             const label = `${w.range}: ${fmtSets(w.sets)} sets${w.planned > 0 ? `, ${fmtSets(w.planned)} planned` : ""}${w.current ? "" : w.met ? ", met" : ", missed"}`;
             const sel = (picked ?? n - 1) === i;
             return (
-              <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
+              <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} aria-pressed={sel} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
                 <title>{label}</title>
                 <rect x={PAD.l + i * bw} y={PAD.t} width={bw} height={ch} fill="transparent" />
                 {w.planned > 0 && <rect x={x} y={y(w.sets + w.planned)} width={barW} height={Math.max(0, y(w.sets) - y(w.sets + w.planned))} fill="url(#mh-hatch)" className="stroke-muted" strokeWidth={1} />}
@@ -126,18 +124,6 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
             Goal
           </span>
         </p>
-
-        {list.length > 0 && (
-          <ul aria-label="Recent weeks" className="mt-3">
-            {list.map((w) => (
-              <li key={w.start.getTime()} className="flex items-center text-[13px] py-2 border-t border-border">
-                <span className="flex-1">{w.range}</span>
-                <span className="w-16 text-right tabular-nums">{fmtSets(w.sets)} sets</span>
-                <span className={`w-20 text-right text-xs ${w.met ? "font-semibold" : "text-muted"}`}>{w.met ? "Met" : `${fmtSets(target - w.sets)} short`}</span>
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     </div>
   );

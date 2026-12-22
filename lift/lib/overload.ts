@@ -68,7 +68,7 @@ const floorTo = (x: number, step: number) => (step > 0 ? Math.floor(x / step + 1
  * weak set (usually the last, from fatigue) does not hold back progress, but
  * one strong set cannot carry a weak session either.
  */
-const typical = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
+export const typical = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)];
 
 /** A session's working sets (warm-ups never count), or null when there are none. */
 function summarize(s: LoggedSession) {
@@ -122,6 +122,8 @@ export function suggest(
   muscles: readonly string[] = [],
   now: Date = new Date(),
   highLoad: string | null = null,
+  /** Writes a weight inside the reason. Plain kg number by default. */
+  fmt: (kg: number) => string = String,
 ): Suggestion | null {
   const all = sessions.map(summarize).filter((s) => s !== null);
   if (all.length === 0) return null;
@@ -147,14 +149,14 @@ export function suggest(
   if (step > 0 && drop > 0) {
     const misses = window.filter((s) => s.top === top && s.reps < range.min).length;
     if (missed && misses >= 2) {
-      return { sets, reps: range.min, weight: drop, reason: `Missed ${range.min} reps in ${misses} of the last ${window.length} sessions. Drop to ${drop} and rebuild.` };
+      return { sets, reps: range.min, weight: drop, reason: `Missed ${range.min} reps in ${misses} of the last ${window.length} sessions. Drop to ${fmt(drop)} and rebuild.` };
     }
     if (window.length === WINDOW_SESSIONS && window.every((s, i) => s.top === top && (i === 0 || s.e1 < window[i - 1].e1))) {
-      return { sets, reps: range.min, weight: drop, reason: `Estimated strength fell 3 sessions in a row. Drop to ${drop} and rebuild.` };
+      return { sets, reps: range.min, weight: drop, reason: `Estimated strength fell 3 sessions in a row. Drop to ${fmt(drop)} and rebuild.` };
     }
   }
   if (missed) {
-    return { sets, reps: range.min, weight: top, reason: `Stay at ${top} and aim for ${range.min}+ reps on every set.` };
+    return { sets, reps: range.min, weight: top, reason: `Stay at ${fmt(top)} and aim for ${range.min}+ reps on every set.` };
   }
 
   // Bodyweight and bands: reps only.
@@ -173,15 +175,15 @@ export function suggest(
       const pct = muscles.some((m) => LOWER_BODY.includes(m)) ? 0.05 : 0.025;
       const most = top + Math.max(step, roundTo(top * pct, step));
       if (highLoad) {
-        return { sets, reps: sameReps, weight: top, reason: `High ${highLoad.toLowerCase()} volume this week. Hold at ${top}.`, held: true };
+        return { sets, reps: sameReps, weight: top, reason: `High ${highLoad.toLowerCase()} volume this week. Hold at ${fmt(top)}.`, held: true };
       }
       const w = round2(fit === null ? most : Math.min(most, Math.max(top + step, fit)));
-      const reason = hitTop ? `Hit ${range.max} on ${every(range.max)}. Go up to ${w}.` : `Reps to spare at ${top}. Go up to ${w}.`;
+      const reason = hitTop ? `Hit ${range.max} on ${every(range.max)}. Go up to ${fmt(w)}.` : `Reps to spare at ${fmt(top)}. Go up to ${fmt(w)}.`;
       return { sets, reps: range.min, weight: w, reason };
     }
     if (fit !== null && fit < top) {
       const w = round2(Math.max(top - step, fit));
-      if (w > 0) return { sets, reps: range.min, weight: w, reason: `Little left in the tank at ${top}. Ease to ${w}.` };
+      if (w > 0) return { sets, reps: range.min, weight: w, reason: `Little left in the tank at ${fmt(top)}. Ease to ${fmt(w)}.` };
     }
   }
 

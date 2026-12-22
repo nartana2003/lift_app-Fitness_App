@@ -19,7 +19,7 @@ import { supabaseBrowser } from "./supabase/client";
 import { nextRenameTime } from "./renames";
 import { CATCH_UP_ADDED_KEY, CATCH_UP_SUFFIX, isCatchUpRoutine, MAX_SETS, type CatchUpAddition } from "./catchUp";
 import type { MuscleGroup } from "./muscles";
-import { swapKey, type Swaps } from "./catchUpSwaps";
+import { addParts, applySwaps, swapKey, type Swaps } from "./catchUpSwaps";
 import { deleteRoutine, getRoutine, updateRoutine, type Routine } from "./routines";
 import { dayKey } from "./planner";
 import { getSettings } from "./settings";
@@ -222,6 +222,17 @@ export async function recordAdded(date: string, routineId: string, list: CatchUp
 export function addedStands(data: CatchUpWeekData | null | undefined, planned: readonly PlannedDayRow[], date: string): boolean {
   const rec = data?.added[date];
   return !!rec && planned.some((p) => p.date === date && p.status === "planned" && p.routine_id === rec.routine_id);
+}
+
+/**
+ * Muscles of the saved plan's suggestions that are marked added, on days where that
+ * still stands (addedStands). planCatchUp keeps their places among its top muscles.
+ */
+export function addedMuscles(data: CatchUpWeekData | null | undefined, planned: readonly PlannedDayRow[]): MuscleGroup[] {
+  if (!data?.plan) return [];
+  const done = new Set(data.done);
+  const added = applySwaps(data.plan.additions as CatchUpAddition[], data.swaps).filter((a) => addedStands(data, planned, a.date) && addParts(a).some((p) => done.has(p.key)));
+  return [...new Set(added.map((a) => a.muscle))];
 }
 
 /**

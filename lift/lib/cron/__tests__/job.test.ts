@@ -143,7 +143,7 @@ describe("vercel.json crons", () => {
   });
 
   // Vercel Hobby rejects the deployment if any cron runs more than once a day.
-  // Hourly reminders need Pro or an external scheduler (lib/push/reminderJob.ts).
+  // Supabase pg_cron calls the reminder job instead (lib/push/reminderJob.ts).
   it("runs no cron more than once per day (Hobby-safe)", () => {
     const single = /^\d{1,2}$/;
     for (const c of config.crons) {

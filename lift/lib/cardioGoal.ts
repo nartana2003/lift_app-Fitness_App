@@ -1,5 +1,7 @@
 // Weekly cardio minutes goal on the Progress tab (pure helpers, no I/O).
 import { isCardio, isCardioSet } from "./cardio";
+import { weekRange } from "./muscleHistory";
+import { addDays, startOfWeek } from "./stats";
 
 /** WHO 2020: 150+ minutes of moderate activity a week. */
 export const DEFAULT_CARDIO_MINUTES = 150;
@@ -54,4 +56,47 @@ export function parseCardioMinutes(text: string): number | null {
   if (!/^\d{1,4}$/.test(t)) return null;
   const n = Number(t);
   return n >= MIN_CARDIO_MINUTES && n <= MAX_CARDIO_MINUTES ? n : null;
+}
+
+export type CardioWeek = {
+  /** First day of the week (the app's week start). */
+  start: Date;
+  /** Last day of the week. */
+  end: Date;
+  /** "14-20 Dec", or "28 Dec - 3 Jan" across months. */
+  range: string;
+  /** Cardio minutes, running and rope jumping counted double. */
+  minutes: number;
+  km: number;
+  current: boolean;
+  /** Minutes reached the goal. */
+  met: boolean;
+};
+
+export type CardioHistory = {
+  /** Oldest first, ending with the current week. */
+  weeks: CardioWeek[];
+  /** Completed weeks (not the current one) that reached the goal. */
+  hit: number;
+  /** Completed weeks in the range. */
+  past: number;
+  /** Minutes this week. */
+  thisWeek: number;
+  /** Km this week. */
+  thisWeekKm: number;
+};
+
+/** The last `weeks` weeks (the current one included) of cardio minutes against `goal`. The current week is still going, so "hit" and "past" leave it out. */
+export function cardioHistory(workouts: WorkoutLite[], goal: number, weeks: number, weekStart: 0 | 1, now = new Date()): CardioHistory {
+  const thisWeek = startOfWeek(now, weekStart);
+  const out: CardioWeek[] = [];
+  for (let i = weeks - 1; i >= 0; i--) {
+    const start = addDays(thisWeek, -7 * i);
+    const end = addDays(start, 6);
+    const { minutes, km } = cardioWeek(workouts, start, addDays(start, 7));
+    out.push({ start, end, range: weekRange(start, end), minutes, km, current: i === 0, met: minutes >= goal });
+  }
+  const done = out.filter((w) => !w.current);
+  const last = out[out.length - 1];
+  return { weeks: out, hit: done.filter((w) => w.met).length, past: done.length, thisWeek: last?.minutes ?? 0, thisWeekKm: last?.km ?? 0 };
 }

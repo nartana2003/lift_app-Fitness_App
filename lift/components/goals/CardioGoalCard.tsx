@@ -6,6 +6,7 @@ import { addDays, startOfWeek } from "@/lib/stats";
 import { useSettings } from "@/lib/settings";
 import { cardioWeek, MAX_CARDIO_MINUTES, MIN_CARDIO_MINUTES, parseCardioMinutes } from "@/lib/cardioGoal";
 import type { WorkoutLite } from "@/lib/progress";
+import { CardioHistorySheet } from "./CardioHistorySheet";
 import { EDIT_PILL, InfoHeading } from "./InfoHeading";
 
 /** WHO 2020 guidelines on physical activity (Bull et al.), the source the note cites. */
@@ -16,6 +17,7 @@ export function CardioGoalCard({ workouts }: { workouts: WorkoutLite[] }) {
   const { cardioMinutes: goal } = useGoals();
   const { weekStart } = useSettings();
   const [draft, setDraft] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   const { minutes, km } = useMemo(() => {
     const from = startOfWeek(new Date(), weekStart);
@@ -79,27 +81,33 @@ export function CardioGoalCard({ workouts }: { workouts: WorkoutLite[] }) {
           </div>
         </form>
       ) : (
-        <>
-          <div className="mt-1.5 flex items-baseline justify-between text-[13px] text-muted tabular-nums">
+        <button type="button" onClick={() => setOpen(true)} aria-label={`Cardio history, ${minutes} of ${goal} minutes this week`} className="mt-1 block w-[calc(100%+1rem)] -mx-2 rounded-xl px-2 py-1.5 text-left active:bg-surface-2">
+          <span className="flex items-baseline justify-between text-[13px] text-muted tabular-nums">
             <span>
               <b className="text-text">{minutes}</b> / {goal} min
             </span>
             <span>
               <b className="text-text">{km}</b> km
             </span>
-          </div>
-          <div
-            className="mt-1.5 h-1.5 rounded-full bg-surface-2 overflow-hidden"
-            role="progressbar"
-            aria-label="Cardio minutes this week"
-            aria-valuemin={0}
-            aria-valuemax={goal}
-            aria-valuenow={Math.min(minutes, goal)}
-          >
-            <div className="h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-          </div>
-        </>
+          </span>
+          <span className="mt-1.5 flex items-center gap-2">
+            <span
+              className="block h-1.5 flex-1 rounded-full bg-surface-2 overflow-hidden"
+              role="progressbar"
+              aria-label="Cardio minutes this week"
+              aria-valuemin={0}
+              aria-valuemax={goal}
+              aria-valuenow={Math.min(minutes, goal)}
+            >
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+            </span>
+            <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </span>
+        </button>
       )}
+      {open && <CardioHistorySheet goal={goal} workouts={workouts} weekStart={weekStart} onClose={() => setOpen(false)} />}
     </section>
   );
 }

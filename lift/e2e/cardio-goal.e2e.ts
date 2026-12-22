@@ -124,3 +124,16 @@ test("the Weekly goals Edit pill opens the goals on Coach", async ({ page }) => 
   await expect(page.getByRole("button", { name: /^Goals/ })).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("button.chip", { hasText: /^Chest$/ }).first()).toBeVisible();
 });
+
+test("tapping the progress bar opens the cardio history sheet, Escape closes it", async ({ page }) => {
+  await seedCardio(page);
+  await page.goto("/progress");
+  await page.waitForLoadState("networkidle");
+  await cardioCard(page).getByRole("button", { name: /^Cardio history/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Cardio history" });
+  await expect(sheet.getByText("Minutes per week · goal 150")).toBeVisible();
+  await expect(sheet.getByText("weeks hit")).toBeVisible();
+  await expect(sheet.getByText(/avg/i)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});

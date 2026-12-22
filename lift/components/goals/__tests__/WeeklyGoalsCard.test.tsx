@@ -328,8 +328,12 @@ describe("WeeklyGoalsCard catch-up plan", () => {
 
   it("asks to plan the week first, with no suggestions, when nothing is planned or logged this week", async () => {
     render(<WeeklyGoalsCard workouts={[]} />);
-    const link = await screen.findByRole("link", { name: "Plan your week first" });
+    const link = await screen.findByRole("link", { name: "Plan your week" });
     expect(link).toHaveAttribute("href", "/");
+    // A real button, not an underlined text link, with a line on why.
+    expect(link).toHaveClass("btn-primary", "w-full");
+    expect(link).not.toHaveClass("underline");
+    expect(screen.getByText("Plan this week's workouts and Catch up will fit the missing sets into them.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Catch up" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Catch-up plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add all to my week" })).not.toBeInTheDocument();
@@ -340,8 +344,8 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   it("does not show the empty-week line while loading", async () => {
     render(<WeeklyGoalsCard workouts={[]} />);
     // First render: nothing from the database has loaded yet.
-    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
-    expect(await screen.findByText("Plan your week first")).toBeInTheDocument();
+    expect(screen.queryByText("Plan your week")).not.toBeInTheDocument();
+    expect(await screen.findByText("Plan your week")).toBeInTheDocument();
   });
 
   it("still asks to plan first when the week only has skipped or moved days", async () => {
@@ -349,23 +353,23 @@ describe("WeeklyGoalsCard catch-up plan", () => {
       [THU, FRI].map((date, i) => ({ id: `row-${date}`, date, routine_id: null, status: (i ? "moved" : "skipped") as "moved" | "skipped", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() })),
     );
     render(<WeeklyGoalsCard workouts={[]} />);
-    expect(await screen.findByRole("link", { name: "Plan your week first" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Plan your week" })).toBeInTheDocument();
   });
 
   it("shows suggestions once a day is planned, even a gym day with no routine", async () => {
     await planGymDay(FRI);
     await renderCard();
-    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plan your week")).not.toBeInTheDocument();
   });
 
   it("shows suggestions once a day is done, or a workout is logged this week", async () => {
     await db.planned_days.add({ id: "row-mon", date: MON, routine_id: null, status: "done", workout_id: null, skip_reason: null, skip_note: null, moved_to: null, moved_from: null, created_at: NOW.toISOString() });
     await renderCard();
-    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plan your week")).not.toBeInTheDocument();
     cleanup();
     await db.planned_days.clear();
     await renderCard([workoutOn(MON)]);
-    expect(screen.queryByText("Plan your week first")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plan your week")).not.toBeInTheDocument();
   });
 
   it("says all targets are met when no muscle is behind", async () => {
@@ -453,6 +457,34 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     await renderCard();
     expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
     expect(within(plan()).getByRole("button", { name: "Add to next workout" })).toBeInTheDocument();
+  });
+
+  it("adding day by day keeps the saved plan while part is left, then hides Catch up once all of it is added", async () => {
+    // Both rules at once: what Catch up added keeps its muscles' places in the plan made today (addedMuscles),
+    // and once the whole saved plan is added the section hides (addedAll).
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20, Back: 10, Glutes: 8 } });
+    await planGymDay();
+    await planGymDay(FRI);
+    await renderCard();
+    const parts = (key: string) => within(day(key)).getAllByText(/^\d+ sets · \w+$/).map((el) => el.textContent);
+    const wedBefore = parts(WED);
+    const friBefore = parts(FRI);
+    fireEvent.click(within(plan()).getByRole("button", { name: "Add to next workout" }));
+    await screen.findByText(`Planned a catch-up workout on ${short(WED)}.`);
+    // Part of the plan is added: Catch up stays with the same days and parts, and only Friday is left to add.
+    expect(within(day(WED)).getByText("Added")).toBeInTheDocument();
+    expect(parts(WED)).toEqual(wedBefore);
+    expect(parts(FRI)).toEqual(friBefore);
+    expect(within(plan()).queryByRole("button", { name: "Add to next workout" })).not.toBeInTheDocument();
+    fireEvent.click(within(plan()).getByRole("button", { name: `Add to ${short(FRI)}` }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /^Add/ })).not.toBeInTheDocument();
+    // The same on the next open.
+    cleanup();
+    render(<WeeklyGoalsCard workouts={[]} />);
+    await screen.findByText("Tap a muscle to see past weeks");
+    await waitFor(() => expect(screen.getByLabelText(/^0 of 20 done, \d+ more projected$/)).toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
   });
 
   it("lists every muscle with a target, met or behind, with no show-all toggle", async () => {
@@ -762,7 +794,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     cleanup();
     await renderCard();
     // Back on the plan, the stash kept for the pick is gone, so a later pick cannot bring it back.
-    // It is dropped in an effect, which can run just after the plan first shows.
+    // It is dropped in the plan's mount effect, which can run a moment after the plan first shows (the live queries load outside act).
     await waitFor(() => expect(sessionStorage.getItem("lift.catchUpPlanStash")).toBeNull());
     expect(await db.catch_up_weeks.count()).toBe(0);
   });
@@ -785,6 +817,53 @@ describe("WeeklyGoalsCard catch-up plan", () => {
   });
 
   it("the bars and Didn't fit follow the saved plan, brought up to date with what is still behind", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 20, Back: 10 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 4, reason: "", in_routine: false, also: [] }],
+      unmet: [{ muscle: "Back", sets: 5 }],
+    });
+    await renderCard();
+    // The plan made today uses Friday (planned) and Wednesday (the free day furthest from it). Neither has a routine
+    // of the user's, so each takes up to MAX_ADDED_SETS_FREE_DAY (12) sets. Bench Press and Barbell Row are the only
+    // Chest and Back exercises, and one exercise takes at most MAX_SETS (6) added sets on a day, so each day holds
+    // 6 Chest and 6 Back at most. Today's plan: Wednesday Bench 6, Row 5; Friday Row 5, Bench 6; Chest 8 left over.
+    // reconcilePlan keeps the saved Friday Bench 4 and tops each muscle up from today's plan:
+    // Chest needs 20 but today's plan places only 12, so 12 - 4 = 8 more: Wednesday Bench 6, then 2 on Friday's Bench (4 + 2 = 6).
+    // Back needs 10 and today's plan places all 10: Wednesday Row 5 and Friday Row 5.
+    expect(within(day(FRI)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("5 sets · Back")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("5 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 20 done, 12 more projected")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 10 done, 10 more projected")).toBeInTheDocument();
+    // Didn't fit follows the plan as it is now, not the saved Back 5: Back all fits, Chest 20 - 12 = 8 does not.
+    expect(within(screen.getByRole("group", { name: "Didn't fit this week" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Chest 8"]);
+  });
+
+  it("drops the saved plan's Didn't fit once the plan brought up to date fits everything", async () => {
+    await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 10, Back: 5 } });
+    await planGymDay(FRI);
+    await savePlan(MON, {
+      trainingDays: [FRI],
+      additions: [{ exercise_id: "bench", muscle: "Chest", date: FRI, sets: 4, reason: "", in_routine: false, also: [] }],
+      unmet: [{ muscle: "Back", sets: 5 }],
+    });
+    await renderCard();
+    // The saved suggestion stays as it was; the sets it leaves behind are planned on the days the week still has.
+    // A day with no routine of the user's takes up to MAX_ADDED_SETS_FREE_DAY sets, so all of it fits.
+    expect(within(day(FRI)).getByText("4 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("6 sets · Chest")).toBeInTheDocument();
+    expect(within(day(WED)).getByText("2 sets · Back")).toBeInTheDocument();
+    expect(within(day(FRI)).getByText("3 sets · Back")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 10 done, 10 more projected")).toBeInTheDocument();
+    expect(screen.getByLabelText("0 of 5 done, 5 more projected")).toBeInTheDocument();
+    // The saved plan's Didn't fit (Back 5) follows the plan as it is now: nothing is left over.
+    expect(screen.queryByRole("group", { name: "Didn't fit this week" })).not.toBeInTheDocument();
+  });
+
+  it("lists what still does not fit once the saved plan is brought up to date", async () => {
     await saveGoals({ sessionsPerWeek: 2, targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 7, Back: 14 } });
     await planGymDay(FRI);
     await savePlan(MON, {
@@ -1114,9 +1193,14 @@ describe("WeeklyGoalsCard muscle history", () => {
     await screen.findByText("Tap a muscle to see past weeks");
     expect(screen.getByText("Tap a muscle to see past weeks")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /history$/ }).length).toBe(MUSCLE_GROUPS.length);
+    // Compact rows as before the sheet: 28px tall, no chevron.
+    const row = screen.getByRole("button", { name: "Back history" });
+    expect(row).toHaveClass("h-7");
+    expect(row).not.toHaveClass("min-h-11");
+    expect(row.querySelector("svg")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
     const sheet = screen.getByRole("dialog", { name: "Back history" });
-    expect(within(sheet).getByText("Sets per week · goal 10")).toBeInTheDocument();
+    expect(await within(sheet).findByText("Sets per week · goal 10")).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
@@ -1130,12 +1214,11 @@ describe("WeeklyGoalsCard muscle history", () => {
     render(<WeeklyGoalsCard workouts={[rowWorkout("2026-10-06", 5), rowWorkout("2026-09-29", 2)]} />);
     await screen.findByText("Tap a muscle to see past weeks");
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
-    const list = within(screen.getByRole("dialog")).getByRole("list", { name: "Recent weeks" });
-    const items = within(list).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("5-11 Oct");
-    expect(items[0]).toHaveTextContent("5 sets");
-    expect(items[0]).toHaveTextContent("Met");
-    expect(items[1]).toHaveTextContent("28 Sep - 4 Oct");
-    expect(items[1]).toHaveTextContent("2 short");
+    // Saved goals load after the first render (default targets until then): wait for Back's goal of 4.
+    await within(screen.getByRole("dialog")).findByText("Sets per week · goal 4");
+    const sheet = within(screen.getByRole("dialog"));
+    expect(sheet.getByRole("button", { name: "5-11 Oct: 5 sets, met" })).toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "28 Sep - 4 Oct: 2 sets, missed" })).toBeInTheDocument();
+    expect(sheet.getByText("Goal 4")).toBeInTheDocument();
   });
 });

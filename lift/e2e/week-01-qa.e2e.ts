@@ -203,8 +203,10 @@ test("an empty past day offers no routine picker, while today and later still do
   await day(page, THU).click();
   await expect(page.getByRole("button", { name: /^Routine/ })).toBeVisible();
   await expect(page.getByText("Past day")).toHaveCount(0);
-  // The mark is written asynchronously after the tap: wait for it before reloading.
+  // The Routine row shows as soon as the panel opens; the mark is written after it. Wait for the
+  // saved mark before reloading, or the reload can cut off the write.
   await expect(day(page, THU)).toHaveAttribute("aria-pressed", "true");
+  await expect(day(page, MON)).toHaveAttribute("aria-pressed", "false");
   await page.reload();
   await page.waitForLoadState("networkidle");
   expect((await rows(page)).map((r) => r.date)).toEqual([THU]);
