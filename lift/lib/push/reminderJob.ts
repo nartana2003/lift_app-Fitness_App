@@ -1,19 +1,16 @@
 /**
- * Server-only. GET /api/cron/reminders, called HOURLY with the header
- * `Authorization: Bearer <CRON_SECRET>`. lift/vercel.json does NOT list it:
- * the account is on Vercel Hobby (free), which only allows daily crons and
- * rejects the whole deployment if any cron is hourly. Hourly reminders need
- * one of:
- * - Vercel Cron on a Pro plan: add to the "crons" array in lift/vercel.json
- *     { "path": "/api/cron/reminders", "schedule": "0 * * * *" }
- *   (Vercel sends the Bearer CRON_SECRET header itself);
- * - an external scheduler hitting https://<app>/api/cron/reminders every hour
- *   with that header: Supabase pg_cron + pg_net (net.http_get with the
- *   Authorization header), or a free cron service. The repo ships one:
- *   .github/workflows/reminders.yml (GitHub Actions, needs the APP_URL and
- *   CRON_SECRET repository secrets).
- * A daily call would send most reminders late or not at all (the due window is
- * DEFAULT_WINDOW_MIN = 60 minutes).
+ * Server-only. GET /api/cron/reminders, called every 5 minutes with the header
+ * `Authorization: Bearer <CRON_SECRET>` by Supabase pg_cron + pg_net
+ * (supabase/migrations/0011_reminder_timer.sql; setup in the README).
+ * .github/workflows/reminders.yml calls it too, as a backup. lift/vercel.json
+ * does NOT list it: the account is on Vercel Hobby (free), which only allows
+ * daily crons and rejects the whole deployment if any cron runs more often.
+ *
+ * A reminder stays due for DEFAULT_WINDOW_MIN, so many runs see it. Each run
+ * claims it first (a row in reminder_sends) and sends only if the claim is new,
+ * which also makes overlapping runs safe. If it reached no device and a retry
+ * could help, the claim is released for the next run. A run killed between the
+ * claim and the send loses that reminder, rather than risk sending it twice.
  *
  * What it does:
  * sends the gym-day reminder push to every subscribed user whose reminder is
@@ -48,8 +45,17 @@ export type ReminderTarget = {
 export interface ReminderStore {
   loadTargets(now: Date): Promise<ReminderTarget[]>;
   removeSubscription(endpoint: string): Promise<void>;
+  /** Records the reminder due at `dueAt` (ISO) as sent; false when it already was. */
+  claim(userId: string, dueAt: string): Promise<boolean>;
+  /** Undoes a claim, so a later run sends the reminder. */
+  release(userId: string, dueAt: string): Promise<void>;
 }
 
+/**
+ * Counts for one run. `due` is the reminders this run had to send: one that an
+ * earlier run already sent is not counted, so a quiet run is all zeros after
+ * `users`. `failed` is failed pushes, plus reminders that could not be claimed.
+ */
 export type ReminderJobResult = { users: number; due: number; sent: number; failed: number; removed: number };
 
 /** Cap on pushes in one run, so a bad row set cannot fan out without limit. */
@@ -73,42 +79,60 @@ export async function runReminderJob(
   out.users = targets.length;
   let budget = MAX_SENDS_PER_RUN;
   for (const t of targets) {
-    const payloads: string[] = [];
-    const withActions = (p: object, date: string) => {
-      if (!extras.signAction) return p;
-      return { ...p, actions: reminderActions(normalizeNudgeReminder(t.reminders).snoozeMin), token: extras.signAction(t.userId, date) };
-    };
+    if (budget <= 0) break;
     const due = reminderDue(t.reminders, t.gymDates, now, t.timezone, windowMin, t.dateTimes);
-    if (due) {
-      const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
-      payloads.push(JSON.stringify(withActions(reminderPayload(due), date)));
+    if (!due) continue;
+    const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
+    const buttons = extras.signAction
+      ? { actions: reminderActions(normalizeNudgeReminder(t.reminders).snoozeMin), token: extras.signAction(t.userId, date) }
+      : {};
+    const payload = JSON.stringify({ ...reminderPayload(due), ...buttons });
+
+    try {
+      if (!(await store.claim(t.userId, due.dueAt))) continue;
+    } catch {
+      // Sending unclaimed would repeat on every run, so leave it for the next one.
+      out.due++;
+      out.failed++;
+      continue;
     }
-    out.due += payloads.length;
-    const gone = new Set<string>();
-    for (const payload of payloads) {
-      for (const sub of t.subscriptions) {
-        if (gone.has(sub.endpoint)) continue;
-        if (budget-- <= 0) return out;
-        let res;
-        try {
-          res = await send(sub, payload);
-        } catch {
-          res = { ok: false as const, gone: false };
-        }
-        if (res.ok) {
-          out.sent++;
-          continue;
-        }
-        out.failed++;
-        if (res.gone) {
-          gone.add(sub.endpoint);
-          try {
-            await store.removeSubscription(sub.endpoint);
-            out.removed++;
-          } catch {
-            // left for the next run
-          }
-        }
+    out.due++;
+    let delivered = false;
+    let retry = false;
+    for (const sub of t.subscriptions) {
+      if (budget-- <= 0) {
+        retry = true;
+        break;
+      }
+      let res;
+      try {
+        res = await send(sub, payload);
+      } catch {
+        res = { ok: false as const, gone: false };
+      }
+      if (res.ok) {
+        out.sent++;
+        delivered = true;
+        continue;
+      }
+      out.failed++;
+      if (!res.gone) {
+        retry = true;
+        continue;
+      }
+      try {
+        await store.removeSubscription(sub.endpoint);
+        out.removed++;
+      } catch {
+        // left for the next reminder
+      }
+    }
+    // A reminder that reached any device is not repeated for the others.
+    if (!delivered && retry) {
+      try {
+        await store.release(t.userId, due.dueAt);
+      } catch {
+        // stays claimed: this reminder is lost, the other users' are not
       }
     }
   }
@@ -116,6 +140,11 @@ export async function runReminderJob(
 }
 
 const MAX_ROWS = 5000;
+
+const UNIQUE_VIOLATION = "23505";
+const NO_COLUMN = "42703";
+/** No reminder_sends table (Postgres, PostgREST): migration 0011 is not applied yet. */
+const NO_TABLE = ["42P01", "PGRST205"];
 
 /** ReminderStore backed by the service-role Supabase client (bypasses RLS; server only). */
 export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
@@ -132,7 +161,9 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
       const ids = [...byUser.keys()];
       if (!ids.length) return [];
 
-      const { data: profiles } = await admin.from("profiles").select("id, timezone, reminders").in("id", ids);
+      const { data: profiles, error: profilesError } = await admin.from("profiles").select("id, timezone, reminders").in("id", ids);
+      // Guessing the settings would send at the wrong time; the next run retries.
+      if (profilesError) throw new Error("profiles unavailable");
       // Any time zone's "today" is within a day of UTC's, so this range covers yesterday..tomorrow everywhere.
       const utc = now.toISOString().slice(0, 10);
       const plannedQuery = (columns: string) =>
@@ -146,7 +177,9 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
           .limit(MAX_ROWS);
       const withTimes = await plannedQuery("user_id, date, reminder_time");
       // A database without the reminder_time column (migration 0005 not applied) must not stop every reminder.
-      const planned = withTimes.error ? (await plannedQuery("user_id, date")).data : withTimes.data;
+      const { data: planned, error: plannedError } =
+        withTimes.error?.code === NO_COLUMN ? await plannedQuery("user_id, date") : withTimes;
+      if (plannedError) throw new Error("planned_days unavailable");
 
       const prof = new Map<string, { timezone: unknown; reminders: unknown }>();
       for (const p of (profiles ?? []) as { id: string; timezone: unknown; reminders: unknown }[]) prof.set(p.id, p);
@@ -172,6 +205,16 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
     async removeSubscription(endpoint) {
       const { error } = await admin.from("push_subscriptions").delete().eq("endpoint", endpoint);
       if (error) throw new Error("delete failed");
+    },
+    async claim(userId, dueAt) {
+      const { error } = await admin.from("reminder_sends").insert({ user_id: userId, due_at: dueAt });
+      if (!error || NO_TABLE.includes(error.code)) return true;
+      if (error.code === UNIQUE_VIOLATION) return false;
+      throw new Error("claim failed");
+    },
+    async release(userId, dueAt) {
+      const { error } = await admin.from("reminder_sends").delete().eq("user_id", userId).eq("due_at", dueAt);
+      if (error && !NO_TABLE.includes(error.code)) throw new Error("release failed");
     },
   };
 }
