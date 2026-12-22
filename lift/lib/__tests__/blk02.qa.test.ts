@@ -8,6 +8,7 @@ import { handlePushSubscription, MAX_SUBSCRIBE_BYTES, parseSubscribeBody, type S
 import { handleReminderCron, runReminderJob, MAX_SENDS_PER_RUN, type ReminderStore, type ReminderTarget } from "../push/reminderJob";
 import type { PushSender } from "../push/send";
 import { dedupePlannedDays, plannedDayFromRemote, toRemoteRow, isOwnPhotoPath, remotePhotoFromRow, measurementFromRemote, customExerciseFromRemote, routineFromRemote } from "../offline/remote";
+import { noSends } from "../push/__tests__/fakeStore";
 
 // ---------- safeNext ----------
 describe("safeNext hostile input", () => {
@@ -310,7 +311,7 @@ const cronReq = (auth?: string) => new Request("http://x/api/cron/reminders", { 
 describe("handleReminderCron", () => {
   const mk = (over: Partial<{ store: ReminderStore; env: Record<string, string | undefined> }> = {}) => {
     const loads: number[] = [];
-    const store: ReminderStore = over.store ?? { loadTargets: async () => (loads.push(1), [target(1)]), removeSubscription: async () => {} };
+    const store: ReminderStore = over.store ?? { ...noSends, loadTargets: async () => (loads.push(1), [target(1)]), removeSubscription: async () => {} };
     return { loads, deps: { env: over.env ?? CRON_ENV, store: () => store, send: (): PushSender => async () => ({ ok: true }), now: () => NOW } };
   };
   it("401 for missing/wrong secret, before the 503 check and before touching the store", async () => {
@@ -336,6 +337,7 @@ describe("handleReminderCron", () => {
     expect(await ok.json()).toEqual({ users: 1, due: 1, sent: 1, failed: 0, removed: 0 });
     const bad = mk({
       store: {
+        ...noSends,
         loadTargets: async () => {
           throw new Error("db password");
         },
@@ -346,14 +348,17 @@ describe("handleReminderCron", () => {
     expect(res.status).toBe(500);
     expect(await res.text()).toBe('{"error":"failed"}');
   });
-  it("route file exports GET only", async () => {
+  it("route file exports GET, and the same handler as POST for Supabase", async () => {
     const mod = await import("../../app/api/cron/reminders/route");
-    expect(Object.keys(mod).filter((k) => k !== "dynamic")).toEqual(["GET"]);
+    expect(Object.keys(mod).filter((k) => k !== "dynamic").sort()).toEqual(["GET", "POST"]);
+    expect(mod.POST).toBe(mod.GET);
+    expect((await mod.POST(new Request("http://x/api/cron/reminders", { method: "POST" }))).status).toBe(401);
   });
 });
 
 describe("runReminderJob", () => {
   const store = (targets: ReminderTarget[], removed: string[] = [], failRemove = false): ReminderStore => ({
+    ...noSends,
     loadTargets: async () => targets,
     removeSubscription: async (e) => {
       if (failRemove) throw new Error("x");

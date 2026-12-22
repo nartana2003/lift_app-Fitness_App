@@ -78,7 +78,9 @@ async function networkFirst(req, cacheName) {
     if (res.ok) cache.put(req, res.clone());
     return res;
   } catch {
-    return (await cache.match(req)) || (await cache.match("/")) || Response.error();
+    // A summary notification opens an address with a date that was never cached; the page is the same for every date.
+    const summary = new URL(req.url).pathname === "/progress/summary" && (await cache.match("/progress/summary"));
+    return (await cache.match(req)) || summary || (await cache.match("/")) || Response.error();
   }
 }
 

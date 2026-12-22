@@ -22,8 +22,8 @@ export type ServerReminder = Pick<ReminderSettings, "days" | "time" | "dayTimes"
 
 /**
  * Default cron interval. /api/cron/reminders must be called hourly with
- * `Authorization: Bearer <CRON_SECRET>`, by Vercel Cron on a Pro plan or an
- * external scheduler (see lib/push/reminderJob.ts).
+ * `Authorization: Bearer <CRON_SECRET>` (see lib/push/reminderJob.ts for what
+ * calls it).
  */
 export const DEFAULT_WINDOW_MIN = 60;
 

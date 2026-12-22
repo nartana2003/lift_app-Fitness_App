@@ -35,6 +35,11 @@ describe("webPushSender", () => {
     expect(opts.vapidDetails).toEqual({ subject: "mailto:a@b.c", publicKey: "pub", privateKey: "priv" });
   });
 
+  it("a message can have its own TTL", async () => {
+    await webPushSender(ENV)(SUB, "{}", 86400);
+    expect((wp.calls[0][2] as { TTL: number }).TTL).toBe(86400);
+  });
+
   it("404/410 mean gone, other failures are not", async () => {
     wp.fail = { statusCode: 410 };
     expect(await webPushSender(ENV)(SUB, "{}")).toEqual({ ok: false, gone: true });

@@ -1,6 +1,8 @@
 name: Reminders
 
-# Vercel Hobby only allows daily crons, so this hits the hourly reminder job.
+# Backup for the hourly reminder job. Vercel Hobby only allows daily crons, and GitHub often starts
+# this one hours late, so Supabase calls the job on time (lift/supabase/migrations/0011_push_schedule.sql).
+# Both can stay on: the job sends each notification once.
 # Repository secrets: APP_URL (for example https://your-app.vercel.app) and the
 # same CRON_SECRET that is set on Vercel.
 on:

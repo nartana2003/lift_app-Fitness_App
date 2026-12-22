@@ -211,6 +211,22 @@ test("Use in routine changes every routine with the lift, and Undo puts them bac
   await expect(page.getByRole("button", { name: /^Use suggestion: .*@ 42\.5kg/ })).toBeVisible();
 });
 
+// The links a notification opens (lib/push/summaryPush.ts). No push is sent in e2e: Supabase and its keys are blank.
+test("the links in the weekly and monthly notifications open the summary they announce", async ({ page }) => {
+  await seed(page);
+  // Sunday evening: the week that ends today. Tapped on Tuesday, it is still that week.
+  for (const now of ["2026-12-20T20:05:00", "2026-12-22T09:00:00"]) {
+    await page.clock.setFixedTime(new Date(now));
+    await page.goto("/progress/summary?view=week&date=2026-12-19");
+    await expect(page.getByRole("heading", { name: "14-20 Dec 2026" })).toBeVisible();
+    await expect(page.getByText("You got stronger")).toBeVisible();
+  }
+  await page.clock.setFixedTime(new Date("2026-12-31T20:05:00"));
+  await page.goto("/progress/summary?view=month&date=2026-12-31");
+  await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
+  await expect(page.getByText("Strong month")).toBeVisible();
+});
+
 test("both screens fit a phone", async ({ page }) => {
   await seed(page);
   for (const width of [320, 390]) {

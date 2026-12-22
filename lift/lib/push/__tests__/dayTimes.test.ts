@@ -4,6 +4,7 @@ import { reminderDue, timeForDate, normalizeServerReminder } from "../schedule";
 import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import type { PushSub } from "../endpoint";
+import { noSends } from "./fakeStore";
 
 // Own reminder times: Wednesday 06:00, Thursday 17:00, everything else 18:00 (issue 37).
 // 2026-10-14 is a Wednesday. All times are UTC and the user's zone is UTC.
@@ -83,6 +84,7 @@ describe("reminderDue with a time for one date", () => {
 describe("runReminderJob with their own times", () => {
   const SUB: PushSub = { endpoint: "https://fcm.googleapis.com/fcm/send/1", keys: { p256dh: "B" + "A".repeat(86), auth: "a".repeat(22) } };
   const store = (target: Partial<ReminderTarget>): ReminderStore => ({
+    ...noSends,
     loadTargets: async () => [{ userId: "u1", timezone: "UTC", reminders: weekday, gymDates: [], subscriptions: [SUB], ...target }],
     removeSubscription: async () => {},
   });

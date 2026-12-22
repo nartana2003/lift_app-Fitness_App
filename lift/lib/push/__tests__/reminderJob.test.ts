@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { handleReminderCron, MAX_SENDS_PER_RUN, runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import type { PushSub } from "../endpoint";
+import { noSends } from "./fakeStore";
 
 // Mocked store and sender only: no Supabase project, no real push.
 
@@ -23,6 +24,7 @@ const target = (o: Partial<ReminderTarget> = {}): ReminderTarget => ({
 function memStore(targets: ReminderTarget[]) {
   const removed: string[] = [];
   const store: ReminderStore = {
+    ...noSends,
     loadTargets: async () => targets,
     removeSubscription: async (e) => void removed.push(e),
   };
@@ -117,7 +119,7 @@ describe("handleReminderCron", () => {
     expect(await res.json()).toEqual({ users: 1, due: 1, sent: 1, failed: 0, removed: 0 });
 
     const d = deps();
-    d.store.mockReturnValue({ loadTargets: async () => Promise.reject(new Error("db down: secret detail")), removeSubscription: async () => {} });
+    d.store.mockReturnValue({ ...noSends, loadTargets: async () => Promise.reject(new Error("db down: secret detail")), removeSubscription: async () => {} });
     const bad = await handleReminderCron(req(`Bearer ${SECRET}`), d);
     expect(bad.status).toBe(500);
     expect(await bad.text()).not.toContain("secret detail");
