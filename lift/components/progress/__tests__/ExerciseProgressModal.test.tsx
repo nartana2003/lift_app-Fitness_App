@@ -100,14 +100,23 @@ describe("ExerciseProgressModal: bodyweight exercise", () => {
 
 describe("ExerciseProgressModal: cardio exercise", () => {
   const RUN = "Running_Treadmill";
-  it("shows Distance (default), Time and Pace instead of the strength metrics", async () => {
+  it("shows Distance (default) and Time only, a fixed 3 months, no range select", async () => {
+    await cardioSession(RUN, daysAgo(120), [[3600, 10]]);
     await cardioSession(RUN, daysAgo(20), [[1800, 5]]);
     await cardioSession(RUN, daysAgo(3), [[1740, 6]]);
     render(<ExerciseProgressModal exerciseId={RUN} onClose={() => {}} />);
     expect(await screen.findByRole("button", { name: "Distance" })).toHaveClass("bg-accent");
-    for (const name of ["Est. Strength", "Weight", "Volume"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Time" })).not.toHaveClass("bg-accent");
+    for (const name of ["Est. Strength", "Weight", "Volume", "Pace"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("Last 3 months")).toBeInTheDocument();
     expect(screen.queryByText("Most reps in one set")).not.toBeInTheDocument();
+    // The 120 day old session is left out.
     expect(points()).toEqual(["5", "6"]);
+    // First and last dates sit under the trend line.
+    const label = (d: string) => new Date(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    expect(screen.getByText(label(daysAgo(20)))).toBeInTheDocument();
+    expect(screen.getByText(label(daysAgo(3)))).toBeInTheDocument();
     expect(stat("Latest")).toBe("6 km");
     expect(stat("Best")).toBe("6 km");
     expect(stat("Change")).toBe("+1 km");
@@ -117,18 +126,13 @@ describe("ExerciseProgressModal: cardio exercise", () => {
     expect(stat("Latest")).toBe("29 min");
     expect(stat("Best")).toBe("30 min");
     expect(stat("Change")).toBe("-1 min");
-
-    fireEvent.click(screen.getByRole("button", { name: "Pace" }));
-    expect(points()).toEqual(["360", "290"]);
-    expect(stat("Latest")).toBe("4:50 /km");
-    expect(stat("Best")).toBe("4:50 /km");
-    expect(stat("Change")).toBe("-1:10 /km");
   });
 
   it("with no time or distance logged it shows the empty note", async () => {
     render(<ExerciseProgressModal exerciseId={RUN} onClose={() => {}} />);
     expect(await screen.findByText("No sessions in this range.")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Pace" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Distance" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pace" })).not.toBeInTheDocument();
   });
 });
 

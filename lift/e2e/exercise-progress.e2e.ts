@@ -146,7 +146,7 @@ test("an exercise never logged shows the note and no View progress button", asyn
   await expect(page.getByRole("button", { name: "View progress" })).toHaveCount(0);
 });
 
-test("a cardio exercise charts Distance, Time and Pace", async ({ page }) => {
+test("a cardio exercise charts Distance and Time over the last 3 months", async ({ page }) => {
   // 30 min for 5 km (6:00 /km) three weeks ago, then 29 min for 6 km (4:50 /km) last week.
   await seedCardio(page, RUN, [[21, [[1800, 5]]], [7, [[1740, 6]]]]);
   await page.goto(`/exercises/${RUN}`);
@@ -155,7 +155,9 @@ test("a cardio exercise charts Distance, Time and Pace", async ({ page }) => {
   const sheet = page.locator(".card", { has: page.getByRole("heading", { name: /Running.* — Progress/ }) });
   await expect(sheet.getByText("Most reps in one set")).toHaveCount(0);
   for (const name of ["Est. Strength", "Weight", "Volume"]) await expect(sheet.getByRole("button", { name, exact: true })).toHaveCount(0);
-  await expect(sheet.getByRole("combobox")).toHaveValue("3m");
+  await expect(sheet.getByRole("combobox")).toHaveCount(0);
+  await expect(sheet.getByText("Last 3 months")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Pace", exact: true })).toHaveCount(0);
 
   // Distance is the default.
   await expect(stat(sheet, "Latest")).toHaveText("6 km");
@@ -166,10 +168,4 @@ test("a cardio exercise charts Distance, Time and Pace", async ({ page }) => {
   await expect(stat(sheet, "Latest")).toHaveText("29 min");
   await expect(stat(sheet, "Best")).toHaveText("30 min");
   await expect(stat(sheet, "Change")).toHaveText("-1 min");
-
-  // Pace: lower is better, so Best is the fastest.
-  await sheet.getByRole("button", { name: "Pace", exact: true }).click();
-  await expect(stat(sheet, "Latest")).toHaveText("4:50 /km");
-  await expect(stat(sheet, "Best")).toHaveText("4:50 /km");
-  await expect(stat(sheet, "Change")).toHaveText("-1:10 /km");
 });
