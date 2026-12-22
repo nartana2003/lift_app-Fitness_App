@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/progress",
   useSearchParams: () => search,
 }));
+vi.mock("@/components/progress/SummaryCard", () => ({ SummaryCard: () => <div>summary-card</div> }));
 vi.mock("@/components/progress/VolumeChart", () => ({ VolumeChart: () => <div>volume-chart</div> }));
 vi.mock("@/components/progress/MonthCalendar", () => ({ MonthCalendar: () => <div>month-calendar</div> }));
 vi.mock("@/components/progress/PeriodCard", () => ({ PeriodCard: () => <div>period-card</div> }));
@@ -51,6 +52,8 @@ describe("Progress sub-tabs", () => {
     for (const t of ["volume-chart", "period-card", "cardio-goal", "weekly-goals", "plateau-card"]) {
       expect(screen.getByText(t)).toBeInTheDocument();
     }
+    // The summaries open from the top, above the chart.
+    expect(screen.getByText("summary-card").nextElementSibling).toBe(screen.getByText("volume-chart"));
     // The cardio goal sits directly above Weekly goals.
     expect(screen.getByText("cardio-goal").nextElementSibling).toBe(screen.getByText("weekly-goals"));
     expect(isActive("Progress")).toBe(true);

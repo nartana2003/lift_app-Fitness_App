@@ -168,8 +168,8 @@ const DELOAD_MIN = 40;
 const DELOAD_MAX = 90;
 const MAX_DURATION = 6;
 const MAX_REASON = 200;
-/** Routine sets never go above this when an extra set is applied. */
-export const MAX_ROUTINE_SETS = 10;
+/** An extra set never takes a lift above this (same as MAX_SETS in lib/catchUp.ts). A routine that already has more keeps its sets. */
+export const MAX_ROUTINE_SETS = 6;
 
 export type FixBodySet = { reps: number; weight: number; is_warmup?: boolean };
 export type FixBody = {
@@ -312,7 +312,10 @@ export function applyFixToRoutine(list: RoutineExerciseInput[], exerciseId: stri
   const out = list.map((e) => {
     if (e.exercise_id !== exerciseId) return { ...e };
     if (fix.kind === "rep_range") return { ...e, target_reps: repsText(fix.rep_range!) };
-    if (fix.kind === "extra_set") return { ...e, target_sets: Math.min(MAX_ROUTINE_SETS, (e.target_sets ?? 3) + fix.extra_sets!) };
+    if (fix.kind === "extra_set") {
+      const sets = e.target_sets ?? 3;
+      return { ...e, target_sets: Math.max(sets, Math.min(MAX_ROUTINE_SETS, sets + fix.extra_sets!)) };
+    }
     return swapTarget(e, fix.swap_exercise_id!);
   });
   return out.filter((e, i) => out.findIndex((x) => x.exercise_id === e.exercise_id) === i);
@@ -365,6 +368,8 @@ export async function applyFix(exerciseId: string, fix: Fix, headline: string, n
     const cur = r.exercises.map((e) => ({ exercise_id: e.exercise_id, target_sets: e.target_sets, target_reps: e.target_reps }));
     const next = applyFixToRoutine(cur, exerciseId, fix);
     if (!next) continue;
+    // Already at the most sets: nothing to add.
+    if (fix.kind === "extra_set" && next.every((e) => e.target_sets === cur.find((x) => x.exercise_id === e.exercise_id)!.target_sets)) continue;
     await updateRoutine(r.id, { exercises: next });
     changed++;
   }
@@ -398,6 +403,7 @@ export function appliedMessage(fix: Fix, routines: number, unit: Unit, byReps = 
     const w = fix.deload_weight !== null ? `about ${fmtWeight(fix.deload_weight, unit)}` : `about ${fix.deload_percent}% of your usual weight`;
     return `Lighter week started. Aim for ${w} on this lift.`;
   }
+  if (routines === 0 && fix.kind === "extra_set") return `Saved. None of your routines has this lift with fewer than ${MAX_ROUTINE_SETS} sets.`;
   if (routines === 0) return "Saved. None of your routines has this lift yet.";
   return `Updated ${routines} routine${routines === 1 ? "" : "s"}.`;
 }

@@ -23,6 +23,21 @@ export const GROUP_MAP: Record<MuscleGroup, { view: BodyView; muscles: Muscle[] 
   Neck: { view: "anterior", muscles: ["neck"] },
 };
 
+/**
+ * Library data for muscles worked as the main or as a second muscle: `colors[1]` (primary)
+ * and `colors[0]` (secondary) of highlightedColors. Primary wins on a shared body part.
+ */
+export function roleMapData(primary: readonly string[], secondary: readonly string[], view: BodyView): IExerciseData[] {
+  const on = (groups: readonly string[]) => groups.flatMap((g) => (GROUP_MAP[g as MuscleGroup]?.view === view ? GROUP_MAP[g as MuscleGroup].muscles : []));
+  const main = new Set(on(primary));
+  const second = new Set(on(secondary).filter((m) => !main.has(m)));
+  // The library picks the colour by how often a muscle appears.
+  return [
+    ...[...main].flatMap((m) => [0, 1].map((i) => ({ name: `${m}-${i}`, muscles: [m] }))),
+    ...[...second].map((m) => ({ name: m, muscles: [m] })),
+  ];
+}
+
 /** Light → dark shades; the library picks `colors[frequency - 1]`. */
 export const INTENSITY_COLORS = ["#9ca3af", "#6b7280", "#374151", "#111111"];
 
