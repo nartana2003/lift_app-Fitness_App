@@ -10,6 +10,7 @@
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
 import { localDateKey, normalizeReminders, updateReminders, type ReminderSettings } from "@/lib/reminders";
+import { getSettings } from "@/lib/settings";
 import { urlBase64ToUint8Array } from "./endpoint";
 
 export const SUBSCRIBE_URL = "/api/push/subscribe";
@@ -96,7 +97,7 @@ export async function syncReminderSettings(r: ReminderSettings): Promise<boolean
     if (read.error) return false; // never overwrite a skip or snooze we could not read
     const server = (read.data as { reminders?: unknown } | null)?.reminders ?? null;
     const pauses = mergeServerPauses(r, server, new Date(), lastSaved?.uid === uid ? lastSaved : null);
-    const merged = { ...r, ...pauses };
+    const merged = { ...r, ...pauses, weekStart: (await getSettings()).weekStart };
     const { error } = await supabase.from("profiles").upsert({
       id: uid,
       reminders: merged,
@@ -112,6 +113,28 @@ export async function syncReminderSettings(r: ReminderSettings): Promise<boolean
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Saves this device's week start in profiles.reminders, so the weekly summary
+ * push looks at the week the user sees. Only while push is on here; everything
+ * else stored there is kept.
+ */
+export async function syncWeekStart(): Promise<void> {
+  try {
+    if (!navigator.onLine || (await currentPushState()) !== "on") return;
+    const supabase = supabaseBrowser();
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user.id;
+    if (!uid) return;
+    const read = await supabase.from("profiles").select("reminders").eq("id", uid).maybeSingle();
+    if (read.error) return;
+    const server = (read.data as { reminders?: Record<string, unknown> | null } | null)?.reminders ?? {};
+    const { weekStart } = await getSettings();
+    if (server.weekStart !== weekStart) await supabase.from("profiles").upsert({ id: uid, reminders: { ...server, weekStart } });
+  } catch {
+    // tried again when the app next opens
   }
 }
 

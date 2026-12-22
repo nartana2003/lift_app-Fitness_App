@@ -31,7 +31,7 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Gym-day reminders
 
-A Supabase timer calls the app every 5 minutes. To set it up:
+A Supabase timer calls the app every 5 minutes. It sends the gym-day reminders, and the summary notifications on Sundays and on the last day of the month at 8 pm. To set it up:
 
 1. Apply `supabase/migrations/0011_reminder_timer.sql` and deploy the app.
 2. After the deploy, run this once in the Supabase SQL editor with your own values. `cron_secret` is the `CRON_SECRET` already set on Vercel.

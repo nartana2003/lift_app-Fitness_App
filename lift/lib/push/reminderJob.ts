@@ -17,6 +17,8 @@
  * due (lib/push/schedule.ts). Subscriptions the push service reports gone
  * (404/410) are deleted. With `extras` (the route wires them) it puts signed
  * Skip today / Snooze buttons on planned-day pushes (lib/push/reminderAction.ts).
+ * It also sends "Your weekly / monthly summary is ready" (lib/push/summaryPush.ts)
+ * when that period has a finished workout, claimed and released the same way.
  *
  * Order: CRON_SECRET bearer check (401) -> config check (503 unavailable when
  * VAPID or the service-role key is missing) -> load -> send. Data access is
@@ -29,11 +31,12 @@ import { normalizeNudgeReminder, reminderActions } from "./nudges";
 import { signActionToken } from "./reminderAction";
 import { DEFAULT_WINDOW_MIN, localParts, reminderDue, reminderPayload, safeTimeZone, shiftDate } from "./schedule";
 import type { PushSender } from "./send";
+import { savedWeekStart, summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "./summaryPush";
 
 export type ReminderTarget = {
   userId: string;
   timezone: string;
-  /** profiles.reminders (jsonb), normalised by reminderDue. */
+  /** profiles.reminders (jsonb), normalised by reminderDue and savedWeekStart. */
   reminders: unknown;
   /** planned_days dates with status "planned" around today. */
   gymDates: string[];
@@ -49,23 +52,29 @@ export interface ReminderStore {
   claim(userId: string, dueAt: string): Promise<boolean>;
   /** Undoes a claim, so a later run sends the reminder. */
   release(userId: string, dueAt: string): Promise<void>;
+  /** Whether a finished workout started in [from, to). Without it no summary is sent. */
+  hasWorkout?(userId: string, from: Date, to: Date): Promise<boolean>;
 }
 
 /**
- * Counts for one run. `due` is the reminders this run had to send: one that an
- * earlier run already sent is not counted, so a quiet run is all zeros after
- * `users`. `failed` is failed pushes, plus reminders that could not be claimed.
+ * Counts for one run, reminders and summaries together. `due` is the ones this
+ * run had to send: one that an earlier run already sent is not counted, so a
+ * quiet run is all zeros after `users`. `failed` is failed pushes, plus
+ * reminders and summaries that could not be claimed.
  */
 export type ReminderJobResult = { users: number; due: number; sent: number; failed: number; removed: number };
 
 /** Cap on pushes in one run, so a bad row set cannot fan out without limit. */
 export const MAX_SENDS_PER_RUN = 5000;
 
-/** Optional parts of the job; without them only the gym-day reminder is sent, with no buttons. */
+/** Optional parts of the job; without them the gym-day reminder has no buttons. */
 export type ReminderJobExtras = {
   /** Signs a Skip / Snooze token for a user and local date. */
   signAction?: (userId: string, date: string) => string;
 };
+
+/** One message for all of a user's devices. `claimAt` is its reminder_sends due_at. */
+type Message = { claimAt: string; payload: string; ttlSec?: number };
 
 export async function runReminderJob(
   store: ReminderStore,
@@ -80,59 +89,75 @@ export async function runReminderJob(
   let budget = MAX_SENDS_PER_RUN;
   for (const t of targets) {
     if (budget <= 0) break;
+    const messages: Message[] = [];
     const due = reminderDue(t.reminders, t.gymDates, now, t.timezone, windowMin, t.dateTimes);
-    if (!due) continue;
-    const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
-    const buttons = extras.signAction
-      ? { actions: reminderActions(normalizeNudgeReminder(t.reminders).snoozeMin), token: extras.signAction(t.userId, date) }
-      : {};
-    const payload = JSON.stringify({ ...reminderPayload(due), ...buttons });
+    if (due) {
+      const date = due.kind === "gym" ? due.date : localParts(now, safeTimeZone(t.timezone)).date;
+      const buttons = extras.signAction
+        ? { actions: reminderActions(normalizeNudgeReminder(t.reminders).snoozeMin), token: extras.signAction(t.userId, date) }
+        : {};
+      messages.push({ claimAt: due.dueAt, payload: JSON.stringify({ ...reminderPayload(due), ...buttons }) });
+    }
+    for (const s of summariesDue(now, t.timezone, windowMin, savedWeekStart(t.reminders))) {
+      try {
+        if (!(await store.hasWorkout?.(t.userId, s.from, s.to))) continue;
+      } catch {
+        continue; // the workouts could not be read: the next run tries again
+      }
+      messages.push({ claimAt: s.claimAt, payload: JSON.stringify(summaryPayload(s)), ttlSec: SUMMARY_TTL_SEC });
+    }
 
-    try {
-      if (!(await store.claim(t.userId, due.dueAt))) continue;
-    } catch {
-      // Sending unclaimed would repeat on every run, so leave it for the next one.
+    const gone = new Set<string>();
+    for (const m of messages) {
+      if (budget <= 0) break;
+      try {
+        if (!(await store.claim(t.userId, m.claimAt))) continue;
+      } catch {
+        // Sending unclaimed would repeat on every run, so leave it for the next one.
+        out.due++;
+        out.failed++;
+        continue;
+      }
       out.due++;
-      out.failed++;
-      continue;
-    }
-    out.due++;
-    let delivered = false;
-    let retry = false;
-    for (const sub of t.subscriptions) {
-      if (budget-- <= 0) {
-        retry = true;
-        break;
+      let delivered = false;
+      let retry = false;
+      for (const sub of t.subscriptions) {
+        if (gone.has(sub.endpoint)) continue;
+        if (budget-- <= 0) {
+          retry = true;
+          break;
+        }
+        let res;
+        try {
+          res = await send(sub, m.payload, m.ttlSec);
+        } catch {
+          res = { ok: false as const, gone: false };
+        }
+        if (res.ok) {
+          out.sent++;
+          delivered = true;
+          continue;
+        }
+        out.failed++;
+        if (!res.gone) {
+          retry = true;
+          continue;
+        }
+        gone.add(sub.endpoint);
+        try {
+          await store.removeSubscription(sub.endpoint);
+          out.removed++;
+        } catch {
+          // left for the next reminder
+        }
       }
-      let res;
-      try {
-        res = await send(sub, payload);
-      } catch {
-        res = { ok: false as const, gone: false };
-      }
-      if (res.ok) {
-        out.sent++;
-        delivered = true;
-        continue;
-      }
-      out.failed++;
-      if (!res.gone) {
-        retry = true;
-        continue;
-      }
-      try {
-        await store.removeSubscription(sub.endpoint);
-        out.removed++;
-      } catch {
-        // left for the next reminder
-      }
-    }
-    // A reminder that reached any device is not repeated for the others.
-    if (!delivered && retry) {
-      try {
-        await store.release(t.userId, due.dueAt);
-      } catch {
-        // stays claimed: this reminder is lost, the other users' are not
+      // A message that reached any device is not repeated for the others.
+      if (!delivered && retry) {
+        try {
+          await store.release(t.userId, m.claimAt);
+        } catch {
+          // stays claimed: this message is lost, the others are not
+        }
       }
     }
   }
@@ -215,6 +240,18 @@ export function supabaseReminderStore(admin: SupabaseClient): ReminderStore {
     async release(userId, dueAt) {
       const { error } = await admin.from("reminder_sends").delete().eq("user_id", userId).eq("due_at", dueAt);
       if (error && !NO_TABLE.includes(error.code)) throw new Error("release failed");
+    },
+    async hasWorkout(userId, from, to) {
+      const { data, error } = await admin
+        .from("workouts")
+        .select("id")
+        .eq("user_id", userId)
+        .not("ended_at", "is", null)
+        .gte("started_at", from.toISOString())
+        .lt("started_at", to.toISOString())
+        .limit(1);
+      if (error) throw new Error("workouts unavailable");
+      return data.length > 0;
     },
   };
 }

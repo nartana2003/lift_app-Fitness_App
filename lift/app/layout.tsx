@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { RegisterSW } from "@/components/RegisterSW";
 import { RestTimerAlerts } from "@/components/RestTimerAlerts";
+import { WeekStartSync } from "@/components/WeekStartSync";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { themeInitScript } from "@/lib/theme";
 
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {children}
         <RegisterSW />
         <RestTimerAlerts />
+        <WeekStartSync />
         <ConfirmDialogHost />
       </body>
     </html>

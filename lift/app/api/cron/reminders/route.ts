@@ -2,7 +2,7 @@ import { actionSigner, handleReminderCron, supabaseReminderStore } from "@/lib/p
 import { getPushSender } from "@/lib/push/send";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
-// Gym-day reminder push. Called every 5 minutes by Supabase pg_cron with
+// Gym-day reminder and summary pushes. Called every 5 minutes by Supabase pg_cron with
 // `Authorization: Bearer <CRON_SECRET>`. See lib/push/reminderJob.ts.
 // Adds Skip today / Snooze buttons handled by /api/push/action.
 export const dynamic = "force-dynamic";
