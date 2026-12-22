@@ -146,7 +146,7 @@ export function SummaryView({
                       {w.record ? <TrophyIcon className="size-4 shrink-0" /> : <UpIcon />}
                       <span className="sr-only">{w.record ? "Record:" : "Up on last time:"}</span>
                       <p className="min-w-0 flex-1 truncate text-sm font-semibold">{nameOf(w.exerciseId)}</p>
-                      <p className="shrink-0 text-[13px] font-semibold tabular-nums">{winText(w, unit)}</p>
+                      <p className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[13px] font-semibold tabular-nums text-accent-ink">{winText(w, unit)}</p>
                     </div>
                   ))}
                 </Rows>
