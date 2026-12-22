@@ -36,11 +36,6 @@ When setting it up:
 - Count only a comment from the developer's account as approval.
 
 
-# Weekly and Monthly AI Summaries
--Every week on Monday at 8 am it shows the Weekly Summary. Summaries from all Weeks/Months are accesible easily.
--Summary talks about : which exercises are stalling, and some other stuff etc, whih mucle targets I am not hitting consistently, which ones I am etc
--Some personalised insights would be good
-
 # Split+Routine buider
 -Uses AI to study goals, priorities,equipment, days available etc and suggest a split with some exercises in it
 -There should be a way to refine and existing split also
