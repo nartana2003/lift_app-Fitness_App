@@ -145,4 +145,89 @@ describe("detectPlateau", () => {
       expect(detectPlateau("bench", [rated(70, 10, 3), rated(7, 10, 2), rated(1, 10, 1)], { now })).toBeNull();
     });
   });
+
+  // Sessions on these days: the first 3-session window ends 31 days ago, so a flat lift is a 4-week stall.
+  const DAYS = [45, 38, 31, 24, 17, 10, 3];
+  const lift = (sets: (i: number) => SessionPoint["sets"], days = DAYS): SessionPoint[] => days.map((d, i) => ({ date: ago(d), sets: sets(i) }));
+
+  describe("reps above the 12-rep cap", () => {
+    it("more reps past 12 at the same weight is progress, not a stall", () => {
+      const s = lift((i) => [{ reps: [12, 12, 13, 13, 14, 14, 15][i], weight: 40 }]);
+      expect(detectPlateau("curl", s, { now })).toBeNull();
+      // The reported numbers would tie: e1rm() itself is unchanged.
+      expect(e1rmOf(40, 12)).toBe(e1rmOf(40, 15));
+    });
+
+    it("flat at 15 reps, or fewer reps past 12, is still a stall, reported with the capped numbers", () => {
+      expect(detectPlateau("curl", lift(() => [{ reps: 15, weight: 40 }]), { now })).toMatchObject({ weeks: 4, bestE1rm: 56, lastE1rm: 56, reps: null });
+      expect(detectPlateau("curl", lift((i) => [{ reps: i < 3 ? 15 : 13, weight: 40 }]), { now })).toMatchObject({ weeks: 4 });
+    });
+
+    it("moving from high reps to a heavier weight is progress: the uncapped value never beats a higher capped one", () => {
+      // 40 x 25 is 73.3 uncapped but 56 capped; 50 x 8 is 63.3.
+      const s = lift((i) => [i < 3 ? { reps: 25, weight: 40 } : { reps: 8, weight: 50 + i }]);
+      expect(detectPlateau("curl", s, { now })).toBeNull();
+      // The other way round, a lower capped value with a high uncapped one is still a stall.
+      expect(detectPlateau("curl", lift((i) => [i < 3 ? { reps: 8, weight: 50 } : { reps: 25, weight: 40 }]), { now })).toMatchObject({ weeks: 4, bestE1rm: 63.3, lastE1rm: 56 });
+    });
+
+    it("a lighter back-off set gaining reps does not hide a flat top set", () => {
+      const s = lift((i) => [{ reps: 5, weight: 100 }, { reps: 20 + i, weight: 60 }]);
+      expect(detectPlateau("bench", s, { now })).toMatchObject({ weeks: 4, bestE1rm: 116.7 });
+    });
+
+    it("equal averages with float noise are a tie", () => {
+      // Same three values in rotation: the sums differ only by float error.
+      const s = lift((i) => [{ reps: 1, weight: [70.1, 70.2, 70.3][i % 3] }]);
+      expect(detectPlateau("bench", s, { now })).toMatchObject({ weeks: 4 });
+    });
+  });
+
+  describe("lifts without weight", () => {
+    const reps = (list: number[], days = DAYS) => lift((i) => [{ reps: list[i] - 1, weight: 0 }, { reps: list[i], weight: 0 }], days);
+
+    it("flags flat best reps, in reps and with advice that names no weight", () => {
+      const p = detectPlateau("pushup", reps([9, 9, 9, 9, 8, 9, 9]), { now })!;
+      expect(p).toMatchObject({ weeks: 4, sessions: 5, bestE1rm: 0, lastE1rm: 0, reps: { best: 9, last: 8.7 } });
+      expect(p.advice).toBe("Try a harder variation, or a different rep range, for a few weeks.");
+    });
+
+    it("gives the 3 week and 6 week advice", () => {
+      expect(detectPlateau("pushup", reps([9, 9, 9, 9], [35, 30, 25, 3]), { now })).toMatchObject({ weeks: 3, advice: "Add one set, or aim for one more rep per set." });
+      expect(detectPlateau("pushup", reps([9, 9, 9, 9], [55, 50, 45, 3]), { now })).toMatchObject({
+        weeks: 6,
+        advice: "Take an easier week (about 60% of your usual reps), then build back up.",
+      });
+    });
+
+    it("does not flag rising reps (also past 12), too few sessions or a 3 week break", () => {
+      expect(detectPlateau("pushup", reps([9, 9, 10, 10, 11, 11, 12]), { now })).toBeNull();
+      expect(detectPlateau("pushup", reps([15, 16, 17, 18, 19, 20, 21]), { now })).toBeNull();
+      expect(detectPlateau("pushup", reps([9, 9, 9], [45, 38, 3]), { now })).toBeNull();
+      expect(detectPlateau("pushup", reps([9, 9, 9, 9, 9], [70, 60, 50, 40, 22]), { now })).toBeNull();
+    });
+
+    it("any weight in the lookback keeps the e1RM rule", () => {
+      // One weighted session: it alone counts, so there is not enough to judge.
+      expect(detectPlateau("dip", lift((i) => [{ reps: 9, weight: i === 2 ? 5 : 0 }]), { now })).toBeNull();
+      // A weighted lift with a few sessions without weight is judged on the weighted ones, as before.
+      const mixed = detectPlateau("dip", lift((i) => [{ reps: 5, weight: i === 4 ? 0 : 20 }]), { now })!;
+      expect(mixed).toMatchObject({ weeks: 4, bestE1rm: 23.3, reps: null, sessions: 4 });
+    });
+
+    it("weight used before the lookback does not count", () => {
+      const s = [{ date: ago(80), sets: [{ reps: 5, weight: 20 }] }, ...reps([9, 9, 9, 9, 9, 9, 9])];
+      expect(detectPlateau("dip", s, { now })).toMatchObject({ weeks: 4, reps: { best: 9, last: 9 } });
+    });
+
+    it("falling RIR without weight is not the fatigue warning, which talks about weight", () => {
+      expect(detectPlateau("pushup", [14, 7, 1].map((d, i) => ({ date: ago(d), sets: [{ reps: 10, weight: 0, rir: 3 - i }] })), { now })).toBeNull();
+    });
+
+    it("cardio is never flagged, logged as time or (old logs) as reps", () => {
+      expect(detectPlateau("Rope_Jumping", lift(() => [{ reps: 0, weight: 0 }]), { now })).toBeNull();
+      expect(detectPlateau("Rope_Jumping", lift(() => [{ reps: 20, weight: 0 }]), { now })).toBeNull();
+      expect(detectPlateau("pushup", lift(() => [{ reps: 0, weight: 0 }]), { now })).toBeNull();
+    });
+  });
 });

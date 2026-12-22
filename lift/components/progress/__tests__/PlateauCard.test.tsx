@@ -67,6 +67,9 @@ const HISTORY = [
   { started_at: ago(3), sets: sets(3, 5, 95) },
 ];
 
+/** The same stall at 10 reps: inside the default 8-12, so the workout keeps the weight and the card keeps its own advice. */
+const STEADY = HISTORY.map((h) => ({ ...h, sets: h.sets.map((s) => (s.reps === 5 ? { ...s, reps: 10 } : s)) }));
+
 const fix = (over: Partial<Fix> = {}): Fix => ({
   kind: "rep_range",
   reason: "Five weeks at 5 reps with no progress; a new range should help.",
@@ -215,6 +218,16 @@ describe("describeFix / appliedMessage", () => {
     expect(appliedMessage(fix(), 2, "kg")).toBe("Updated 2 routines.");
     expect(appliedMessage(fix(), 0, "kg")).toBe("Saved. None of your routines has this lift yet.");
     expect(appliedMessage(fix({ kind: "deload", deload_percent: 60, deload_weight: null }), 0, "kg")).toMatch(/about 60% of your usual weight/);
+  });
+});
+
+describe("describeFix / appliedMessage for a lift without weight", () => {
+  it("words a deload in reps, and nothing else changes", () => {
+    const d = fix({ kind: "deload", rep_range: null, deload_percent: 60, duration_weeks: 1 });
+    expect(describeFix(d, nameOf, "kg", true)).toBe("Easier week: about 60% of your usual reps for 1 week");
+    expect(appliedMessage(d, 0, "kg", true)).toBe("Easier week started. Aim for about 60% of your usual reps on this lift.");
+    expect(describeFix(fix(), nameOf, "kg", true)).toBe("Work in 8-12 reps for 4 weeks");
+    expect(appliedMessage(fix(), 1, "kg", true)).toBe("Updated 1 routine.");
   });
 });
 
@@ -372,7 +385,7 @@ async function seedHistory(history: { started_at: string; sets: { reps: number; 
 
 describe("PlateauCard", () => {
   it("shows the stall length in weeks and the recommended fix button", async () => {
-    await seedHistory();
+    await seedHistory(STEADY);
     mockFetch(() => json({ unavailable: true }, 503));
     render(<PlateauCard />);
     expect(await screen.findByText(/^4 weeks · best .* est\. 1RM · 5 sessions$/)).toBeInTheDocument();
@@ -393,7 +406,7 @@ describe("PlateauCard", () => {
   });
 
   it("keeps the rule-based card unchanged when the fix is unavailable", async () => {
-    await seedHistory();
+    await seedHistory(STEADY);
     mockFetch(() => json({ unavailable: true }, 503));
     render(<PlateauCard />);
     expect(await screen.findByText("Barbell Bench Press - Medium Grip")).toBeInTheDocument();
@@ -407,8 +420,8 @@ describe("PlateauCard", () => {
   });
 
   it("applies a swap to the routine and shows the recorded fix", async () => {
-    await seedHistory();
-    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "5" }] });
+    await seedHistory(STEADY);
+    const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "8-12" }] });
     const fn = mockFetch(() => json(okBody({ kind: "swap", rep_range: null, swap_exercise_id: INCLINE })));
     render(<PlateauCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Get recommended fix" }));
@@ -417,5 +430,109 @@ describe("PlateauCard", () => {
     await waitFor(async () => expect((await getRoutine(id))!.exercises[0].exercise_id).toBe(INCLINE));
     expect(await screen.findByText(/Fix applied .*: Swap to Barbell Incline Bench Press - Medium Grip for 4 weeks/)).toBeInTheDocument();
     expect(routeCalls(fn)).toHaveLength(1);
+  });
+
+  // Seven sessions, the first 3-session window ending 31 days ago: a 4-week stall when flat.
+  const flatly = (reps: number, weight: number, days = [45, 38, 31, 24, 17, 10, 3]) => days.map((d) => ({ started_at: ago(d), sets: sets(3, reps, weight) }));
+  const fixButton = () => screen.queryByRole("button", { name: "Get recommended fix" });
+  const DROP = "Missed 8 reps in 3 of the last 3 sessions. Drop to 75kg and rebuild.";
+
+  it("a lift without weight shows its best reps, and its easier week is worded in reps", async () => {
+    await seedHistory(flatly(9, 0));
+    mockFetch(() => json(okBody({ kind: "deload", rep_range: null, deload_percent: 60, duration_weeks: 1 })));
+    render(<PlateauCard />);
+    expect(await screen.findByText("4 weeks · best 9 reps · 5 sessions")).toBeInTheDocument();
+    expect(screen.getByText("Try a harder variation, or a different rep range, for a few weeks.")).toBeInTheDocument();
+    fireEvent.click(fixButton()!);
+    expect(await screen.findByText("Easier week: about 60% of your usual reps for 1 week")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start easier week" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Easier week started. Aim for about 60% of your usual reps on this lift.");
+    expect(await screen.findByText(/Fix applied .*: Easier week: about 60% of your usual reps for 1 week/)).toBeInTheDocument();
+  });
+
+  it("follows the workout when it drops the weight: its reason, and no recommended fix", async () => {
+    await seedHistory(flatly(7, 80));
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText(DROP)).toBeInTheDocument();
+    expect(screen.queryByText(/Try a different rep range/)).toBeNull();
+    expect(fixButton()).toBeNull();
+  });
+
+  it("writes that weight in lb for a lb user", async () => {
+    await db.meta.put({ key: "settings", value: { unit: "lb" } });
+    await seedHistory(flatly(7, 80));
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText("Missed 8 reps in 3 of the last 3 sessions. Drop to 165.3lb and rebuild.")).toBeInTheDocument();
+    expect(screen.queryByText(/kg/)).toBeNull();
+  });
+
+  it("follows the workout after time off and when it adds weight", async () => {
+    await seedHistory(flatly(10, 100, [58, 53, 48, 43, 36, 26, 16]));
+    mockFetch(() => json({}, 503));
+    const { unmount } = render(<PlateauCard />);
+    expect(await screen.findByText("Back after 2 weeks. Start at 95%.")).toBeInTheDocument();
+    unmount();
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await seedHistory(flatly(12, 80));
+    render(<PlateauCard />);
+    expect(await screen.findByText("Hit 12 on every set. Go up to 82.5kg.")).toBeInTheDocument();
+    expect(fixButton()).toBeNull();
+  });
+
+  it("uses the routine's rep target for the lift, as the workout does", async () => {
+    // 5 reps misses the default 8-12, but is the top of a 3-5 routine: the workout adds weight.
+    await createRoutine({ name: "Push", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "3-5" }] });
+    await seedHistory(flatly(5, 100));
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText("Hit 5 on every set. Go up to 102.5kg.")).toBeInTheDocument();
+  });
+
+  it("a running workout's own target wins over the routine's", async () => {
+    await createRoutine({ name: "Push", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "3-5" }] });
+    await seedHistory(flatly(7, 80));
+    await db.active.put({ key: "active", id: "live", started_at: ago(0), routine_id: null, name: null, exercises: [{ id: "c", exercise_id: BENCH, sets: [], target_reps: "8-12" }] });
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText(DROP)).toBeInTheDocument();
+  });
+
+  it("with Suggestions off it does not follow the workout's suggestion", async () => {
+    await db.meta.put({ key: "settings", value: { suggestions: false } });
+    await seedHistory(flatly(7, 80));
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText("Try a different rep range, or swap in a close variation for a few weeks.")).toBeInTheDocument();
+    expect(screen.queryByText(DROP)).toBeNull();
+    expect(fixButton()).not.toBeNull();
+  });
+
+  it("a busy week holds the weight in the workout, so the card keeps its own advice", async () => {
+    const now = new Date();
+    await seedHistory(flatly(12, 80));
+    // 30 more chest sets today, against about 3 a week.
+    await db.workouts.put({ id: "busy", started_at: now.toISOString(), ended_at: now.toISOString(), notes: null, routine_id: null });
+    await db.workout_exercises.put({ id: "busy-e", workout_id: "busy", exercise_id: INCLINE, position: 0 });
+    await db.sets.bulkPut(sets(30, 10, 40).map((x, n) => ({ ...x, id: `busy-${n}`, workout_exercise_id: "busy-e", set_no: n + 1, is_warmup: false, rir: null, completed_at: now.toISOString() })));
+    // The usual week needs 4+ chest sets.
+    await db.sets.bulkPut([1, 2, 3, 4, 5].flatMap((w) => [7, 8, 9].map((n) => ({ id: `x${w}-${n}`, workout_exercise_id: `we${w}`, set_no: n, reps: 12, weight: 80, is_warmup: false, rir: null, completed_at: ago(3) }))));
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText("Try a different rep range, or swap in a close variation for a few weeks.")).toBeInTheDocument();
+    expect(fixButton()).not.toBeNull();
+  });
+
+  it("a running lighter week keeps the card's own advice: the workout is not using its usual suggestion", async () => {
+    await seedHistory(flatly(7, 80));
+    await db.meta.put({
+      key: APPLIED_KEY,
+      value: { [BENCH]: { kind: "deload", headline: "Lighter week", applied_at: ago(1), until: ago(-6), deload_percent: 60, deload_weight: 47.5 } },
+    });
+    mockFetch(() => json({}, 503));
+    render(<PlateauCard />);
+    expect(await screen.findByText(/^Fix applied .*: Lighter week$/)).toBeInTheDocument();
+    expect(screen.queryByText(DROP)).toBeNull();
   });
 });

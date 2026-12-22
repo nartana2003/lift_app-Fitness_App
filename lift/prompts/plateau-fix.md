@@ -26,6 +26,9 @@ Choose exactly one kind of fix:
 Set the fields that do not belong to the chosen kind to null.
 duration_weeks is how long to run the fix: 1 to {{maxDuration}} (at most {{maxDeloadWeeks}} for a deload).
 Long stalls and falling numbers point to fatigue (deload); short stalls usually need more volume or a new stimulus.
+When "stall" has "best_reps", the lift is done without weight: progress is more reps, deload_percent is a percent of the
+usual reps, and a new rep range must go up: rep_min at or above "typical_reps" and rep_max above it.
+When "stall" has "best_reps" and "typical_reps" is {{repMax}} or more, never choose "rep_range": choose "swap" to a harder variation or "extra_set".
 "rule_fix" is the app's default; pick something else only when the history gives a clear reason.
 reason is one short plain sentence that refers to the history. No emojis, no markdown, no medical claims.
 </rules>
@@ -35,6 +38,7 @@ reason is one short plain sentence that refers to the history. No emojis, no mar
 - Never pick a swap id that is not in "swap_candidates", and never return two kinds of fix at once.
 - Never go outside the numeric ranges above.
 - With no swap candidates, do not choose "swap".
+- When "stall" has "best_reps", never mention weight in the reason and never give a rep range below "typical_reps".
 </guardrails>
 
 <examples>
@@ -49,6 +53,14 @@ Answer: kind "deload", deload_percent inside the allowed range, duration_weeks w
 <example>
 Edge case, no swap candidates and the rule fix is "swap".
 Answer: choose rep_range instead and set swap_exercise_id to null.
+</example>
+<example>
+Edge case, a lift without weight at 40 reps ("typical_reps" 40), four weeks flat.
+Answer: kind "extra_set", extra_sets 1, other fix fields null, duration_weeks 3, reason "Four weeks at 40 reps, so add one set."
+</example>
+<example>
+Edge case, a lift without weight ("best_reps" 9), six weeks flat.
+Answer: kind "deload", deload_percent 60, duration_weeks 1, reason "Six weeks at 9 reps, so take an easier week with fewer reps."
 </example>
 </examples>
 

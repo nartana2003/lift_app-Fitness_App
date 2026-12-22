@@ -10,7 +10,10 @@ import { formatSets, parseRepRange, repeatsLast, suggest, type Suggestion } from
 import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
 import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
-import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion } from "@/lib/lighterWeek";
+import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion, usualSession } from "@/lib/lighterWeek";
+import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "@/lib/plateau";
+import { PLATEAU_DISMISSED_KEY, fixInProgress, repTargetFor, workoutShowsStall } from "@/lib/stallRule";
+import { listRoutines } from "@/lib/routines";
 import { restTimer } from "@/lib/restTimer";
 import {
   addSet,
@@ -51,9 +54,9 @@ export function ExerciseCard({
   /** This week's sets per muscle against the usual week; a busy muscle holds the weight instead of raising it. */
   load?: MuscleLoad;
 }) {
-  // The last 3 sessions, newest first: the suggestion looks back over those from the last 6 weeks.
-  const recent = useLiveQuery(() => exerciseSessions(ex.exercise_id, 3), [ex.exercise_id]);
-  const last = recent?.[0];
+  // Newest first. The stall rule needs up to 40 sessions; the suggestion only sees the last 3 (those from the last 6 weeks).
+  const sessions = useLiveQuery(() => exerciseSessions(ex.exercise_id, 40), [ex.exercise_id]);
+  const last = sessions?.[0];
   const rest = useLiveQuery(() => getRestSec(ex.exercise_id), [ex.exercise_id], 90);
   const { unit, suggestions, rirPrompt } = useSettings();
   const [menu, setMenu] = useState(false);
@@ -94,18 +97,30 @@ export function ExerciseCard({
   }, [menu]);
 
   const lastWork = last?.sets.filter((s) => !s.is_warmup) ?? [];
-  const range = parseRepRange(repTarget ?? ex.target_reps);
   // Plateau "Start lighter week": while it runs, Today's suggestion is the lighter one.
-  const applied = useLiveQuery(() => db.meta.get(PLATEAU_APPLIED_KEY), []);
-  const lw = activeLighterWeek(applied?.value, ex.exercise_id, new Date());
-  const lighter = last && lw ? lighterWeekSuggestion(last.sets, range, info?.equipment ?? "Other", lw) : null;
+  const choices = useLiveQuery(async () => {
+    const [[applied, dismissed], routines] = await Promise.all([db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY]), listRoutines()]);
+    return { applied: applied?.value, dismissed: dismissed?.value as string[] | undefined, routines };
+  }, []);
+  const range = parseRepRange(repTarget ?? repTargetFor(ex.target_reps, choices?.routines ?? [], ex.exercise_id, last?.workout.routine_id));
+  const points = sessions?.map((s) => ({ date: s.workout.started_at, sets: s.sets })) ?? [];
+  const lw = activeLighterWeek(choices?.applied, ex.exercise_id, new Date());
+  const usual = lw ? usualSession(points, choices?.applied, ex.exercise_id) : undefined;
+  const lighter = usual && lw ? lighterWeekSuggestion(usual.sets, range, info?.equipment ?? "Other", lw) : null;
   // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
-  const history = recent?.map((s) => ({ date: s.workout.started_at, sets: s.sets })).reverse() ?? [];
+  const history = points.slice(0, 3).reverse();
   const sug =
     cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups, new Date(), highLoadMuscle(load, info?.muscle_groups)) : null);
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
-  const shown = sug && !allDone ? sug : null;
+  // Nothing shows until the user's plateau choices are read, so the box does not change after it appears.
+  const shown = sug && choices && !allDone ? sug : null;
+  // Stalled, and the suggestion would only repeat the weight: the box shows the Stalled lifts card's advice instead.
+  const found =
+    shown && !lighter && !choices?.dismissed?.includes(ex.exercise_id) && !fixInProgress(choices?.applied, ex.exercise_id, new Date())
+      ? detectPlateau(ex.exercise_id, points)
+      : null;
+  const stall = workoutShowsStall(found, sug, history) ? found : null;
   // Use fills every working set of today's exercise, so the card shows that many sets (the suggestion's own count if there are none).
   const workSets = ex.sets.filter((s) => !s.is_warmup).length || shown?.sets || 0;
   // Advice that is last session again is labelled as such.
@@ -114,7 +129,7 @@ export function ExerciseCard({
   // the box goes, and only a reason worth knowing (time off, a busy week) stays as a grey line under Last time.
   const acted = usedFor === ex.exercise_id || ex.sets.some((s) => s.done && !s.is_warmup);
   const target = shown ? `${workSets}×${shown.reps} @ ${fmtWeight(shown.weight, unit)}` : "";
-  const showReason = !!shown?.held || !!shown?.timeOff;
+  const showReason = !stall && (!!shown?.held || !!shown?.timeOff);
   // With the Rate effort preference on, ask for effort on the most recently ticked working set, until it's rated.
   const lastDone = ex.sets.findLast((s) => s.done && !s.is_warmup);
   const rateSet = !cardio && rirPrompt && lastDone?.rir === null ? lastDone : undefined;
@@ -236,7 +251,14 @@ export function ExerciseCard({
       {!collapsed && (
         <>
 
-      {shown && !acted && (
+      {stall && !acted && (
+        <div className="mt-3 rounded-xl border border-border px-3 py-2">
+          <p className="text-[11px] uppercase tracking-wide text-muted">{stallLabel(stall)}</p>
+          <p className="text-sm">{stall.advice}</p>
+        </div>
+      )}
+
+      {shown && !stall && !acted && (
         <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2">
           <div className="flex-1 min-w-0">
             <p className="text-[11px] uppercase tracking-wide text-muted">{repeat ? "Repeat last session" : "Suggestion"}</p>
@@ -451,6 +473,9 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
     </div>
   );
 }
+
+const stallLabel = (p: Plateau) =>
+  p.advice === FATIGUE_ADVICE ? "Getting harder" : `Stalled for ${p.weeks} weeks`;
 
 export function prText(prs: AnyPrType[]) {
   return prs.map(prLabel).join(" · ");

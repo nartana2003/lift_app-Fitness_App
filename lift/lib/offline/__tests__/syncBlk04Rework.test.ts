@@ -370,6 +370,7 @@ describe("every meta key the app writes is classified", () => {
     "exerciseId ? `rest:${exerciseId}` : \"default_rest_sec\"": ["rest:*", "default_rest_sec"],
     "cacheKey(goals.goalType": ["evidence-picks:*"],
     "analysisKey(month)": ["photo_analysis:*"],
+    PLATEAU_DISMISSED_KEY: ["plateau_dismissed"],
   };
 
   it("finds the writes and classifies each key as account data or device preference", () => {

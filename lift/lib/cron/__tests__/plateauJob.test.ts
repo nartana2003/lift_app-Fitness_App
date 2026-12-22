@@ -71,6 +71,15 @@ describe("runPlateauJob", () => {
     expect(saved[0].suggestion).toBe(saved[0].fix.reason);
   });
 
+  it("stores a reps-based fix for a stalled lift without weight, and nothing for cardio", async () => {
+    const noWeight = () => stalled().map((x) => ({ ...x, sets: x.sets.map(() => ({ reps: 9, weight: 0 })) }));
+    const cat = [...CAT, ex("push_up", ["Chest"], "Bodyweight"), ex("Rope_Jumping", ["Calves"], "Bodyweight")];
+    const { store, saved } = memStore([user({ histories: new Map([["push_up", noWeight()], ["Rope_Jumping", noWeight()]]) })]);
+    expect(await runPlateauJob(store, null, cat, NOW)).toMatchObject({ saved: 1, failed: 0 });
+    expect(saved[0]).toMatchObject({ exercise_id: "push_up", weeks_stalled: 4, fix: { kind: "rep_range", rep_range: { min: 12, max: 20 } } });
+    expect(saved[0].suggestion).not.toMatch(/weight/i);
+  });
+
   it("uses the model's fix when a client is given", async () => {
     const { client, calls } = fakeAi(AI_FIX);
     const { store, saved } = memStore([user()]);

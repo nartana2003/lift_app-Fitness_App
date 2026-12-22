@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
-import { exerciseSessions, loggedExercises } from "@/lib/history";
+import { exerciseSessions, loadWorkouts, loggedExercises } from "@/lib/history";
+import { activeLighterWeek } from "@/lib/lighterWeek";
+import { parseRepRange, suggest, type LoggedSession } from "@/lib/overload";
 import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "@/lib/plateau";
+import { PLATEAU_DISMISSED_KEY, followsWorkout, repTargetFor } from "@/lib/stallRule";
+import { highLoadMuscle, weeklyLoad } from "@/lib/trainingLoad";
 import { swapOptions } from "@/lib/swap";
 import { useSettings } from "@/lib/settings";
 import { fmtWeight, type Unit } from "@/lib/units";
@@ -16,39 +20,53 @@ import { listRoutines, updateRoutine, type RoutineExerciseInput } from "@/lib/ro
 import { swapTarget } from "@/lib/cardio";
 import type { Equipment } from "@/lib/muscles";
 
-const DISMISS_KEY = "plateau_dismissed";
+/** A stalled lift with what the workout reads for its suggestion: the last 3 sessions (oldest first) and the rep target. */
+type Stalled = Plateau & { recent: LoggedSession[]; targetReps?: string };
 
 /** Lifts that have stopped improving, with something to try. */
 export function PlateauCard() {
-  const { get, exercises } = useCatalogue();
-  const { unit } = useSettings();
+  const { get, exercises, loading } = useCatalogue();
+  const { unit, weekStart, suggestions } = useSettings();
   const [open, setOpen] = useState<string | null>(null);
 
-  const dismissedRaw = useLiveQuery(async () => ((await db.meta.get(DISMISS_KEY))?.value as string[] | undefined) ?? [], []);
+  const dismissedRaw = useLiveQuery(async () => ((await db.meta.get(PLATEAU_DISMISSED_KEY))?.value as string[] | undefined) ?? [], []);
   const dismissed = useMemo<string[]>(() => dismissedRaw ?? [], [dismissedRaw]);
   const applied = useLiveQuery(readApplied, []);
 
   const plateaus = useLiveQuery(async () => {
-    const logged = await loggedExercises();
-    const out: Plateau[] = [];
+    const [logged, routines, active] = await Promise.all([loggedExercises(), listRoutines(), db.active.get("active")]);
+    const out: Stalled[] = [];
     for (const row of logged.slice(0, 40)) {
       if (row.count < 3) continue;
       const sessions = await exerciseSessions(row.exercise_id, 40);
-      const p = detectPlateau(
-        row.exercise_id,
-        sessions.map((s) => ({ date: s.workout.started_at, sets: s.sets })),
-      );
-      if (p) out.push(p);
+      const history = sessions.map((s) => ({ date: s.workout.started_at, sets: s.sets }));
+      const p = detectPlateau(row.exercise_id, history);
+      if (!p) continue;
+      const own = active?.exercises.find((e) => e.exercise_id === row.exercise_id)?.target_reps;
+      out.push({ ...p, recent: history.slice(0, 3).reverse(), targetReps: repTargetFor(own, routines, row.exercise_id, sessions[0].workout.routine_id) });
     }
     return out.sort((a, b) => b.weeks - a.weeks);
   }, []);
 
   const shown = useMemo(() => (plateaus ?? []).filter((p) => !dismissed.includes(p.exerciseId)), [plateaus, dismissed]);
 
-  if (!plateaus || shown.length === 0) return null;
+  const workouts = useLiveQuery(() => loadWorkouts(weekStart), [weekStart]);
+  const load = useMemo(() => (workouts ? weeklyLoad(workouts, (id) => get(id), weekStart) : undefined), [workouts, get, weekStart]);
+
+  // The advice depends on the equipment, muscles and week, so wait for them instead of changing it on screen.
+  if (!plateaus || !load || !applied || loading || shown.length === 0) return null;
+
+  /** The workout's suggestion reason when it changes the weight, so both screens say the same; else null. */
+  function workoutReason(p: Stalled): string | null {
+    // With Suggestions off, or during a lighter week, the workout does not use suggest().
+    if (!suggestions || activeLighterWeek(applied, p.exerciseId, new Date())) return null;
+    const ex = get(p.exerciseId);
+    const s = suggest(p.recent, parseRepRange(p.targetReps), ex?.equipment ?? "Other", ex?.muscle_groups, new Date(), highLoadMuscle(load, ex?.muscle_groups), (kg) => fmtWeight(kg, unit));
+    return s && followsWorkout(p, s, p.recent) ? s.reason : null;
+  }
 
   async function dismiss(id: string) {
-    await db.meta.put({ key: DISMISS_KEY, value: [...dismissed, id] });
+    await db.meta.put({ key: PLATEAU_DISMISSED_KEY, value: [...dismissed, id] });
   }
 
   return (
@@ -62,20 +80,21 @@ export function PlateauCard() {
           const done = applied?.[p.exerciseId];
           // Effort rising at the same weight (from logged RIR): the AI fix route can't see RIR, so no fix button.
           const fatigue = p.advice === FATIGUE_ADVICE;
+          const followed = workoutReason(p);
           return (
             <li key={p.exerciseId} className="rounded-xl bg-surface-2 p-3">
               <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-sm truncate">{ex?.name ?? p.exerciseId}</p>
                   <p className="text-xs text-muted">
-                    {fatigue ? "Getting harder" : weeksText(p.weeks)} · best {fmtWeight(p.bestE1rm, unit)} est. 1RM · {p.sessions} sessions
+                    {fatigue ? "Getting harder" : weeksText(p.weeks)} · best {p.reps ? `${Math.round(p.reps.best)} reps` : `${fmtWeight(p.bestE1rm, unit)} est. 1RM`} · {p.sessions} sessions
                   </p>
                 </div>
                 <button className="text-xs text-muted shrink-0" onClick={() => dismiss(p.exerciseId)}>
                   Hide
                 </button>
               </div>
-              <p className="text-sm mt-2">{p.advice}</p>
+              <p className="text-sm mt-2">{followed ?? p.advice}</p>
               <button className="text-xs text-muted underline mt-1" onClick={() => setOpen(open === p.exerciseId ? null : p.exerciseId)}>
                 {open === p.exerciseId ? "Hide variations" : "Show variations to try"}
               </button>
@@ -93,7 +112,7 @@ export function PlateauCard() {
                   Fix applied {fmtDay(done.applied_at)}: {done.headline}
                 </p>
               )}
-              {!fatigue && <PlateauFix exerciseId={p.exerciseId} unit={unit} nameOf={(id) => get(id)?.name} />}
+              {!fatigue && !followed && <PlateauFix exerciseId={p.exerciseId} byReps={!!p.reps} unit={unit} nameOf={(id) => get(id)?.name} />}
             </li>
           );
         })}
@@ -259,8 +278,8 @@ export function parseFix(json: unknown, exerciseId: string, known: (id: string) 
 const weeksText = (n: number) => `${n} week${n === 1 ? "" : "s"}`;
 const repsText = (r: { min: number; max: number }) => (r.min === r.max ? `${r.min}` : `${r.min}-${r.max}`);
 
-/** One-line summary of the fix, e.g. "Work in 8-12 reps for 4 weeks". */
-export function describeFix(fix: Fix, nameOf: (id: string) => string | undefined, unit: Unit): string {
+/** One-line summary of the fix, e.g. "Work in 8-12 reps for 4 weeks". `byReps`: a lift done without weight. */
+export function describeFix(fix: Fix, nameOf: (id: string) => string | undefined, unit: Unit, byReps = false): string {
   const weeks = weeksText(fix.duration_weeks);
   switch (fix.kind) {
     case "rep_range":
@@ -274,6 +293,7 @@ export function describeFix(fix: Fix, nameOf: (id: string) => string | undefined
       return `Add ${n} set${n === 1 ? "" : "s"} per session for ${weeks}`;
     }
     case "deload": {
+      if (byReps) return `Easier week: about ${fix.deload_percent}% of your usual reps for ${weeks}`;
       const w = fix.deload_weight !== null ? ` (${fmtWeight(fix.deload_weight, unit)})` : "";
       return `Lighter week: about ${fix.deload_percent}%${w} of your usual weight for ${weeks}`;
     }
@@ -372,8 +392,9 @@ type State =
 
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
-export function appliedMessage(fix: Fix, routines: number, unit: Unit): string {
+export function appliedMessage(fix: Fix, routines: number, unit: Unit, byReps = false): string {
   if (fix.kind === "deload") {
+    if (byReps) return `Easier week started. Aim for about ${fix.deload_percent}% of your usual reps on this lift.`;
     const w = fix.deload_weight !== null ? `about ${fmtWeight(fix.deload_weight, unit)}` : `about ${fix.deload_percent}% of your usual weight`;
     return `Lighter week started. Aim for ${w} on this lift.`;
   }
@@ -384,12 +405,15 @@ export function appliedMessage(fix: Fix, routines: number, unit: Unit): string {
 /** "Recommended fix" for one stalled lift, fetched on demand. */
 export function PlateauFix({
   exerciseId,
+  byReps = false,
   unit,
   nameOf,
   loadBody = loadFixBody,
   apply = applyFix,
 }: {
   exerciseId: string;
+  /** The lift is done without weight, so a lighter week means fewer reps. */
+  byReps?: boolean;
   unit: Unit;
   nameOf: (id: string) => string | undefined;
   loadBody?: (exerciseId: string) => Promise<FixBody | null>;
@@ -428,8 +452,8 @@ export function PlateauFix({
   const onApply = async (fix: Fix) => {
     setState({ kind: "applying", fix });
     try {
-      const n = await apply(exerciseId, fix, describeFix(fix, nameOf, unit));
-      setState({ kind: "applied", message: appliedMessage(fix, n, unit) });
+      const n = await apply(exerciseId, fix, describeFix(fix, nameOf, unit, byReps));
+      setState({ kind: "applied", message: appliedMessage(fix, n, unit, byReps) });
     } catch {
       setState({ kind: "error", message: "Could not apply the fix. Nothing was changed." });
     }
@@ -440,11 +464,11 @@ export function PlateauFix({
     return (
       <div className="mt-2 rounded-lg bg-surface p-2.5" aria-label="Recommended fix">
         <p className="text-xs font-semibold text-muted uppercase tracking-wide">Recommended fix</p>
-        <p className="text-sm font-semibold mt-1">{describeFix(fix, nameOf, unit)}</p>
+        <p className="text-sm font-semibold mt-1">{describeFix(fix, nameOf, unit, byReps)}</p>
         <p className="text-sm text-muted mt-0.5">{fix.reason}</p>
         <div className="flex gap-2 mt-2">
           <button type="button" className="btn-primary text-sm" disabled={state.kind === "applying"} onClick={() => onApply(fix)}>
-            {state.kind === "applying" ? "Applying..." : fix.kind === "deload" ? "Start lighter week" : "Apply to routines"}
+            {state.kind === "applying" ? "Applying..." : fix.kind === "deload" ? (byReps ? "Start easier week" : "Start lighter week") : "Apply to routines"}
           </button>
           <button type="button" className="btn-ghost text-sm" disabled={state.kind === "applying"} onClick={() => setState({ kind: "idle" })}>
             Dismiss

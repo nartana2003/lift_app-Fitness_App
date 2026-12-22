@@ -6,6 +6,7 @@ import {
   PLATEAU_APPLIED_KEY,
   activeLighterWeek,
   lighterWeekSuggestion,
+  usualSession,
   type LighterWeek,
 } from "../lighterWeek";
 import { DELOAD_MAX, DELOAD_MIN, RULE_DELOAD_PERCENT } from "../ai/plateau-fix";
@@ -112,8 +113,17 @@ describe("lighterWeekSuggestion", () => {
   });
 
   it("drops reps instead of weight for bodyweight", () => {
-    expect(lighterWeekSuggestion(work(3, 10, 0), range, "Body Only", lw())).toMatchObject({ sets: 3, reps: 5, weight: 0 });
-    expect(lighterWeekSuggestion(work(3, 10, 0), { min: 1, max: 3 }, "Body Only", lw({ percent: 40 }))!.reps).toBe(1);
+    expect(lighterWeekSuggestion(work(3, 10, 0), range, "Body Only", lw())).toMatchObject({ sets: 3, reps: 6, weight: 0 });
+    expect(lighterWeekSuggestion(work(3, 1, 0), { min: 1, max: 3 }, "Body Only", lw({ percent: 40 }))!.reps).toBe(1);
+  });
+
+  it("takes the typical reps, whatever the equipment or a saved weight, and says reps", () => {
+    const last: LoggedSet[] = [25, 25, 12].map((reps) => ({ reps, weight: 0 }));
+    for (const [equipment, weight] of [["Bodyweight", null], ["Barbell", null], ["Barbell", 40]] as const) {
+      expect(lighterWeekSuggestion(last, range, equipment, lw({ weight }))).toEqual({
+        sets: 3, reps: 15, weight: 0, reason: "Easier week: about 60% of your usual reps. Keep every set easy.",
+      });
+    }
   });
 
   it("keeps a light lift above zero", () => {
@@ -124,6 +134,17 @@ describe("lighterWeekSuggestion", () => {
   it("is null with no working sets last time", () => {
     expect(lighterWeekSuggestion([], range, "Barbell", lw())).toBeNull();
     expect(lighterWeekSuggestion([{ reps: 10, weight: 40, is_warmup: true }, { reps: 0, weight: 60 }], range, "Barbell", lw())).toBeNull();
+  });
+});
+
+describe("usualSession", () => {
+  const at = (date: string) => ({ date, sets: work(3, 10, 0) });
+  const list = [at("2026-10-26T08:00:00Z"), at("2026-10-24T08:00:00Z"), at("2026-10-20T08:00:00Z")];
+  it("is the latest session from before the lighter week, else the latest", () => {
+    expect(usualSession(list, { [BENCH]: rec() }, BENCH)).toBe(list[1]);
+    expect(usualSession(list.slice(0, 1), { [BENCH]: rec() }, BENCH)).toBe(list[0]);
+    for (const bad of [undefined, null, {}, { [BENCH]: null }, { [BENCH]: { applied_at: 5 } }]) expect(usualSession(list, bad, BENCH)).toBe(list[0]);
+    expect(usualSession([], { [BENCH]: rec() }, BENCH)).toBeUndefined();
   });
 });
 
