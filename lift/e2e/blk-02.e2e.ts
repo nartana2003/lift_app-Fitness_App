@@ -24,8 +24,6 @@ test("push routes are closed without keys or the cron secret", async ({ request 
 
   const cron = await request.get("/api/cron/reminders");
   expect(cron.status()).toBe(401);
-  // Supabase calls it with POST.
-  expect((await request.post("/api/cron/reminders")).status()).toBe(401);
 });
 
 test("reminders still explain push is unavailable in local-only mode", async ({ page }) => {

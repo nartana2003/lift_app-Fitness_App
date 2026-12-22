@@ -9,21 +9,22 @@
  * and an active snooze replaces that day's earlier reminders and fires itself
  * when it ends.
  *
- * The job runs every `windowMin` minutes, so a reminder is due when its time
- * falls in the last window: (now - windowMin, now]. It is never early, and at
- * most windowMin minutes late. Times are the user's wall clock in their IANA
+ * A reminder is due when its time falls in the last window:
+ * (now - windowMin, now]. It is never early, and at most windowMin minutes
+ * late. The job runs more often than that, so the same reminder is due in
+ * several runs: `dueAt` is the same in each, and the job sends it once
+ * (lib/push/reminderJob.ts). Times are the user's wall clock in their IANA
  * time zone (profiles.timezone); a bad zone falls back to UTC. Across DST
  * changes each date's reminder is one instant, resolved like the browser does
- * (zonedInstant), so it fires exactly once.
+ * (zonedInstant).
  */
 import type { ReminderSettings } from "../reminders";
 
 export type ServerReminder = Pick<ReminderSettings, "days" | "time" | "dayTimes" | "skipDate" | "snoozedUntil">;
 
 /**
- * Default cron interval. /api/cron/reminders must be called hourly with
- * `Authorization: Bearer <CRON_SECRET>` (see lib/push/reminderJob.ts for what
- * calls it).
+ * How late a reminder may still be sent. The job runs every 5 minutes (see
+ * lib/push/reminderJob.ts); the rest is time to catch up after missed or failed runs.
  */
 export const DEFAULT_WINDOW_MIN = 60;
 
@@ -127,8 +128,9 @@ function offsetAt(ms: number, tz: string): number {
 export function zonedInstant(date: string, minutes: number, tz: string): number {
   const [y, m, d] = date.split("-").map(Number);
   const asUtc = Date.UTC(y, m - 1, d) + minutes * 60_000;
-  const before = offsetAt(asUtc - 12 * 3_600_000, tz);
-  const after = offsetAt(asUtc + 12 * 3_600_000, tz);
+  // 15 hours is past any zone's offset (up to UTC+14), so these fall on either side of a change.
+  const before = offsetAt(asUtc - 15 * 3_600_000, tz);
+  const after = offsetAt(asUtc + 15 * 3_600_000, tz);
   const fits = (t: number) => {
     const lp = localParts(new Date(t), tz);
     return lp.date === date && lp.minutes === minutes;
@@ -144,7 +146,8 @@ export function shiftDate(date: string, n: number): string {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-export type DueReminder = { kind: "gym"; date: string } | { kind: "snooze" };
+/** `dueAt` (ISO) is the instant the reminder was due: the same in every run, whenever that run happens. */
+export type DueReminder = ({ kind: "gym"; date: string } | { kind: "snooze" }) & { dueAt: string };
 
 /**
  * The reminder time ("HH:MM") for `date`: its own time in `dateTimes` (planned
@@ -179,10 +182,8 @@ export function reminderDue(
   const snoozeMs = r.snoozedUntil ? Date.parse(r.snoozedUntil) : NaN;
   const snoozeDate = Number.isFinite(snoozeMs) ? localParts(new Date(snoozeMs), tz).date : null;
 
-  // A snooze ending in this window fires, unless its day is skipped.
-  if (Number.isFinite(snoozeMs) && nowMs - snoozeMs >= 0 && nowMs - snoozeMs < windowMs && snoozeDate !== r.skipDate) {
-    return { kind: "snooze" };
-  }
+  // A snooze ending in this window fires, unless its day is skipped or a later gym reminder is due too.
+  const snoozeDue = Number.isFinite(snoozeMs) && nowMs - snoozeMs >= 0 && nowMs - snoozeMs < windowMs && snoozeDate !== r.skipDate;
 
   const today = localParts(now, tz).date;
   // Today's reminder, or yesterday's when the window crosses midnight. Each
@@ -198,9 +199,10 @@ export function reminderDue(
     if (date === r.skipDate) continue;
     // An active snooze on the same day replaces reminders up to its end.
     if (snoozeDate === date && snoozeMs >= at && snoozeDate !== r.skipDate) continue;
-    return { kind: "gym", date };
+    if (snoozeDue && snoozeMs >= at) continue;
+    return { kind: "gym", date, dueAt: new Date(at).toISOString() };
   }
-  return null;
+  return snoozeDue ? { kind: "snooze", dueAt: new Date(snoozeMs).toISOString() } : null;
 }
 
 export type ReminderPayload = { title: string; body: string; url: string; tag: string; kind: "reminder" };

@@ -4,7 +4,6 @@ import { reminderDue, timeForDate, normalizeServerReminder } from "../schedule";
 import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import type { PushSub } from "../endpoint";
-import { noSends } from "./fakeStore";
 
 // Own reminder times: Wednesday 06:00, Thursday 17:00, everything else 18:00 (issue 37).
 // 2026-10-14 is a Wednesday. All times are UTC and the user's zone is UTC.
@@ -31,8 +30,8 @@ describe("timeForDate", () => {
 
 describe("reminderDue with weekday times", () => {
   it("Wednesday fires at 06:00, Thursday at 17:00, and neither at the default time", () => {
-    expect(reminderDue(weekday, [], at("2026-10-14T06:10:00Z"), "UTC")).toEqual({ kind: "gym", date: WED });
-    expect(reminderDue(weekday, [], at("2026-10-15T17:10:00Z"), "UTC")).toEqual({ kind: "gym", date: THU });
+    expect(reminderDue(weekday, [], at("2026-10-14T06:10:00Z"), "UTC")).toEqual({ kind: "gym", date: WED, dueAt: "2026-10-14T06:00:00.000Z" });
+    expect(reminderDue(weekday, [], at("2026-10-15T17:10:00Z"), "UTC")).toEqual({ kind: "gym", date: THU, dueAt: "2026-10-15T17:00:00.000Z" });
     expect(reminderDue(weekday, [], at("2026-10-14T18:10:00Z"), "UTC")).toBeNull();
     expect(reminderDue(weekday, [], at("2026-10-15T18:10:00Z"), "UTC")).toBeNull();
   });
@@ -50,12 +49,12 @@ describe("reminderDue with weekday times", () => {
   });
   it("a weekday time is honoured in another zone", () => {
     // 06:00 in Sydney (UTC+11 in October) is 19:00 UTC the day before.
-    expect(reminderDue(weekday, [], at("2026-10-13T19:10:00Z"), "Australia/Sydney")).toEqual({ kind: "gym", date: WED });
+    expect(reminderDue(weekday, [], at("2026-10-13T19:10:00Z"), "Australia/Sydney")).toEqual({ kind: "gym", date: WED, dueAt: "2026-10-13T19:00:00.000Z" });
     expect(reminderDue(weekday, [], at("2026-10-14T06:10:00Z"), "Australia/Sydney")).toBeNull();
   });
   it("without dayTimes everything is as before", () => {
     const old = { days: [3], time: "18:00" };
-    expect(reminderDue(old, [], at("2026-10-14T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: WED });
+    expect(reminderDue(old, [], at("2026-10-14T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: WED, dueAt: "2026-10-14T18:00:00.000Z" });
     expect(reminderDue(old, [], at("2026-10-14T06:10:00Z"), "UTC")).toBeNull();
   });
 });
@@ -64,16 +63,16 @@ describe("reminderDue with a time for one date", () => {
   it("a planned date's own time beats the weekday time", () => {
     const dt = { [WED]: "09:00" };
     expect(reminderDue(weekday, [WED], at("2026-10-14T06:10:00Z"), "UTC", 60, dt)).toBeNull();
-    expect(reminderDue(weekday, [WED], at("2026-10-14T09:10:00Z"), "UTC", 60, dt)).toEqual({ kind: "gym", date: WED });
+    expect(reminderDue(weekday, [WED], at("2026-10-14T09:10:00Z"), "UTC", 60, dt)).toEqual({ kind: "gym", date: WED, dueAt: "2026-10-14T09:00:00.000Z" });
   });
   it("only that date changes: the next Wednesday keeps its weekday time", () => {
     const dt = { [WED]: "09:00" };
-    expect(reminderDue(weekday, [WED], at("2026-10-21T06:10:00Z"), "UTC", 60, dt)).toEqual({ kind: "gym", date: "2026-10-21" });
+    expect(reminderDue(weekday, [WED], at("2026-10-21T06:10:00Z"), "UTC", 60, dt)).toEqual({ kind: "gym", date: "2026-10-21", dueAt: "2026-10-21T06:00:00.000Z" });
   });
   it("a marked date that is not a usual day uses the default, or its own time", () => {
     const only = { days: [] as number[], time: "18:00" };
-    expect(reminderDue(only, [FRI], at("2026-10-16T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: FRI });
-    expect(reminderDue(only, [FRI], at("2026-10-16T07:10:00Z"), "UTC", 60, { [FRI]: "07:00" })).toEqual({ kind: "gym", date: FRI });
+    expect(reminderDue(only, [FRI], at("2026-10-16T18:10:00Z"), "UTC")).toEqual({ kind: "gym", date: FRI, dueAt: "2026-10-16T18:00:00.000Z" });
+    expect(reminderDue(only, [FRI], at("2026-10-16T07:10:00Z"), "UTC", 60, { [FRI]: "07:00" })).toEqual({ kind: "gym", date: FRI, dueAt: "2026-10-16T07:00:00.000Z" });
     expect(reminderDue(only, [FRI], at("2026-10-16T18:10:00Z"), "UTC", 60, { [FRI]: "07:00" })).toBeNull();
   });
   it("a skipped date stays skipped even with its own time", () => {
@@ -84,9 +83,10 @@ describe("reminderDue with a time for one date", () => {
 describe("runReminderJob with their own times", () => {
   const SUB: PushSub = { endpoint: "https://fcm.googleapis.com/fcm/send/1", keys: { p256dh: "B" + "A".repeat(86), auth: "a".repeat(22) } };
   const store = (target: Partial<ReminderTarget>): ReminderStore => ({
-    ...noSends,
     loadTargets: async () => [{ userId: "u1", timezone: "UTC", reminders: weekday, gymDates: [], subscriptions: [SUB], ...target }],
     removeSubscription: async () => {},
+    claim: async () => true,
+    release: async () => {},
   });
   const sender = (sent: string[]): PushSender => async (_s, payload) => {
     sent.push(payload);
@@ -145,7 +145,7 @@ describe("supabaseReminderStore reads reminder_time", () => {
         };
       }
       chain.then = (ok: (v: unknown) => unknown) => {
-        if (table === "planned_days" && cols.includes("reminder_time")) return Promise.resolve({ data: null, error: { message: "column does not exist" } }).then(ok);
+        if (table === "planned_days" && cols.includes("reminder_time")) return Promise.resolve({ data: null, error: { code: "42703", message: "column does not exist" } }).then(ok);
         const rows: Record<string, unknown[]> = {
           push_subscriptions: [{ user_id: "u1", endpoint: SUBS.endpoint, keys: { p256dh: "B" + "A".repeat(86), auth: "a".repeat(22) } }],
           profiles: [{ id: "u1", timezone: "UTC", reminders: weekday }],

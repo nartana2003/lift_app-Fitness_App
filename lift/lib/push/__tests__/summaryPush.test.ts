@@ -1,8 +1,9 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { dayKey } from "../../progress";
 import { parsePeriod } from "../../summary";
 import type { PushSub } from "../endpoint";
-import { runReminderJob, type Claim, type ReminderStore, type ReminderTarget } from "../reminderJob";
+import { runReminderJob, supabaseReminderStore, type ReminderStore, type ReminderTarget } from "../reminderJob";
 import type { PushSender } from "../send";
 import { summariesDue, summaryPayload, SUMMARY_TTL_SEC } from "../summaryPush";
 
@@ -11,11 +12,11 @@ const kinds = (iso: string, tz = "UTC") => summariesDue(at(iso), tz).map((s) => 
 const SUNDAY = "2026-12-20";
 
 describe("summariesDue", () => {
-  it("weekly: Sunday from 20:00, for three hours, on no other day", () => {
+  it("weekly: Sunday from 20:00, for an hour, on no other day", () => {
     expect(kinds(`${SUNDAY}T19:59:59Z`)).toEqual([]);
     expect(kinds(`${SUNDAY}T20:00:00Z`)).toEqual(["week"]);
-    expect(kinds(`${SUNDAY}T22:59:59Z`)).toEqual(["week"]);
-    expect(kinds(`${SUNDAY}T23:00:00Z`)).toEqual([]);
+    expect(kinds(`${SUNDAY}T20:59:59Z`)).toEqual(["week"]);
+    expect(kinds(`${SUNDAY}T21:00:00Z`)).toEqual([]);
     for (const d of ["14", "15", "16", "17", "18", "19", "21"]) expect(kinds(`2026-12-${d}T20:01:00Z`), d).toEqual([]);
   });
 
@@ -32,11 +33,11 @@ describe("summariesDue", () => {
     expect(kinds(`${SUNDAY}T20:01:00Z`, "America/New_York")).toEqual([]);
     // Monday 01:01 UTC is Sunday 20:01 in New York.
     expect(summariesDue(at("2026-12-21T01:01:00Z"), "America/New_York")).toEqual([
-      { kind: "week", date: "2026-12-19", from: at("2026-12-14T05:00:00Z"), to: at("2026-12-21T05:00:00Z") },
+      { kind: "week", date: "2026-12-19", claimAt: "2026-12-20T20:00:00.000001Z", from: at("2026-12-14T05:00:00Z"), to: at("2026-12-21T05:00:00Z") },
     ]);
     // 30 April ends earlier in Auckland than in UTC.
     expect(summariesDue(at("2026-04-30T08:01:00Z"), "Pacific/Auckland")).toEqual([
-      { kind: "month", date: "2026-04-30", from: at("2026-03-31T11:00:00Z"), to: at("2026-04-30T12:00:00Z") },
+      { kind: "month", date: "2026-04-30", claimAt: "2026-04-30T20:00:00.000002Z", from: at("2026-03-31T11:00:00Z"), to: at("2026-04-30T12:00:00Z") },
     ]);
   });
 
@@ -71,93 +72,130 @@ describe("summaryPayload", () => {
   });
 });
 
-describe("runReminderJob: summaries and one send only", () => {
+describe("runReminderJob: summaries", () => {
   const sub = (n: number): PushSub => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: "B" + "A".repeat(86), auth: "a".repeat(22) } });
-  const NOW = at(`${SUNDAY}T20:01:00Z`);
+  const NOW = at(`${SUNDAY}T20:00:02Z`);
+  const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
 
-  /** A store that remembers sends like push_sends does; `workouts` are start times. */
-  function setup(o: { target?: Partial<ReminderTarget>; workouts?: string[]; claim?: () => Promise<Claim>; send?: PushSender } = {}) {
-    const claimed = new Set<string>();
+  /** A store that remembers claims like reminder_sends does; `workouts` are start times. */
+  function setup(o: { target?: Partial<ReminderTarget>; workouts?: string[]; store?: Partial<ReminderStore>; send?: PushSender } = {}) {
+    const claims = new Set<string>();
     const sent: { tag: string; ttl?: number; to: string }[] = [];
+    const target: ReminderTarget = { userId: "u1", timezone: "UTC", reminders: null, gymDates: [], subscriptions: [sub(1)], ...o.target };
+    const workouts = o.workouts ?? [`${SUNDAY}T09:00:00Z`];
     const store: ReminderStore = {
-      loadTargets: async () => [{ userId: "u1", timezone: "UTC", reminders: null, gymDates: [], subscriptions: [sub(1)], ...o.target }],
+      loadTargets: async () => [target],
       removeSubscription: async () => {},
-      claimSend: async (u, k) => {
-        if (o.claim) return o.claim();
-        const id = `${u} ${k}`;
-        if (claimed.has(id)) return "taken";
-        claimed.add(id);
-        return "new";
-      },
-      releaseSend: async (u, k) => void claimed.delete(`${u} ${k}`),
-      hasWorkout: async (_u, from, to) => (o.workouts ?? [`${SUNDAY}T09:00:00Z`]).some((w) => at(w) >= from && at(w) < to),
+      claim: async (u, k) => !claims.has(`${u} ${k}`) && !!claims.add(`${u} ${k}`),
+      release: async (u, k) => void claims.delete(`${u} ${k}`),
+      hasWorkout: async (_u, from, to) => workouts.some((w) => at(w) >= from && at(w) < to),
+      ...o.store,
     };
     const send: PushSender = async (s, p, ttl) => {
       const res = o.send ? await o.send(s, p, ttl) : { ok: true as const };
       if (res.ok) sent.push({ tag: JSON.parse(p).tag, ttl, to: s.endpoint });
       return res;
     };
-    return { sent, run: (now: Date = NOW) => runReminderJob(store, send, now) };
+    const run = (now: Date = NOW) => runReminderJob(store, send, now);
+    /** Every 5 minutes for three hours, like the timer. */
+    const evening = async (from: Date = NOW) => {
+      for (let m = 0; m < 180; m += 5) await run(new Date(from.getTime() + m * 60_000));
+    };
+    return { sent, target, workouts, run, evening, tags: () => sent.map((s) => s.tag) };
   }
 
-  it("sends the weekly summary to every device, once, however often the job runs", async () => {
-    const { sent, run } = setup({ target: { subscriptions: [sub(1), sub(2)] } });
+  it("the weekly summary goes to every device once, over a whole evening of overlapping runs", async () => {
+    const { sent, run, evening } = setup({ target: { subscriptions: [sub(1), sub(2)] } });
     await Promise.all([run(), run()]);
-    await run(at(`${SUNDAY}T21:01:00Z`));
+    await evening();
     expect(sent).toEqual([1, 2].map((n) => ({ tag: "lift-summary-week-2026-12-19", ttl: SUMMARY_TTL_SEC, to: sub(n).endpoint })));
   });
 
   it("nothing for a week or month without a workout", async () => {
-    const { sent, run } = setup({ workouts: ["2026-12-13T09:00:00Z", "2026-12-21T09:00:00Z"] });
-    expect(await run()).toMatchObject({ due: 0, sent: 0 });
+    const week = setup({ workouts: ["2026-12-13T09:00:00Z", "2026-12-21T09:00:00Z"] });
+    expect(await week.run()).toMatchObject({ due: 0, sent: 0 });
+    await week.evening();
     const month = setup({ workouts: ["2026-11-30T09:00:00Z"] });
-    await month.run(at("2026-12-31T20:01:00Z"));
-    expect([...sent, ...month.sent]).toEqual([]);
+    await month.evening(at("2026-12-31T20:00:00Z"));
+    expect([...week.sent, ...month.sent]).toEqual([]);
   });
 
-  it("sends both when a month ends on a Sunday, and the gym reminder of that hour", async () => {
-    const { sent, run } = setup({ workouts: ["2027-01-31T09:00:00Z"], target: { reminders: { days: [0], time: "20:00" } } });
-    expect(await run(at("2027-01-31T20:01:00Z"))).toMatchObject({ due: 3, sent: 3 });
-    expect(sent.map((s) => s.tag)).toEqual(["lift-reminder-2027-01-31", "lift-summary-week-2027-01-30", "lift-summary-month-2027-01-31"]);
+  it("the first workout of the week, finished just after 20:00, still gets its summary", async () => {
+    const { sent, workouts, run } = setup({ workouts: [] });
+    await run();
+    workouts.push(`${SUNDAY}T19:30:00Z`);
+    await run(minutes(20));
+    expect(sent).toHaveLength(1);
   });
 
-  it("nothing delivered: the next run tries again", async () => {
+  it("a month ending on a Sunday: both summaries and the 20:00 gym reminder, each once", async () => {
+    const { run, evening, tags } = setup({ workouts: ["2027-01-31T09:00:00Z"], target: { reminders: { days: [0], time: "20:00" } } });
+    expect(await run(at("2027-01-31T20:00:00Z"))).toMatchObject({ due: 3, sent: 3 });
+    await evening(at("2027-01-31T20:00:00Z"));
+    expect(tags()).toEqual(["lift-reminder-2027-01-31", "lift-summary-week-2027-01-30", "lift-summary-month-2027-01-31"]);
+  });
+
+  it("changing time zone that evening does not send it again", async () => {
+    const { sent, target, evening } = setup({ target: { timezone: "Europe/Berlin" } });
+    await evening(at(`${SUNDAY}T19:00:00Z`));
+    target.timezone = "America/New_York";
+    await evening(at("2026-12-21T01:00:00Z"));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("nothing delivered: a later run tries again, then stops", async () => {
     let up = false;
-    const { sent, run } = setup({ send: async () => (up ? { ok: true } : { ok: false, gone: false }) });
+    const { sent, run, evening } = setup({ send: async () => (up ? { ok: true } : { ok: false, gone: false }) });
     expect(await run()).toMatchObject({ sent: 0, failed: 1 });
     up = true;
-    await run(at(`${SUNDAY}T21:01:00Z`));
-    await run(at(`${SUNDAY}T22:01:00Z`));
+    await evening(minutes(5));
     expect(sent).toHaveLength(1);
   });
 
-  it("without the push_sends table reminders still go out, summaries wait", async () => {
-    for (const claim of [async (): Promise<Claim> => "unknown", async (): Promise<Claim> => Promise.reject(new Error("offline"))]) {
-      const { sent, run } = setup({ claim, target: { reminders: { days: [0], time: "20:00" } } });
-      expect(await run()).toMatchObject({ due: 1, sent: 1 });
-      expect(sent.map((s) => s.tag)).toEqual(["lift-reminder-2026-12-20"]);
-    }
+  it("a device reported gone by the reminder is not tried again for the summary", async () => {
+    const { run, tags } = setup({
+      target: { subscriptions: [sub(1), sub(2)], reminders: { days: [0], time: "20:00" } },
+      send: async (s) => (s.endpoint === sub(1).endpoint ? { ok: false, gone: true } : { ok: true }),
+    });
+    expect(await run()).toEqual({ users: 1, due: 2, sent: 2, failed: 1, removed: 1 });
+    expect(tags()).toEqual(["lift-reminder-2026-12-20", "lift-summary-week-2026-12-19"]);
   });
 
-  it("two schedulers in the same hour send a gym reminder once; one moved to later still comes", async () => {
-    const target = { reminders: { days: [0], time: "17:00" }, gymDates: [] as string[], dateTimes: {} as Record<string, string> };
-    const { sent, run } = setup({ target, workouts: [] });
-    await run(at(`${SUNDAY}T17:01:00Z`));
-    await run(at(`${SUNDAY}T17:40:00Z`));
-    expect(sent).toHaveLength(1);
-    target.dateTimes[SUNDAY] = "19:00";
-    await run(at(`${SUNDAY}T19:01:00Z`));
-    expect(sent).toHaveLength(2);
+  it("workouts that cannot be read do not stop the gym reminder", async () => {
+    const { run, tags } = setup({
+      target: { reminders: { days: [0], time: "20:00" } },
+      store: { hasWorkout: async () => Promise.reject(new Error("offline")) },
+    });
+    expect(await run()).toMatchObject({ due: 1, sent: 1, failed: 0 });
+    expect(tags()).toEqual(["lift-reminder-2026-12-20"]);
   });
 
-  it("a snooze is sent once, and a second snooze again", async () => {
-    const target = { reminders: { days: [], snoozedUntil: `${SUNDAY}T17:30:00Z` } };
-    const { sent, run } = setup({ target, workouts: [] });
-    await run(at(`${SUNDAY}T17:40:00Z`));
-    await run(at(`${SUNDAY}T18:01:00Z`));
-    expect(sent).toHaveLength(1);
-    target.reminders.snoozedUntil = `${SUNDAY}T18:30:00Z`;
-    await run(at(`${SUNDAY}T19:01:00Z`));
-    expect(sent).toHaveLength(2);
+  it("a summary that cannot be claimed is not sent", async () => {
+    const { sent, run } = setup({ store: { claim: async () => Promise.reject(new Error("offline")) } });
+    expect(await run()).toMatchObject({ due: 1, sent: 0, failed: 1 });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("supabaseReminderStore.hasWorkout", () => {
+  const store = (reply: { data: unknown; error: unknown }, calls: unknown[][] = []) => {
+    const q: Record<string, unknown> = { then: (ok: (r: unknown) => unknown) => Promise.resolve(reply).then(ok) };
+    for (const m of ["select", "eq", "not", "gte", "lt", "limit"]) q[m] = (...a: unknown[]) => (calls.push([m, ...a]), q);
+    return supabaseReminderStore({ from: (t: string) => (calls.push(["from", t]), q) } as unknown as SupabaseClient);
+  };
+  const from = at("2026-12-14T00:00:00Z");
+  const to = at("2026-12-21T00:00:00Z");
+
+  it("looks for one finished workout of the user in the period", async () => {
+    const calls: unknown[][] = [];
+    expect(await store({ data: [{ id: "w" }], error: null }, calls).hasWorkout!("u1", from, to)).toBe(true);
+    expect(calls).toEqual(
+      expect.arrayContaining([["from", "workouts"], ["eq", "user_id", "u1"], ["not", "ended_at", "is", null], ["gte", "started_at", from.toISOString()], ["lt", "started_at", to.toISOString()]]),
+    );
+    expect(await store({ data: [], error: null }).hasWorkout!("u1", from, to)).toBe(false);
+  });
+
+  it("throws when the workouts cannot be read", async () => {
+    await expect(store({ data: null, error: { code: "57014" } }).hasWorkout!("u1", from, to)).rejects.toThrow("workouts unavailable");
   });
 });

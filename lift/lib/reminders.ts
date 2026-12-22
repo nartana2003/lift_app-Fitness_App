@@ -5,10 +5,9 @@
  * nudged, plus the Skip today / Snooze choices. Saved on this device in
  * Dexie meta (so it is part of backups).
  *
- * Real push delivery needs a push subscription stored on the server and an
- * hourly cron job, which are not set up yet. Everything here is local only;
- * the pure helpers (nextReminder, reminderSummary) are what the server-side
- * job can reuse later.
+ * Push delivery is separate: lib/push/client.ts stores the subscription and
+ * these settings on the server, and lib/push/reminderJob.ts sends the pushes
+ * by the same rules as nextReminder.
  */
 
 import { useLiveQuery } from "dexie-react-hooks";

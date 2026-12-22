@@ -2,8 +2,8 @@ import { actionSigner, handleReminderCron, supabaseReminderStore } from "@/lib/p
 import { getPushSender } from "@/lib/push/send";
 import { supabaseAdmin } from "@/lib/supabase/server";
 
-// Gym-day reminder and summary pushes. Called hourly with `Authorization: Bearer <CRON_SECRET>`
-// by Supabase pg_cron (POST) and, as a backup, GitHub Actions (GET). See lib/push/reminderJob.ts.
+// Gym-day reminder and summary pushes. Called every 5 minutes by Supabase pg_cron with
+// `Authorization: Bearer <CRON_SECRET>`. See lib/push/reminderJob.ts.
 // Adds Skip today / Snooze buttons handled by /api/push/action.
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,3 @@ export async function GET(req: Request) {
     }),
   });
 }
-
-// Supabase calls with POST so that an app deployed before sends were recorded, which only has
-// GET, refuses it instead of sending twice (supabase/migrations/0011_push_schedule.sql).
-export const POST = GET;
