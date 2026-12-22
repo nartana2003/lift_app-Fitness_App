@@ -63,6 +63,11 @@ When creating or updating any prompt `.md` file, always follow these guidelines:
 3. Outline guardrails.
 4. When there is a workflow, write it as numbered steps.
 
+## Saving usage
+The user's 5-hour usage limit runs out fast, so keep usage low:
+- Small jobs (wording, spacing, labels, one-line fixes, small edits, git questions) are done directly in the main conversation. Do not start `builder`, `reviewer`, `qa` or `committer` for them, and the test rules in Rule 3 still apply. This overrides "do not write the code in the main conversation" below.
+- Use the cheapest model that fits: `sonnet` by default, `opus` only for risky or hard work. Suggest the user switch with `/model` when a task is simple.
+
 ## How to work on an issue or feature
 When asked to fix a GitHub issue or build a feature, do not write the code in the main conversation. Follow these steps:
 0. Batch related work. When several requests are queued, group those that touch the same screen, files or area into one builder run, one final gate, one review and one merge. Keep these safeguards so a batch stays safe:
