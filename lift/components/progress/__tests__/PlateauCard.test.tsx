@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import catalogueJson from "@/data/exercises.json";
 import { db } from "@/lib/offline/db";
 import { FATIGUE_ADVICE } from "@/lib/plateau";
-import { createRoutine, getRoutine } from "@/lib/routines";
+import { createRoutine, getRoutine, listRoutines } from "@/lib/routines";
 import type { Exercise } from "@/lib/exercises";
 import {
   FIX_KINDS as AI_FIX_KINDS,
@@ -217,6 +217,7 @@ describe("describeFix / appliedMessage", () => {
   it("says what was applied", () => {
     expect(appliedMessage(fix(), 2, "kg")).toBe("Updated 2 routines.");
     expect(appliedMessage(fix(), 0, "kg")).toBe("Saved. None of your routines has this lift yet.");
+    expect(appliedMessage(fix({ kind: "extra_set", extra_sets: 1 }), 0, "kg")).toBe("Saved. None of your routines has this lift with fewer than 6 sets.");
     expect(appliedMessage(fix({ kind: "deload", deload_percent: 60, deload_weight: null }), 0, "kg")).toMatch(/about 60% of your usual weight/);
   });
 });
@@ -240,7 +241,11 @@ describe("applyFixToRoutine", () => {
   it("changes only the stalled lift", () => {
     expect(applyFixToRoutine(list, BENCH, fix())).toEqual([{ ...list[0], target_reps: "8-12" }, list[1]]);
     expect(applyFixToRoutine(list, BENCH, fix({ kind: "extra_set", extra_sets: 2 }))![0].target_sets).toBe(5);
-    expect(applyFixToRoutine([{ ...list[0], target_sets: 9 }], BENCH, fix({ kind: "extra_set", extra_sets: 2 }))![0].target_sets).toBe(MAX_ROUTINE_SETS);
+    const from = (target_sets: number) => applyFixToRoutine([{ ...list[0], target_sets }], BENCH, fix({ kind: "extra_set", extra_sets: 2 }))![0].target_sets;
+    expect(MAX_ROUTINE_SETS).toBe(6);
+    expect(from(5)).toBe(MAX_ROUTINE_SETS);
+    // A routine with more keeps its own number: "add a set" never takes sets away.
+    expect(from(9)).toBe(9);
   });
 
   it("swaps keeping sets and reps, without duplicating", () => {
@@ -257,6 +262,15 @@ describe("applyFixToRoutine", () => {
 });
 
 describe("applyFix / loadFixBody (local store)", () => {
+  it("an extra set leaves a routine already at the most sets alone", async () => {
+    await createRoutine({ name: "Full", exercises: [{ exercise_id: BENCH, target_sets: MAX_ROUTINE_SETS, target_reps: "5" }] });
+    await createRoutine({ name: "Room", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "5" }] });
+    await db.outbox.clear();
+    expect(await applyFix(BENCH, fix({ kind: "extra_set", extra_sets: 1 }), "h")).toBe(1);
+    expect((await listRoutines()).map((r) => [r.name, r.exercises[0].target_sets]).sort()).toEqual([["Full", 6], ["Room", 4]]);
+    expect((await db.outbox.toArray()).filter((i) => i.table === "routines")).toHaveLength(1);
+  });
+
   it("updates routines with the lift and records the fix", async () => {
     const id = await createRoutine({ name: "Push", exercises: [{ exercise_id: BENCH, target_sets: 3, target_reps: "3-5" }] });
     await createRoutine({ name: "Legs", exercises: [{ exercise_id: "Squat" }] });

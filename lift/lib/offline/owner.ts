@@ -74,6 +74,8 @@ export const ACCOUNT_META_KEYS = [
   "renames",
   "plateau_fix_applied",
   "plateau_dismissed",
+  "stall_undo",
+  "summary_seen",
   "split",
   "split_undo",
   "goals",

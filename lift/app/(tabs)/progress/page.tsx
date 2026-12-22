@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import { PageHeader } from "@/components/PageHeader";
+import { SummaryCard } from "@/components/progress/SummaryCard";
 import { VolumeChart } from "@/components/progress/VolumeChart";
 import { MonthCalendar } from "@/components/progress/MonthCalendar";
 import { PeriodCard } from "@/components/progress/PeriodCard";
@@ -52,6 +53,7 @@ function ProgressInner() {
 
       {tab === "progress" && workouts && (
         <div className="space-y-3">
+          <SummaryCard workouts={workouts} weekStart={weekStart} />
           <VolumeChart workouts={workouts} unit={unit} weekStart={weekStart} />
           <MonthCalendar workouts={workouts} unit={unit} weekStart={weekStart} />
           <PeriodCard workouts={workouts} unit={unit} weekStart={weekStart} mode={period} onModeChange={setPeriod} />
