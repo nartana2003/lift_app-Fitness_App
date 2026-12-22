@@ -171,7 +171,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
       )}
 
       <p className="text-xs text-muted mb-1">Tap a muscle to see past weeks</p>
-      <ul className="space-y-0.5">
+      <ul>
         {rows.map((r) => (
           <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} onOpen={() => setHistory(r.muscle)} />
         ))}
@@ -188,9 +188,16 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
           ) : shown.noSessionsLeft ? (
             <p className="text-xs text-muted">No training days are left this week to add sets to.</p>
           ) : emptyWeek ? (
-            <Link href="/" className="inline-flex min-h-11 items-center text-xs text-muted underline">
-              Plan your week first
-            </Link>
+            <>
+              <p className="text-xs text-muted">Plan this week&apos;s workouts and Catch up will fit the missing sets into them.</p>
+              <Link href="/" className="btn-primary w-full py-2.5 text-sm mt-2">
+                <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="2" />
+                  <path d="M16 3v4M8 3v4M3 10h18" />
+                </svg>
+                Plan your week
+              </Link>
+            </>
           ) : (
             <CatchUpPlan
               key={addingKey ?? shown.trainingDays.join()}
@@ -279,7 +286,7 @@ function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: 
   const aheadPct = (ahead / target) * 100;
   return (
     <li>
-      <button type="button" onClick={onOpen} aria-label={`${row.muscle} history`} className="flex w-[calc(100%+1rem)] min-h-11 items-center gap-2 rounded-xl px-2 -mx-2 text-sm text-left active:bg-surface-2">
+      <button type="button" onClick={onOpen} aria-label={`${row.muscle} history`} className="flex w-full h-7 items-center gap-2 rounded-lg text-sm text-left active:bg-surface-2">
         <span className="w-28 shrink-0 truncate">
           {row.muscle}
           {focus && <span className="text-muted"> ★</span>}
@@ -297,9 +304,6 @@ function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: 
         <span className="w-14 text-right text-xs text-muted tabular-nums">
           {fmtSets(row.done)}/{row.target}
         </span>
-        <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
       </button>
     </li>
   );

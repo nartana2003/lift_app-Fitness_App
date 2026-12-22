@@ -28,9 +28,13 @@ test("detail page lists secondary muscles and Progress credits them half a set",
         r.onsuccess = () => resolve(r.result);
         r.onerror = () => reject(r.error);
       });
-      const start = new Date(Date.now() - 3600e3);
+      // An hour ago, but never before midnight: in the first hour of a Monday an hour ago is last week.
+      const now = Date.now();
+      const midnight = new Date(now).setHours(0, 0, 0, 0);
+      const start = new Date(Math.max(now - 3600e3, midnight));
+      const end = new Date(Math.min(start.getTime() + 2400e3, now));
       const tx = db.transaction(["workouts", "workout_exercises", "sets"], "readwrite");
-      tx.objectStore("workouts").put({ id: "e2e-sec-w", started_at: start.toISOString(), ended_at: new Date(start.getTime() + 2400e3).toISOString(), notes: null, routine_id: null });
+      tx.objectStore("workouts").put({ id: "e2e-sec-w", started_at: start.toISOString(), ended_at: end.toISOString(), notes: null, routine_id: null });
       [bench, situp].forEach((ex, p) => {
         tx.objectStore("workout_exercises").put({ id: `e2e-sec-we${p}`, workout_id: "e2e-sec-w", exercise_id: ex, position: p });
         for (let i = 0; i < 3; i++)

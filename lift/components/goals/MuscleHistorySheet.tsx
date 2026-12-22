@@ -8,11 +8,11 @@ import { RANGES, type RangeKey, type WorkoutLite } from "@/lib/progress";
 
 // Same ranges as the other Progress charts, without "All time".
 const SHEET_RANGES = RANGES.filter((r) => r.weeks > 0);
-const LIST_WEEKS = 5;
 
-const W = 335;
-const H = 168;
-const PAD = { l: 24, r: 36, t: 12, b: 22 };
+// A short chart: no y axis, just the bars, a baseline and the goal line.
+const W = 343;
+const H = 110;
+const PAD = { x: 4, t: 14, b: 18 };
 
 /** Bottom sheet with one muscle's sets per week against its weekly goal, opened from the Weekly goals card. */
 export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStart, muscleOf, onClose }: {
@@ -38,18 +38,15 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
   }, [onClose]);
 
   const n = h.weeks.length;
-  const top = Math.max(target, ...h.weeks.map((w) => w.sets + w.planned));
-  const step = top > 20 ? 10 : 5;
-  const max = Math.max(step, Math.ceil(top / step) * step);
-  const cw = W - PAD.l - PAD.r;
+  // Headroom above the tallest bar or the goal, so the goal label never sits on the top edge.
+  const max = Math.max(1, target, ...h.weeks.map((w) => w.sets + w.planned)) * 1.15;
+  const cw = W - 2 * PAD.x;
   const ch = H - PAD.t - PAD.b;
   const bw = cw / n;
-  const barW = Math.min(bw * 0.62, 28);
+  const barW = Math.min(bw * 0.6, 16);
   const y = (v: number) => PAD.t + ch - (v / max) * ch;
-  const ticks = Array.from({ length: max / step + 1 }, (_, i) => i * step);
-  const every = Math.ceil(n / 6);
+  const every = Math.ceil(n / 5);
   const shown = h.weeks[picked ?? n - 1];
-  const list = h.weeks.filter((w) => !w.current).slice(-LIST_WEEKS).reverse();
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center" onClick={onClose}>
@@ -66,13 +63,22 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
           </button>
         </div>
 
-        <select className="field w-auto py-1.5 text-sm mt-3" aria-label="Range" value={range} onChange={(e) => { setRange(e.target.value as RangeKey); setPicked(null); }}>
+        <div role="group" aria-label="Range" className="flex rounded-[10px] bg-surface-2 p-0.5 mt-3">
           {SHEET_RANGES.map((r) => (
-            <option key={r.key} value={r.key}>{r.label}</option>
+            <button
+              key={r.key}
+              type="button"
+              aria-label={r.label}
+              aria-pressed={range === r.key}
+              onClick={() => { setRange(r.key); setPicked(null); }}
+              className={`flex-1 rounded-lg py-1.5 text-xs ${range === r.key ? "bg-surface text-text font-semibold shadow-sm" : "text-muted"}`}
+            >
+              {r.key.toUpperCase()}
+            </button>
           ))}
-        </select>
+        </div>
 
-        <div className="grid grid-cols-3 gap-2 my-3">
+        <div className="flex gap-4 my-3">
           <Stat value={h.past ? `${h.hit} of ${h.past}` : "-"} label="weeks hit" />
           <Stat value={h.past ? fmtSets(Math.round(h.avg * 10) / 10) : "-"} label="avg sets" />
           <Stat value={fmtSets(h.thisWeek)} extra={h.thisWeekPlanned > 0 ? `+${fmtSets(h.thisWeekPlanned)}` : undefined} label="this week" />
@@ -88,56 +94,32 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
               <rect width="2" height="5" className="fill-muted" />
             </pattern>
           </defs>
-          {ticks.map((v) => (
-            <g key={v}>
-              <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} className="stroke-border" strokeWidth={1} />
-              <text x={PAD.l - 6} y={y(v) + 3.5} fontSize={10} textAnchor="end" className="fill-muted">{v}</text>
-            </g>
-          ))}
+          <line x1={PAD.x} x2={W - PAD.x} y1={y(0)} y2={y(0)} className="stroke-border" strokeWidth={1} />
           {h.weeks.map((w, i) => {
-            const x = PAD.l + i * bw + (bw - barW) / 2;
+            const x = PAD.x + i * bw + (bw - barW) / 2;
             const label = `${w.range}: ${fmtSets(w.sets)} sets${w.planned > 0 ? `, ${fmtSets(w.planned)} planned` : ""}${w.current ? "" : w.met ? ", met" : ", missed"}`;
             const sel = (picked ?? n - 1) === i;
+            // An empty week keeps a short faint stub so it still reads as a week.
+            const bar = Math.max(2, y(0) - y(w.sets));
             return (
-              <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
+              <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} aria-pressed={sel} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
                 <title>{label}</title>
-                <rect x={PAD.l + i * bw} y={PAD.t} width={bw} height={ch} fill="transparent" />
+                <rect x={PAD.x + i * bw} y={PAD.t} width={bw} height={ch} fill="transparent" />
                 {w.planned > 0 && <rect x={x} y={y(w.sets + w.planned)} width={barW} height={Math.max(0, y(w.sets) - y(w.sets + w.planned))} fill="url(#mh-hatch)" className="stroke-muted" strokeWidth={1} />}
-                <rect x={x} y={y(w.sets)} width={barW} height={Math.max(0, y(0) - y(w.sets))} rx={2} className={!w.current && w.met ? "fill-accent" : "fill-muted"} />
-                {sel && <rect x={x - 1} y={y(w.sets + w.planned) - 1} width={barW + 2} height={y(0) - y(w.sets + w.planned) + 2} rx={3} fill="none" className="stroke-text" strokeWidth={1} />}
+                <rect x={x} y={y(0) - bar} width={barW} height={bar} rx={2} className={!w.current && w.met ? "fill-accent" : "fill-muted"} opacity={w.sets > 0 ? 1 : 0.35} />
+                {sel && <rect x={x - 1.5} y={Math.min(y(0) - bar, y(w.sets + w.planned)) - 1.5} width={barW + 3} height={y(0) - Math.min(y(0) - bar, y(w.sets + w.planned)) + 3} rx={3} fill="none" className="stroke-text" strokeWidth={1} />}
                 {(i % every === (n - 1) % every) && (
-                  <text x={x + barW / 2} y={H - 6} fontSize={9.5} textAnchor="middle" className={w.current ? "fill-text" : "fill-muted"} fontWeight={w.current ? 600 : 400}>
+                  <text x={w.current ? x + barW : x + barW / 2} y={H - 4} fontSize={9.5} textAnchor={w.current ? "end" : "middle"} className={w.current ? "fill-text" : "fill-muted"} fontWeight={w.current ? 600 : 400}>
                     {w.current ? "This wk" : dayMonth(w.start)}
                   </text>
                 )}
               </g>
             );
           })}
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} className="stroke-text" strokeWidth={1.5} strokeDasharray="5 4" />
-          <text x={W - PAD.r + 4} y={y(target) + 3.5} fontSize={10} fontWeight={600} className="fill-text">Goal {fmtSets(target)}</text>
+          <line x1={PAD.x} x2={W - PAD.x} y1={y(target)} y2={y(target)} className="stroke-text" strokeWidth={1.2} strokeDasharray="4 4" />
+          <text x={W - PAD.x} y={y(target) - 4} fontSize={10} fontWeight={600} textAnchor="end" className="fill-text">Goal {fmtSets(target)}</text>
         </svg>
-
-        <p aria-label="Key" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted mt-2">
-          <Swatch className="bg-accent" label="Met" />
-          <Swatch className="bg-muted" label="Missed" />
-          <Swatch className="bg-surface-2 border border-muted" label="Planned" hatch />
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="inline-block w-4 border-t-[1.5px] border-dashed border-text" />
-            Goal
-          </span>
-        </p>
-
-        {list.length > 0 && (
-          <ul aria-label="Recent weeks" className="mt-3">
-            {list.map((w) => (
-              <li key={w.start.getTime()} className="flex items-center text-[13px] py-2 border-t border-border">
-                <span className="flex-1">{w.range}</span>
-                <span className="w-16 text-right tabular-nums">{fmtSets(w.sets)} sets</span>
-                <span className={`w-20 text-right text-xs ${w.met ? "font-semibold" : "text-muted"}`}>{w.met ? "Met" : `${fmtSets(target - w.sets)} short`}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="text-xs text-muted mt-2">Black weeks hit the goal, grey missed, striped is planned.</p>
       </div>
     </div>
   );
@@ -145,23 +127,12 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
 
 function Stat({ value, extra, label }: { value: string; extra?: string; label: string }) {
   return (
-    <div className="rounded-xl bg-surface-2 px-2.5 py-2">
-      <b className="block text-lg font-bold tabular-nums">
+    <div>
+      <b className="block text-base font-bold tabular-nums">
         {value}
-        {extra && <span className="text-[13px] font-medium text-muted"> {extra}</span>}
+        {extra && <span className="text-xs font-medium text-muted"> {extra}</span>}
       </b>
       <span className="text-xs text-muted">{label}</span>
     </div>
-  );
-}
-
-const HATCH = { backgroundImage: "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px)" };
-
-function Swatch({ className, label, hatch }: { className: string; label: string; hatch?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span aria-hidden className={`inline-block size-3 rounded-[3px] ${className}`} style={hatch ? HATCH : undefined} />
-      {label}
-    </span>
   );
 }
