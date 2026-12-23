@@ -83,15 +83,15 @@ describe("Weekly summary", () => {
     await log(dec(16), { [SQUAT]: [11, 8, 80] });
   });
 
-  it("opens the last finished week: days, banner, totals, wins and muscle lists", async () => {
+  it("opens the last finished week: days, totals, wins and muscle lists", async () => {
     open();
     expect(await screen.findByRole("heading", { name: "14-20 Dec 2026" })).toBeInTheDocument();
     const days = screen.getByRole("list", { name: "Days trained" });
     expect(within(days).getAllByRole("listitem").map((d) => d.getAttribute("aria-label"))).toEqual([
       "Monday: trained", "Tuesday: no workout", "Wednesday: trained", "Thursday: no workout", "Friday: no workout", "Saturday: no workout", "Sunday: no workout",
     ]);
-    expect(await screen.findByText("You got stronger")).toBeInTheDocument();
-    expect(screen.getByText("2 records")).toBeInTheDocument();
+    expect(await card("Wins")).toBeInTheDocument();
+    expect(screen.queryByText("You got stronger")).toBeNull();
     const totals = screen.getByRole("region", { name: "Totals" });
     expect(totals).toHaveTextContent("2workouts ▲ 1");
     expect(totals).toHaveTextContent("2h 0mtime ▲ 1h 0m");
@@ -133,7 +133,7 @@ describe("Weekly summary", () => {
     expect(screen.getByRole("button", { name: "Previous week" })).toBeDisabled();
     // The first week has nothing to compare with, and nothing to beat.
     expect(screen.queryByText(/Compared with/)).toBeNull();
-    expect(screen.queryByText("You got stronger")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Wins" })).toBeNull();
   });
 
   it("the running week says what is still to do and compares the same stretch of last week", async () => {
@@ -158,9 +158,10 @@ describe("Weekly summary", () => {
 
   it("a workout added later updates the summary", async () => {
     open();
-    await screen.findByText("2 records");
+    const wins = await card("Wins");
+    expect(within(wins).getAllByText("Record:")).toHaveLength(2);
     await act(() => log(dec(18), { [ROW]: [3, 10, 60] }));
-    expect(await screen.findByText("3 records")).toBeInTheDocument();
+    await waitFor(() => expect(within(wins).getAllByText("Record:")).toHaveLength(3));
   });
 });
 
@@ -174,8 +175,9 @@ describe("Monthly summary and Past", () => {
   it("shows the running month with averages over its finished weeks", async () => {
     open("?view=month&date=2026-12-01");
     expect(await screen.findByRole("heading", { name: "December 2026" })).toBeInTheDocument();
-    expect(await screen.findByText("Strong month")).toBeInTheDocument();
-    expect(screen.getByText("1 record")).toBeInTheDocument();
+    expect(await card("Biggest wins")).toBeInTheDocument();
+    expect(screen.queryByText("Strong month")).toBeNull();
+    expect(within(await card("Biggest wins")).getAllByText("Record:")).toHaveLength(1);
     expect(screen.getByText("Compared with this point in November")).toBeInTheDocument();
     expect(await card("Biggest wins")).toHaveTextContent("+5 kg");
     expect(screen.queryByRole("list", { name: "Days trained" })).toBeNull();
