@@ -97,8 +97,8 @@ test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", 
 
   await expect(page.getByRole("heading", { name: "14-20 Dec 2026" })).toBeVisible();
   await expect(page.getByRole("listitem", { name: /: trained$/ })).toHaveCount(3);
-  await expect(page.getByText("You got stronger")).toBeVisible();
-  await expect(page.getByText("3 records")).toBeVisible();
+  await expect(section(page, "Wins").getByText("Record:")).toHaveCount(3);
+  await expect(page.getByText("You got stronger")).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals" });
   await expect(totals).toContainText("workouts same");
   await expect(totals).toContainText("time ▲ 10m");
@@ -124,7 +124,7 @@ test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", 
   // Arrows: back a week, then on to the running week, which is empty and the last one.
   await page.getByRole("button", { name: "Previous week" }).click();
   await expect(page.getByRole("heading", { name: "7-13 Dec 2026" })).toBeVisible();
-  await expect(page.getByText("You got stronger")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Wins" })).toHaveCount(0);
   await page.getByRole("button", { name: "Next week" }).click();
   await page.getByRole("button", { name: "Next week" }).click();
   await expect(page.getByText("No workouts yet this week.")).toBeVisible();
@@ -156,7 +156,7 @@ test("monthly summary: biggest wins, muscle targets and the arrows", async ({ pa
   await expect(page.getByRole("heading", { name: "November 2026" })).toBeVisible();
   await page.getByRole("button", { name: "Next month" }).click();
   await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
-  await expect(page.getByText("Strong month")).toBeVisible();
+  await expect(page.getByText("Strong month")).toHaveCount(0);
   await expect(page.getByText("Compared with this point in November")).toBeVisible();
   await expect(section(page, "Biggest wins").getByText("+2.5 kg", { exact: true })).toBeVisible();
   const targets = section(page, "Muscle targets");
@@ -219,12 +219,12 @@ test("the links in the weekly and monthly notifications open the summary they an
     await page.clock.setFixedTime(new Date(now));
     await page.goto("/progress/summary?view=week&date=2026-12-19");
     await expect(page.getByRole("heading", { name: "14-20 Dec 2026" })).toBeVisible();
-    await expect(page.getByText("You got stronger")).toBeVisible();
+    await expect(section(page, "Wins")).toBeVisible();
   }
   await page.clock.setFixedTime(new Date("2026-12-31T20:05:00"));
   await page.goto("/progress/summary?view=month&date=2026-12-31");
   await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
-  await expect(page.getByText("Strong month")).toBeVisible();
+  await expect(section(page, "Biggest wins")).toBeVisible();
 });
 
 test("both screens fit a phone", async ({ page }) => {

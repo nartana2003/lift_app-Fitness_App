@@ -80,7 +80,6 @@ export function SummaryView({
 
   const first = firstWorkout(workouts);
   const hasPrev = !!first && startTime > periodStart(kind, first, weekStart).getTime();
-  const records = s.wins.filter((w) => w.record).length;
   const { change } = s;
   const primary = s.muscles.filter((m) => m.primary);
   const secondary = s.muscles.filter((m) => !m.primary);
@@ -119,14 +118,6 @@ export function SummaryView({
         // The muscles come from the exercise list, so wait for it instead of showing none.
         !loading && (
           <>
-            {records > 0 && (
-              <section className="flex items-center gap-3 rounded-[14px] bg-accent px-3.5 py-2.5 text-accent-ink">
-                <TrophyIcon className="size-[30px] shrink-0" />
-                <p className="flex-1 text-[17px] font-bold">{kind === "week" ? "You got stronger" : "Strong month"}</p>
-                <p className="text-[13px] opacity-75">{count(records, "record")}</p>
-              </section>
-            )}
-
             <section className="card px-3 py-2" aria-label="Totals">
               <div className="grid grid-cols-3 gap-2 text-center">
                 <Stat value={String(change.sessions.current)} label={change.sessions.current === 1 ? "workout" : "workouts"} diff={change.sessions.diff} fmt={String} compare={!change.first} />
