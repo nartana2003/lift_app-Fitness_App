@@ -85,8 +85,9 @@ test("weekly summary: from Progress, wins, muscle lists and past weeks", async (
   await expect(section(page, "Wins").getByText("Record:")).toHaveCount(3);
   await expect(page.getByText("You got stronger")).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals" });
-  await expect(totals).toContainText("workouts same");
-  await expect(totals).toContainText("time ▲ 10m");
+  await expect(totals).toContainText("3workouts");
+  await expect(totals).toContainText("3h 10mtime");
+  await expect(totals).not.toContainText("▲");
   const wins = section(page, "Wins");
   for (const t of ["+2.5 kg", "+2 reps", "+640 kg total", "+1 rep"]) await expect(wins.getByText(t, { exact: true })).toBeVisible();
 
@@ -128,7 +129,7 @@ test("monthly summary: wins, muscle lists and the arrows", async ({ page }) => {
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
   await page.getByRole("link", { name: /Summary/ }).click();
-  await page.getByRole("button", { name: "Month" }).click();
+  await page.getByRole("button", { name: "Month", exact: true }).click();
   // December is still running, so the last finished month opens.
   await expect(page.getByRole("heading", { name: "November 2026" })).toBeVisible();
   await page.getByRole("button", { name: "Next month" }).click();
