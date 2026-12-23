@@ -98,9 +98,26 @@ describe("Weekly summary", () => {
     expect(totals).toHaveTextContent("10,390kg ▲ 5,815");
     expect(totals).toHaveTextContent("Compared with the week before");
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
-    expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11 sets");
-    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5 sets");
+    expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
+    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5/11 sets");
     expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Quads, Chest, Back\. Secondary: / })).toBeInTheDocument();
+  });
+
+  it("shows each muscle's sets against its weekly target, black when met and grey when short", async () => {
+    open();
+    const primary = await card("Primary muscles");
+    const bars = within(primary).getAllByTestId("sets-target");
+    expect(bars.map((b) => b.textContent)).toEqual(["11/11 sets", "4/11 sets", "3/11 sets"]);
+    expect(bars.map((b) => b.getAttribute("data-met"))).toEqual(["true", "false", "false"]);
+    // Still biggest first, as before.
+    expect(primary.textContent).toMatch(/Quads.*Chest.*Back/);
+  });
+
+  it("keeps plain set bars on the monthly summary", async () => {
+    open("?view=month");
+    const primary = await card("Primary muscles");
+    expect(within(primary).queryByTestId("sets-target")).toBeNull();
+    expect(primary).toHaveTextContent(/\d sets?/);
   });
 
   it("lists three missed muscles, then the rest, and opens Muscles Hit", async () => {
@@ -371,7 +388,7 @@ describe("SummaryCard on Progress", () => {
     const first = await renderCard();
     const link = screen.getByRole("link", { name: /Weekly summary/ });
     expect(link).toHaveAttribute("href", "/progress/summary");
-    await waitFor(() => expect(link).toHaveTextContent("Weekly summaryNew14-20 Dec 20261 workout, 1 record. 1 of 16 muscles on target."));
+    await waitFor(() => expect(link).toHaveTextContent("Weekly summaryNew14-20 Dec 2026"));
     expect(screen.getByRole("link", { name: /Monthly summary/ })).toHaveAttribute("href", "/progress/summary?view=month");
     first.unmount();
 

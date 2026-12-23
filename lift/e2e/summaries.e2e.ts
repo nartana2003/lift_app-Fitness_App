@@ -92,7 +92,7 @@ test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", 
   const card = page.getByRole("link", { name: /Weekly summary/ });
   await expect(card).toContainText("New");
   await expect(card).toContainText("14-20 Dec 2026");
-  await expect(card).toContainText("3 workouts, 3 records.");
+  await expect(card).not.toContainText("records");
   await card.click();
 
   await expect(page.getByRole("heading", { name: "14-20 Dec 2026" })).toBeVisible();
@@ -119,6 +119,7 @@ test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", 
   await expect(missed.getByTestId("target-row")).toHaveCount(short);
 
   await expect(section(page, "Primary muscles")).toContainText("9,020 kg");
+  await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toContainText(/^\d+\/\d+ sets$/);
   await expect(section(page, "Secondary muscles")).toContainText("Triceps");
 
   // Arrows: back a week, then on to the running week, which is empty and the last one.
