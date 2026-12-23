@@ -142,7 +142,7 @@ describe("marking gym days", () => {
     fireEvent.click(dayButton(SAT));
     fireEvent.click(await screen.findByRole("button", { name: "Remove from plan" }));
     await waitFor(async () => expect(await getDay(SAT)).toBeUndefined());
-    expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove from plan" })).toBeNull());
     await waitFor(() => expect(dayButton(SAT)).not.toHaveClass("bg-accent"));
     const ops = (await db.outbox.toArray()).filter((o) => o.table === "planned_days").map((o) => o.op);
     expect(ops).toEqual(["upsert", "delete"]);

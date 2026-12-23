@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { deleteRoutine } from "@/lib/routines";
+import { deleteRoutine, duplicateRoutine } from "@/lib/routines";
 import { toggleFavorite, useFavorites } from "@/lib/favorites";
 import { confirmDialog, type ConfirmOptions } from "@/components/ConfirmDialog";
 
@@ -65,8 +65,15 @@ export function RoutineMenu({ id, name }: { id: string; name: string }) {
             >
               Delete routine
             </button>
-            <button type="button" className="btn-ghost w-full" onClick={() => setOpen(false)}>
-              Cancel
+            <button
+              type="button"
+              className="btn-ghost w-full"
+              onClick={async () => {
+                await duplicateRoutine(id);
+                setOpen(false);
+              }}
+            >
+              Duplicate
             </button>
           </div>
         </div>
