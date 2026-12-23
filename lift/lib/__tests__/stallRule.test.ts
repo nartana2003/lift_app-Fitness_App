@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { suggest, type LoggedSession, type RepRange } from "../overload";
 import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "../plateau";
-import { fixInProgress, followsWorkout, repTargetFor, workoutShowsStall } from "../stallRule";
+import { fixInProgress, followsWorkout, repTargetFor, stallLabel, workoutAdvice, workoutShowsStall } from "../stallRule";
 
 const NOW = new Date("2026-10-15T12:00:00Z");
 const ago = (days: number) => new Date(NOW.getTime() - days * 864e5).toISOString();
@@ -114,5 +114,45 @@ describe("suggestion reasons with a weight format", () => {
     expect(say([session(3, 8, 80, 0)], lb)).toBe("Little left in the tank at 160u. Ease to 155u.");
     expect(say([session(3, 10, 80, 4)], lb)).toBe("Reps to spare at 160u. Go up to 165u.");
     expect(say([session(9, 10, 80), session(6, 9, 80), session(3, 8, 80)], lb)).toBe("Estimated strength fell 3 sessions in a row. Drop to 150u and rebuild.");
+  });
+});
+
+describe("workoutAdvice: the box on the workout and on the summaries", () => {
+  /** Newest first, as both screens pass the sessions. */
+  const advise = (history: LoggedSession[], over: Partial<Parameters<typeof workoutAdvice>[0]> = {}) =>
+    workoutAdvice({ exerciseId: "lift", sessions: [...history].reverse(), range, equipment: "Barbell", muscles: ["Chest"], highLoad: null, suggestions: true, applied: undefined, dismissed: undefined, next: null, now: NOW, ...over });
+
+  it("is the regular suggestion, or the stall advice when it would only repeat the weight", () => {
+    expect(advise(flat(7, 80))).toMatchObject({ suggestion: { sets: 3, reps: 8, weight: 75 }, stall: null });
+    const { suggestion, stall } = advise(flat(10, 80));
+    expect(suggestion).toMatchObject({ reps: 11, weight: 80 });
+    expect(stall).toMatchObject({ weeks: 4 });
+    expect(stallLabel(stall!)).toBe("Stalled for 4 weeks");
+  });
+
+  it("a hidden lift or a fix applied lately keeps the suggestion", () => {
+    expect(advise(flat(10, 80), { dismissed: ["lift"] }).stall).toBeNull();
+    expect(advise(flat(10, 80), { applied: { lift: { applied_at: ago(5), until: ago(-10) } } }).stall).toBeNull();
+  });
+
+  it("has nothing with no history or with suggestions off", () => {
+    expect(advise([])).toEqual({ suggestion: null, stall: null });
+    expect(advise(flat(10, 80), { suggestions: false })).toEqual({ suggestion: null, stall: null });
+  });
+
+  it("a running lighter week wins over the regular suggestion and the stall, even with suggestions off", () => {
+    const applied = { lift: { kind: "deload", headline: "h", applied_at: ago(1), until: ago(-6), deload_percent: 60, deload_weight: 50 } };
+    expect(advise(flat(10, 80), { applied, suggestions: false })).toMatchObject({ suggestion: { sets: 3, reps: 8, weight: 50 }, stall: null });
+  });
+
+  it("a target set with Use wins over everything", () => {
+    const next = { sets: 4, reps: 6, weight: 70, reason: "r" };
+    const applied = { lift: { kind: "deload", headline: "h", applied_at: ago(1), until: ago(-6), deload_percent: 60 } };
+    expect(advise(flat(10, 80), { next, applied, suggestions: false })).toEqual({ suggestion: next, stall: null });
+    expect(advise([], { next })).toEqual({ suggestion: next, stall: null });
+  });
+
+  it("names effort rising at the same weight", () => {
+    expect(stallLabel({ advice: FATIGUE_ADVICE, weeks: 2 } as Plateau)).toBe("Getting harder");
   });
 });

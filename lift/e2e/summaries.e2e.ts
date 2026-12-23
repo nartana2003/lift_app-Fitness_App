@@ -70,26 +70,11 @@ async function seed(page: Page) {
 
 const section = (page: Page, title: string) => page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
 
-/** Sets x reps of the press in each routine, as stored. */
-const stored = (page: Page) =>
-  page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const r = indexedDB.open("lift");
-      r.onsuccess = () => resolve(r.result);
-    });
-    const rows = await new Promise<{ routine_id: string; target_sets: number; target_reps: string }[]>((resolve) => {
-      const q = db.transaction("routine_exercises").objectStore("routine_exercises").getAll();
-      q.onsuccess = () => resolve(q.result);
-    });
-    db.close();
-    return rows.map((r) => `${r.routine_id} ${r.target_sets} x ${r.target_reps}`).sort();
-  });
-
-test("weekly summary: from Progress, wins, muscle targets and past weeks", async ({ page }) => {
+test("weekly summary: from Progress, wins, muscle lists and past weeks", async ({ page }) => {
   await seed(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
-  const card = page.getByRole("link", { name: /Weekly summary/ });
+  const card = page.getByRole("link", { name: /Summary/ });
   await expect(card).toContainText("New");
   await expect(card).toContainText("14-20 Dec 2026");
   await expect(card).not.toContainText("records");
@@ -100,15 +85,18 @@ test("weekly summary: from Progress, wins, muscle targets and past weeks", async
   await expect(section(page, "Wins").getByText("Record:")).toHaveCount(3);
   await expect(page.getByText("You got stronger")).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals" });
-  await expect(totals).toContainText("workouts same");
-  await expect(totals).toContainText("time ▲ 10m");
+  await expect(totals).toContainText("3workouts");
+  await expect(totals).toContainText("3h 10mtime");
+  await expect(totals).not.toContainText("▲");
   const wins = section(page, "Wins");
   for (const t of ["+2.5 kg", "+2 reps", "+640 kg total", "+1 rep"]) await expect(wins.getByText(t, { exact: true })).toBeVisible();
 
   await expect(page.getByRole("heading", { name: "Missed", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Muscles Hit/ })).toHaveCount(0);
 
-  await expect(section(page, "Primary muscles")).toContainText("9,020 kg");
+  // The groups follow the routines: only the press routine exists, so Shoulders is Primary and the rest are Secondary.
+  await expect(section(page, "Primary muscles")).toContainText("Shoulders");
+  await expect(section(page, "Secondary muscles").getByText("9,020 kg")).toBeVisible();
   await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toContainText(/^\d+\/\d+ sets$/);
   await expect(section(page, "Secondary muscles")).toContainText("Triceps");
 
@@ -134,73 +122,30 @@ test("weekly summary: from Progress, wins, muscle targets and past weeks", async
   await expect(page.getByRole("heading", { name: "Past summaries" })).toBeVisible();
 
   await page.goto("/progress");
-  await expect(page.getByRole("link", { name: /Weekly summary/ })).toContainText("14-20 Dec 2026");
+  await expect(page.getByRole("link", { name: /Summary/ })).toContainText("14-20 Dec 2026");
   await expect(page.getByText("New", { exact: true })).toHaveCount(0);
 });
 
-test("monthly summary: biggest wins, muscle targets and the arrows", async ({ page }) => {
+test("monthly summary: wins, muscle lists and the arrows", async ({ page }) => {
   await seed(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
-  await page.getByRole("link", { name: /Monthly summary/ }).click();
+  await page.getByRole("link", { name: /Summary/ }).click();
+  await page.getByRole("button", { name: "Month", exact: true }).click();
   // December is still running, so the last finished month opens.
   await expect(page.getByRole("heading", { name: "November 2026" })).toBeVisible();
   await page.getByRole("button", { name: "Next month" }).click();
   await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
   await expect(page.getByText("Strong month")).toHaveCount(0);
-  await expect(page.getByText("Compared with this point in November")).toBeVisible();
-  await expect(section(page, "Biggest wins").getByText("+2.5 kg", { exact: true })).toBeVisible();
-  const targets = section(page, "Muscle targets");
-  await expect(targets.getByTestId("target-row")).toHaveCount(4);
-  await expect(targets.getByText(/^Hit \d of 3 weeks$/)).toHaveCount(4);
-  await targets.getByRole("button", { name: "Show 12 more" }).click();
-  await expect(targets.getByTestId("target-row")).toHaveCount(16);
+  await expect(page.getByText(/Compared with/)).toHaveCount(0);
+  await expect(section(page, "Wins").getByText("+2.5 kg", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Muscle targets" })).toHaveCount(0);
+  await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toBeVisible();
+  await expect(section(page, "Primary muscles").getByText("Target not met").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Next month" })).toBeDisabled();
 });
 
-test("Use in routine changes every routine with the lift, and Undo puts them back", async ({ page }) => {
-  await seed(page);
-  await page.goto("/progress/summary");
-  await page.waitForLoadState("networkidle");
-  const before = ["e2e-sum-push 4 x 8-12", "e2e-sum-upper 3 x 10"];
-  const card = section(page, "Stalled lifts");
-  await expect(card.getByText("40 kg x 10, flat for 4 weeks")).toBeVisible();
-  await expect(card.getByText("4 x 5-8 at 42.5 kg")).toBeVisible();
-  // Not in a routine: the sets done last time.
-  await expect(card.getByText("5 x 5-8 at 85 kg")).toBeVisible();
-  expect(await stored(page)).toEqual(before);
-
-  await card.getByRole("button", { name: "Use in routine" }).click();
-  await expect(card.getByText("Routines updated")).toBeVisible();
-  await expect(card.getByText(/Push day now has 4 sets of 5-8/)).toBeVisible();
-  expect(await stored(page)).toEqual(["e2e-sum-push 4 x 5-8", "e2e-sum-upper 3 x 5-8"]);
-
-  // Undo is still there after leaving the screen and after a reload.
-  await page.goto("/progress");
-  await page.waitForLoadState("networkidle");
-  await page.getByRole("link", { name: /Weekly summary/ }).click();
-  await expect(card.getByText("Routines updated")).toBeVisible();
-  await page.reload();
-  await page.waitForLoadState("networkidle");
-  await expect(card.getByText(/Push day now has 4 sets of 5-8/)).toBeVisible();
-  await card.getByRole("button", { name: "Undo" }).click();
-  await expect(card.getByRole("button", { name: "Use in routine" })).toBeVisible();
-  expect(await stored(page)).toEqual(before);
-
-  // Used again, the workout started from the routine suggests the promised weight.
-  await card.getByRole("button", { name: "Use in routine" }).click();
-  await expect(card.getByText(/Your next workout suggests 42\.5 kg\./)).toBeVisible();
-  await page.goto("/");
-  await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Start Workout" }).click();
-  const list = page.getByRole("group", { name: "Start from" });
-  await list.getByRole("combobox").click();
-  await page.getByRole("option", { name: /Push day/ }).click();
-  await list.getByRole("button", { name: "Start routine" }).click();
-  await page.waitForURL("**/workout");
-  await page.getByRole("button", { name: /^Expand / }).click();
-  await expect(page.getByRole("button", { name: /^Use suggestion: .*@ 42\.5kg/ })).toBeVisible();
-});
+// Use on Stalled lifts: e2e/summary-stalled-use.e2e.ts.
 
 // The links a notification opens (lib/push/summaryPush.ts). No push is sent in e2e: Supabase and its keys are blank.
 test("the links in the weekly and monthly notifications open the summary they announce", async ({ page }) => {
@@ -215,7 +160,7 @@ test("the links in the weekly and monthly notifications open the summary they an
   await page.clock.setFixedTime(new Date("2026-12-31T20:05:00"));
   await page.goto("/progress/summary?view=month&date=2026-12-31");
   await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
-  await expect(section(page, "Biggest wins")).toBeVisible();
+  await expect(section(page, "Wins")).toBeVisible();
 });
 
 test("both screens fit a phone", async ({ page }) => {

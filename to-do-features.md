@@ -48,3 +48,10 @@ When setting it up:
 
 # Catch-Up
 -Should catch-up shpw projected in the Progeress chart if user has not added the suggested exercise?
+
+# Calorie Counter
+- Like Cal AI with text and voice
+-Great UI probs a tab in Lift app
+
+# Some Observability 
+-Add some obseravbility to make this 

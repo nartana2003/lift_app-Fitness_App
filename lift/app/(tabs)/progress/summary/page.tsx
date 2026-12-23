@@ -14,7 +14,7 @@ import { useToday } from "@/lib/useToday";
 const urlOf = (view: SummaryKind, start?: Date) => `/progress/summary?view=${view}${start ? `&date=${dayKey(start)}` : ""}`;
 
 /**
- * Weekly and monthly summaries. The address holds what is shown (view=week|month, date, past=1).
+ * The summary, by week or month. The address holds what is shown (view=week|month, date, past=1).
  * Moving around uses the history API, which Next.js follows without asking the server, so it works offline.
  */
 function SummaryInner() {
@@ -49,6 +49,7 @@ function SummaryInner() {
       start={parsePeriod(kind, date, weekStart, now) ?? defaultPeriod(kind, workouts, weekStart, now)}
       now={now}
       onMove={(start) => window.history.replaceState(null, "", urlOf(kind, start))}
+      onKind={(k) => window.history.replaceState(null, "", urlOf(k))}
       onPast={() => window.history.pushState(null, "", `${urlOf(kind)}&past=1`)}
     />
   );

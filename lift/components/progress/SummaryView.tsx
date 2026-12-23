@@ -2,20 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { InfoHeading } from "@/components/goals/InfoHeading";
 import { TrophyIcon } from "@/components/HistoryList";
 import { MuscleThumb, RoleMap } from "@/components/MuscleIcon";
 import { useCatalogue } from "@/lib/catalogue";
 import { allTargets, useGoals } from "@/lib/goals";
 import { fmtSets } from "@/lib/muscleCredit";
+import { isPrimary, usePrimaryMuscles } from "@/lib/muscleRoles";
 import type { MuscleTotal } from "@/lib/muscleSplit";
 import type { MuscleGroup } from "@/lib/muscles";
 import { dayKey, type WorkoutLite } from "@/lib/progress";
 import { useSettings } from "@/lib/settings";
-import { addDays, formatDuration } from "@/lib/stats";
+import { addDays, formatDuration, goalProgress, monthTargets } from "@/lib/stats";
 import {
   defaultPeriod,
   firstWorkout,
-  monthMuscles,
   musclesTrained,
   periodChange,
   periodLabel,
@@ -29,7 +30,8 @@ import {
   type Win,
 } from "@/lib/summary";
 import { dispNum, toDisplay, type Unit } from "@/lib/units";
-import { markSeen } from "./SummaryCard";
+import { markSeen, rememberKind } from "./SummaryCard";
+import { Segmented } from "./Segmented";
 import { Chevron, Section, count } from "./SummaryParts";
 import { StalledSection, type SummaryWorkout } from "./SummaryStalled";
 
@@ -43,6 +45,7 @@ export function SummaryView({
   start,
   now,
   onMove,
+  onKind,
   onPast,
 }: {
   workouts: SummaryWorkout[];
@@ -51,12 +54,14 @@ export function SummaryView({
   start: Date;
   now: Date;
   onMove: (start: Date) => void;
+  onKind: (kind: SummaryKind) => void;
   onPast: () => void;
 }) {
   const { get, loading } = useCatalogue();
   const { unit } = useSettings();
   const goals = useGoals();
   const targets = useMemo(() => allTargets(goals), [goals]);
+  const roles = usePrimaryMuscles();
   const startTime = start.getTime();
   const s = useMemo(() => {
     const from = new Date(startTime);
@@ -68,9 +73,11 @@ export function SummaryView({
       wins: periodWins(workouts, from, end),
       muscles: musclesTrained(workouts, from, end, get),
       week: kind === "week" ? weekMuscles(workouts, from, weekStart, get, targets) : null,
-      month: kind === "month" ? monthMuscles(workouts, from, weekStart, get, targets, now) : null,
     };
   }, [workouts, kind, startTime, now, weekStart, get, targets]);
+
+  // The Progress strip shows whichever of week or month was opened last.
+  useEffect(() => rememberKind(kind), [kind]);
 
   // Opening the newest weekly summary clears "New" on the Progress card.
   const newest = kind === "week" && startTime === defaultPeriod("week", workouts, weekStart, now).getTime();
@@ -81,10 +88,13 @@ export function SummaryView({
   const first = firstWorkout(workouts);
   const hasPrev = !!first && startTime > periodStart(kind, first, weekStart).getTime();
   const { change } = s;
-  const primary = s.muscles.filter((m) => m.primary);
-  const secondary = s.muscles.filter((m) => !m.primary);
-  // Weekly only: sets against each muscle's weekly target. The month keeps plain bars.
-  const goalsOf = s.week && new Map([...s.week.missed, ...s.week.hit].map((m) => [m.muscle, m]));
+  // Fixed groups (the primary muscles of the user's routines), the same as the goals card.
+  const primary = s.muscles.filter((m) => isPrimary(roles, m.muscle));
+  const secondary = s.muscles.filter((m) => !isPrimary(roles, m.muscle));
+  // Sets against each muscle's target: the weekly one, or for a month the weekly one scaled to the month.
+  const goalsOf = new Map(
+    (s.week ? [...s.week.missed, ...s.week.hit] : goalProgress(Object.fromEntries(s.muscles.map((m) => [m.muscle, m.sets])), monthTargets(targets, start))).map((m) => [m.muscle, m]),
+  );
   const nameOf = (id: string) => get(id)?.name ?? id;
   const arrow = "grid size-11 shrink-0 place-items-center disabled:opacity-30";
   const ring = "grid size-9 place-items-center rounded-full border border-border";
@@ -96,10 +106,20 @@ export function SummaryView({
           <Link href="/progress" className="-ml-2.5 grid size-11 shrink-0 place-items-center text-muted" aria-label="Back">
             <Chevron to="left" className="size-6" />
           </Link>
-          <h1 className="truncate text-lg font-bold tracking-tight">{kind === "week" ? "Weekly summary" : "Monthly summary"}</h1>
+          <h1 className="truncate text-lg font-bold tracking-tight">Summary</h1>
           <button type="button" className="min-h-11 shrink-0 text-sm" onClick={onPast}>
             <span className="block rounded-full border border-border px-3 py-1.5">Past</span>
           </button>
+        </div>
+        <div className="flex justify-center pb-1">
+          <Segmented
+            value={kind}
+            onChange={onKind}
+            options={[
+              { value: "week", label: "Week" },
+              { value: "month", label: "Month" },
+            ]}
+          />
         </div>
         <div className="flex items-center justify-between">
           <button type="button" className={`${arrow} -ml-1`} aria-label={`Previous ${kind}`} disabled={!hasPrev} onClick={() => onMove(shiftPeriod(kind, start, -1))}>
@@ -118,21 +138,18 @@ export function SummaryView({
         <p className="card p-4 text-sm text-muted">{s.current ? `No workouts yet this ${kind}.` : `No workouts this ${kind}.`}</p>
       ) : (
         // The muscles come from the exercise list, so wait for it instead of showing none.
-        !loading && (
+        !loading && roles !== undefined && (
           <>
-            <section className="card px-3 py-2" aria-label="Totals">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <Stat value={String(change.sessions.current)} label={change.sessions.current === 1 ? "workout" : "workouts"} diff={change.sessions.diff} fmt={String} compare={!change.first} />
-                <Stat value={formatDuration(change.duration.current)} label="time" diff={change.duration.diff} fmt={formatDuration} compare={!change.first} />
-                <Stat value={big(change.volume.current, unit)} label={unit} diff={change.volume.diff} fmt={(n) => big(n, unit)} compare={!change.first} />
-              </div>
-              {!change.first && <p className="mt-0.5 text-center text-[11px] text-muted">{change.caption}</p>}
+            <section className="card grid grid-cols-3 divide-x divide-border py-3 text-center" aria-label="Totals">
+              <Stat value={String(change.sessions.current)} label={change.sessions.current === 1 ? "workout" : "workouts"} />
+              <Stat value={formatDuration(change.duration.current)} label="time" />
+              <Stat value={big(change.volume.current, unit)} label={unit} />
             </section>
 
             <RoleMap primary={primary.map((m) => m.muscle)} secondary={secondary.map((m) => m.muscle)} />
 
             {s.wins.length > 0 && (
-              <Section key={`wins-${startTime}`} title={kind === "week" ? "Wins" : "Biggest wins"}>
+              <Section key={`wins-${startTime}`} title="Wins">
                 <Rows limit={4}>
                   {s.wins.map((w) => (
                     <div key={w.exerciseId} className="flex items-center gap-2.5 py-1.5">
@@ -146,21 +163,10 @@ export function SummaryView({
               </Section>
             )}
 
-            {s.month && (
-              <Section key={`month-${startTime}`} title="Muscle targets">
-                <p className="-mt-1 text-[11px] text-muted">{s.month.weeks ? "Average sets a week" : "Shows after the first full week of the month."}</p>
-                <Rows limit={4}>
-                  {s.month.rows.map((m) => (
-                    <TargetRow key={m.muscle} muscle={m.muscle} done={m.avg} target={m.target} note={`Hit ${m.hit} of ${count(s.month!.weeks, "week")}`} />
-                  ))}
-                </Rows>
-              </Section>
-            )}
-
             <StalledSection workouts={workouts} weekStart={weekStart} at={s.current ? now : s.end} now={now} />
 
-            {primary.length > 0 && <MuscleBars title="Primary" rows={primary} unit={unit} goals={goalsOf} />}
-            {secondary.length > 0 && <MuscleBars title="Secondary" rows={secondary} unit={unit} goals={goalsOf} />}
+            {primary.length > 0 && <MuscleBars title="Primary" kind={kind} rows={primary} unit={unit} goals={goalsOf} />}
+            {secondary.length > 0 && <MuscleBars title="Secondary" kind={kind} rows={secondary} unit={unit} goals={goalsOf} />}
           </>
         )
       )}
@@ -184,14 +190,11 @@ function Rows({ limit, children }: { limit: number; children: React.ReactElement
   );
 }
 
-function Stat({ value, label, diff, fmt, compare }: { value: string; label: string; diff: number; fmt: (n: number) => string; compare: boolean }) {
-  const by = fmt(Math.abs(diff));
+function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div>
-      <p className="whitespace-nowrap text-lg font-bold leading-tight">{value}</p>
-      <p className="text-[11px] text-muted">
-        {label} {compare && <span className="whitespace-nowrap font-semibold text-text">{by === fmt(0) ? "same" : `${diff > 0 ? "▲" : "▼"} ${by}`}</span>}
-      </p>
+      <p className="whitespace-nowrap text-xl font-bold leading-tight">{value}</p>
+      <p className="text-xs text-muted">{label}</p>
     </div>
   );
 }
@@ -239,31 +242,11 @@ function UpIcon() {
   );
 }
 
-/** One muscle: its picture, a block per target set (filled when done) and "6 of 11". */
-function TargetRow({ muscle, done, target, note = "" }: { muscle: string; done: number; target: number; note?: string }) {
-  return (
-    <div className="flex items-center gap-2.5 py-1.5" data-testid="target-row">
-      <MuscleThumb muscle={muscle as MuscleGroup} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="truncate text-sm font-semibold">{muscle}</p>
-          {note && <p className="shrink-0 text-[11px] text-muted">{note}</p>}
-        </div>
-        <div className="mt-0.5 flex items-center gap-2">
-          <span className={`grid flex-1 ${target > 16 ? "gap-px" : "gap-[3px]"}`} style={{ gridTemplateColumns: `repeat(${target}, minmax(0, 1fr))` }} aria-hidden>
-            {Array.from({ length: target }, (_, i) => (
-              <span key={i} className={`h-2 rounded-[3px] ${i < Math.floor(done) ? "bg-accent" : "border border-dashed border-muted"}`} />
-            ))}
-          </span>
-          <p className="shrink-0 text-xs font-bold">{setsDone(done)} of {target}</p>
-        </div>
-      </div>
-    </div>
-  );
-}
+/** A muscle with a target that its sets have not reached. */
+const short = (g: { done: number; target: number } | undefined) => !!g && g.done < g.target;
 
-/** Volume and sets per muscle; the longest bar of each kind is the most in the list. With weekly goals, sets fill a track the length of the target. */
-function MuscleBars({ title, rows, unit, goals }: { title: "Primary" | "Secondary"; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }> | null }) {
+/** Volume and sets per muscle; the longest weight bar is the most in the list. Sets fill a track the length of the target. */
+function MuscleBars({ title, kind, rows, unit, goals }: { title: "Primary" | "Secondary"; kind: SummaryKind; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }> }) {
   const mostKg = Math.max(...rows.map((r) => r.volume));
   const mostSets = Math.max(...rows.map((r) => r.sets));
   const bar = (share: number, color: string, label: React.ReactNode) => (
@@ -273,7 +256,7 @@ function MuscleBars({ title, rows, unit, goals }: { title: "Primary" | "Secondar
     </div>
   );
   const setsBar = (r: MuscleTotal) => {
-    const g = goals?.get(r.muscle);
+    const g = goals.get(r.muscle);
     if (!g) return bar(r.sets / mostSets, "bg-[var(--body)]", `${fmtSets(r.sets)} ${r.sets === 1 ? "set" : "sets"}`);
     const met = g.done >= g.target;
     return (
@@ -288,18 +271,26 @@ function MuscleBars({ title, rows, unit, goals }: { title: "Primary" | "Secondar
     );
   };
   return (
-    <Section title={<>{title} <span className="text-muted">muscles</span></>}>
+    <section className="rounded-[14px] border border-border bg-surface p-3">
+      <InfoHeading
+        title={`${title} muscles`}
+        className="font-bold"
+        note={`The bars compare the sets you did with your ${kind === "week" ? "weekly" : "monthly"} goal for each muscle. Primary muscles are the main muscles of the exercises in your routines; the rest are secondary. A secondary muscle counts half a set per set.`}
+      />
       {rows.map((r) => (
         <div key={r.muscle} className="flex items-center gap-2.5 py-1">
           <MuscleThumb muscle={r.muscle as MuscleGroup} secondary={title === "Secondary"} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
+              {short(goals.get(r.muscle)) && <p className="shrink-0 text-[11px] text-muted">Target not met</p>}
+            </div>
             {/* No weight to show for bodyweight work. */}
             {r.volume > 0 && bar(r.volume / mostKg, title === "Primary" ? "bg-accent" : "bg-muted", `${big(r.volume, unit)} ${unit}`)}
             {setsBar(r)}
           </div>
         </div>
       ))}
-    </Section>
+    </section>
   );
 }

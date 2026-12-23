@@ -5,6 +5,7 @@ import { deleteWorkout } from "../offline/sync";
 import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, isAdded, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
 import { lastRepsTarget } from "../routines";
+import { NEXT_TARGETS_KEY, setNextTarget } from "../nextTarget";
 
 const SQUAT = "Barbell_Squat";
 
@@ -295,5 +296,41 @@ describe("lastRepsTarget", () => {
     expect(await lastRepsTarget(SQUAT)).toBe("8-12");
     await logSets([[70, 6], [70, 6]]);
     expect(await lastRepsTarget(SQUAT)).toBe("6");
+  });
+});
+
+describe("a target set with Use on a summary", () => {
+  const prefill = async () => (await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.map((s) => [s.weight, s.reps])]);
+
+  it("starts the lift's next workout from it instead of last time, a routine keeping its set count", async () => {
+    await logSets([[60, 10], [60, 10]]);
+    await setNextTarget(SQUAT, { sets: 3, reps: 8, weight: 55, reason: "r" }, new Date(Date.now() + 1000));
+    await startWorkout();
+    await addExercises([SQUAT, "Deadlift"]);
+    expect(await prefill()).toEqual([[SQUAT, [[55, 8], [55, 8], [55, 8]]], ["Deadlift", [["", ""], ["", ""], ["", ""]]]]);
+    await discardWorkout();
+    await startWorkout({ exercises: [{ exercise_id: SQUAT, target_sets: 2, target_reps: "8-12" }] });
+    expect(await prefill()).toEqual([[SQUAT, [[55, 8], [55, 8]]]]);
+  });
+
+  it("is ignored when a session of the lift ended after it was set, even if it started before (pulled from another device)", async () => {
+    await logSets([[60, 10], [60, 10]]);
+    await setNextTarget(SQUAT, { sets: 3, reps: 8, weight: 55, reason: "r" }, new Date(Date.now() + 1000));
+    await db.workouts.toCollection().modify({ ended_at: new Date(Date.now() + 5000).toISOString() });
+    await startWorkout();
+    await addExercises([SQUAT]);
+    expect(await prefill()).toEqual([[SQUAT, [[60, 10], [60, 10]]]]);
+  });
+
+  it("is cleared once a workout with the lift is logged, and kept by one without it", async () => {
+    await setNextTarget(SQUAT, { sets: 3, reps: 8, weight: 55, reason: "r" });
+    await setNextTarget("Deadlift", { sets: 3, reps: 5, weight: 100, reason: "r" });
+    await logSets([[55, 8]]);
+    expect(Object.keys((await db.meta.get(NEXT_TARGETS_KEY))!.value as object)).toEqual(["Deadlift"]);
+    // A workout with nothing ticked logs nothing and keeps it.
+    await startWorkout();
+    await addExercises(["Deadlift"]);
+    expect(await finishWorkout()).toBeNull();
+    expect(Object.keys((await db.meta.get(NEXT_TARGETS_KEY))!.value as object)).toEqual(["Deadlift"]);
   });
 });

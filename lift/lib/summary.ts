@@ -225,42 +225,6 @@ export function weekMuscles(
   return { missed: rows.filter((r) => r.done < r.target), hit: rows.filter((r) => r.done >= r.target) };
 }
 
-export type MonthMuscle = { muscle: string; avg: number; target: number; hit: number };
-
-/**
- * Average sets a week and weeks on target over the month's finished weeks. A week
- * belongs to the month most of its days fall in; weeks before the first workout do
- * not count. Muscles under target come first.
- */
-export function monthMuscles(
-  workouts: WorkoutLite[],
-  month: Date,
-  weekStart: WeekStart,
-  muscleOf: MuscleOf,
-  targets: Record<string, number>,
-  now: Date,
-): { weeks: number; rows: MonthMuscle[] } {
-  const setsOf = weekSets(workouts, weekStart, muscleOf);
-  const first = firstWorkout(workouts);
-  const end = addMonths(month, 1);
-  const weeks: Record<string, number>[] = [];
-  for (let s = startOfWeek(month, weekStart); addDays(s, 3).getTime() < end.getTime(); s = addDays(s, 7)) {
-    const mine = addDays(s, 3).getTime() >= month.getTime();
-    const over = addDays(s, 7).getTime() <= now.getTime();
-    if (mine && over && first && addDays(s, 7).getTime() > first.getTime()) weeks.push(setsOf(s));
-  }
-  if (!weeks.length) return { weeks: 0, rows: [] };
-  const avg: Record<string, number> = {};
-  for (const m of Object.keys(targets)) avg[m] = weeks.reduce((n, w) => n + (w[m] ?? 0), 0) / weeks.length;
-  const rows = bigFirst(goalProgress(avg, targets)).map(({ muscle, done, target }) => ({
-    muscle,
-    avg: done,
-    target,
-    hit: weeks.filter((w) => (w[muscle] ?? 0) >= target).length,
-  }));
-  return { weeks: weeks.length, rows: [...rows.filter((r) => r.avg < r.target), ...rows.filter((r) => r.avg >= r.target)] };
-}
-
 /** Sets for "6.3 of 11": one decimal, rounded down so a muscle just short never reads as on target. */
 export const setsDone = (n: number): string => String(Math.floor(n * 10 + 1e-6) / 10);
 

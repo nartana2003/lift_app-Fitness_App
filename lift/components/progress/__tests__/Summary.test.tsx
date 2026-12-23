@@ -6,7 +6,7 @@ import catalogueJson from "@/data/exercises.json";
 import { allWorkouts } from "@/lib/history";
 import { setTarget } from "@/lib/goals";
 import { db } from "@/lib/offline/db";
-import { createRoutine, getRoutine, updateRoutine } from "@/lib/routines";
+import { createRoutine, getRoutine } from "@/lib/routines";
 
 // The address drives the page: follow the history API, as Next.js does.
 vi.mock("next/navigation", () => ({
@@ -63,7 +63,6 @@ const open = (query = "") => {
   return render(<SummaryPage />);
 };
 const card = async (title: string) => (await screen.findByRole("heading", { name: title })).closest("section")!;
-const rows = (el: HTMLElement) => within(el).getAllByTestId("target-row").map((r) => r.textContent);
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
@@ -75,8 +74,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The user's routine: its exercises' primary muscles are the Primary group, every other muscle is Secondary. */
+const seedRoutine = () => createRoutine({ name: "All", favorite: false, exercises: [BENCH, ROW, SQUAT].map((exercise_id) => ({ exercise_id, target_sets: 3, target_reps: "8-12" })) });
+
 describe("Weekly summary", () => {
   beforeEach(async () => {
+    await seedRoutine();
     await log(dec(7), { [BENCH]: [3, 8, 60], [ROW]: [3, 9, 45], [SQUAT]: [3, 8, 80] });
     await log(dec(1), { [ROW]: [3, 12, 50] });
     await log(dec(14), { [BENCH]: [4, 8, 62.5], [ROW]: [3, 10, 45] });
@@ -93,14 +96,23 @@ describe("Weekly summary", () => {
     expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("You got stronger")).toBeNull();
     const totals = screen.getByRole("region", { name: "Totals" });
-    expect(totals).toHaveTextContent("2workouts ▲ 1");
-    expect(totals).toHaveTextContent("2h 0mtime ▲ 1h 0m");
-    expect(totals).toHaveTextContent("10,390kg ▲ 5,815");
-    expect(totals).toHaveTextContent("Compared with the week before");
+    expect(totals).toHaveTextContent("2workouts");
+    expect(totals).toHaveTextContent("2h 0mtime");
+    expect(totals).toHaveTextContent("10,390kg");
+    expect(totals).not.toHaveTextContent("Compared");
+    expect(totals).not.toHaveTextContent("▲");
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
     expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
-    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5/11 sets");
+    expect(await card("Secondary muscles")).toHaveTextContent("GlutesTarget not met3,520 kg5.5/11 sets");
     expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Quads, Chest, Back\. Secondary: / })).toBeInTheDocument();
+  });
+
+  it("explains the muscle lists in a tooltip and marks muscles under target", async () => {
+    open();
+    const primary = await card("Primary muscles");
+    fireEvent.click(within(primary).getByRole("button", { name: "About Primary muscles" }));
+    expect(within(primary).getByRole("note")).toHaveTextContent("your weekly goal");
+    expect(within(primary).getAllByText("Target not met").length).toBeGreaterThan(0);
   });
 
   it("shows each muscle's sets against its weekly target, black when met and grey when short", async () => {
@@ -113,18 +125,22 @@ describe("Weekly summary", () => {
     expect(primary.textContent).toMatch(/Quads.*Chest.*Back/);
   });
 
-  it("keeps plain set bars on the monthly summary", async () => {
-    open("?view=month");
-    const primary = await card("Primary muscles");
-    expect(within(primary).queryByTestId("sets-target")).toBeNull();
-    expect(primary).toHaveTextContent(/\d sets?/);
+  it("groups muscles by the routines' exercises, the same in the week and the month", async () => {
+    open();
+    const week = await card("Primary muscles");
+    expect(week).not.toHaveTextContent("Glutes");
+    expect(await card("Secondary muscles")).toHaveTextContent("Glutes");
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await screen.findByRole("heading", { name: "December 2026" });
+    expect(await card("Primary muscles")).not.toHaveTextContent("Glutes");
+    expect(await card("Secondary muscles")).toHaveTextContent("Glutes");
   });
 
   it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {
     await setTarget("Chest", 7);
     open();
     const primary = await card("Primary muscles");
-    await waitFor(() => expect(primary.textContent).toContain("Chest2,000 kg4/7 sets"));
+    await waitFor(() => expect(primary.textContent).toContain("ChestTarget not met2,000 kg4/7 sets"));
     for (const name of ["Missed", "Still to do", "Every muscle hit"]) expect(screen.queryByRole("heading", { name })).toBeNull();
     expect(screen.queryByRole("button", { name: /Muscles Hit/ })).toBeNull();
   });
@@ -144,14 +160,14 @@ describe("Weekly summary", () => {
     expect(screen.queryByRole("heading", { name: "Wins" })).toBeNull();
   });
 
-  it("the running week says what is still to do and compares the same stretch of last week", async () => {
+  it("the running week says what is still to do", async () => {
     await log(dec(21), { [BENCH]: [3, 8, 62.5] });
     open("?view=week&date=2026-12-21");
     await card("Primary muscles");
     expect(screen.queryByRole("heading", { name: "Still to do" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Missed" })).toBeNull();
-    expect(screen.getByText("Compared with this point last week")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workout same");
+    expect(screen.queryByText(/Compared with/)).toBeNull();
+    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workout");
   });
 
   it("follows the week start and unit settings", async () => {
@@ -175,6 +191,7 @@ describe("Weekly summary", () => {
 
 describe("Monthly summary and Past", () => {
   beforeEach(async () => {
+    await seedRoutine();
     await log(new Date(2026, 10, 10, 10), { [BENCH]: [3, 8, 60] });
     await log(dec(7), { [BENCH]: [11, 8, 65] });
     await log(dec(15), { [BENCH]: [3, 8, 65] });
@@ -183,24 +200,28 @@ describe("Monthly summary and Past", () => {
   it("shows the running month with averages over its finished weeks", async () => {
     open("?view=month&date=2026-12-01");
     expect(await screen.findByRole("heading", { name: "December 2026" })).toBeInTheDocument();
-    expect(await card("Biggest wins")).toBeInTheDocument();
+    expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("Strong month")).toBeNull();
-    expect(within(await card("Biggest wins")).getAllByText("Record:")).toHaveLength(1);
-    expect(screen.getByText("Compared with this point in November")).toBeInTheDocument();
-    expect(await card("Biggest wins")).toHaveTextContent("+5 kg");
+    expect(within(await card("Wins")).getAllByText("Record:")).toHaveLength(1);
+    expect(screen.queryByText(/Compared with/)).toBeNull();
+    expect(await card("Wins")).toHaveTextContent("+5 kg");
     expect(screen.queryByRole("list", { name: "Days trained" })).toBeNull();
-    const t = await card("Muscle targets");
-    expect(t).toHaveTextContent("Average sets a week");
-    expect(rows(t)).toHaveLength(4);
-    fireEvent.click(within(t).getByRole("button", { name: "Show 12 more" }));
-    expect(rows(t)).toContain("ChestHit 1 of 3 weeks4.6 of 11");
+    expect(screen.queryByRole("heading", { name: "Muscle targets" })).toBeNull();
+    // The month's sets against the weekly target scaled to the month (11 x 31 / 7 = 49).
+    const primary = await card("Primary muscles");
+    expect(within(primary).getAllByTestId("sets-target").map((b) => b.textContent)).toContain("14/49 sets");
+    expect(primary).toHaveTextContent("Target not met");
   });
 
-  it("waits for a full week early in the month", async () => {
-    vi.setSystemTime(new Date(2027, 0, 5, 12));
-    await log(new Date(2027, 0, 4, 10), { [BENCH]: [3, 8, 65] });
-    open("?view=month&date=2027-01-01");
-    expect(await card("Muscle targets")).toHaveTextContent("Shows after the first full week of the month.");
+  it("switches between week and month in the screen", async () => {
+    open();
+    expect(await screen.findByRole("heading", { name: "14-20 Dec 2026" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    // The month shown first is the last finished one.
+    expect(await screen.findByRole("heading", { name: "November 2026" })).toBeInTheDocument();
+    expect(window.location.search).toBe("?view=month");
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    expect(await screen.findByRole("heading", { name: "14-20 Dec 2026" })).toBeInTheDocument();
   });
 
   it("Past lists weeks and months with a workout and opens one", async () => {
@@ -211,11 +232,11 @@ describe("Monthly summary and Past", () => {
     fireEvent.click(screen.getByRole("button", { name: "Months" }));
     expect(screen.getAllByRole("listitem").map((l) => l.textContent)).toEqual(["December 20262 workouts, 1 record", "November 20261 workout"]);
     fireEvent.click(screen.getByRole("button", { name: /November 2026/ }));
-    expect(await screen.findByRole("heading", { name: "Monthly summary" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Summary" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "November 2026" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Past" }));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("heading", { name: "Monthly summary" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Summary" })).toBeInTheDocument();
   });
 
   it("with no workouts at all there is only a short line", async () => {
@@ -229,112 +250,95 @@ describe("Monthly summary and Past", () => {
 });
 
 describe("Stalled lifts on the summary", () => {
-  const push = (reps = "8-12") => createRoutine({ name: "Push day", favorite: false, exercises: [{ exercise_id: PRESS, target_sets: 4, target_reps: reps }] });
-  const target = async (id: string) => (await getRoutine(id))!.exercises[0].target_reps;
+  const push = () => createRoutine({ name: "Push day", favorite: false, exercises: [{ exercise_id: PRESS, target_sets: 4, target_reps: "8-12" }] });
+  const targets = async () => (await db.meta.get("next_targets"))?.value as Record<string, { sets: number; reps: number; weight: number }> | undefined;
 
-  it("Use in routine changes the routines, says so, and Undo puts them back", async () => {
+  it("shows the workout's suggestion, and Use keeps it for the next workout without touching the routine", async () => {
     const id = await push();
-    const other = await createRoutine({ name: "Upper", favorite: false, exercises: [{ exercise_id: PRESS, target_sets: 3, target_reps: "10" }] });
-    await stall(PRESS, [3, 10, 40], id);
+    await stall(PRESS, [3, 7, 40], id);
     open();
     const s = await card("Stalled lifts");
-    expect(s).toHaveTextContent("Standing Military Press40 kg x 10, flat for 4 weeks");
-    // The routine the lift was last done in gives the numbers; the weight is what the next workout will suggest.
-    expect(s).toHaveTextContent("Try 4 x 5-8 at 42.5 kg");
-    fireEvent.click(within(s).getByRole("button", { name: "Use in routine" }));
+    expect(s).toHaveTextContent("Standing Military Press40 kg x 7, flat for 4 weeks");
+    // Reps missed three times: the workout drops the weight, and the summary says the same.
+    await waitFor(() => expect(s).toHaveTextContent("Suggestion3×8 @ 37.5kg"));
+    fireEvent.click(within(s).getByRole("button", { name: "Use for next workout: 3×8 @ 37.5kg" }));
     const done = await within(s).findByRole("status");
-    expect(done).toHaveTextContent("Routines updated");
-    expect(done).toHaveTextContent("Push day now has 4 sets of 5-8");
-    expect(done).toHaveTextContent("Upper now has 3 sets of 5-8");
-    expect(done).toHaveTextContent("Your next workout suggests 42.5 kg.");
-    expect([await target(id), await target(other)]).toEqual(["5-8", "5-8"]);
+    expect(done).toHaveTextContent("Set for your next workoutUndoYour next workout with Standing Military Press starts at 3×8 @ 37.5kg.");
+    expect((await targets())?.[PRESS]).toMatchObject({ sets: 3, reps: 8, weight: 37.5 });
+    expect((await getRoutine(id))!.exercises[0]).toMatchObject({ target_sets: 4, target_reps: "8-12" });
     fireEvent.click(within(s).getByRole("button", { name: "Undo" }));
-    expect(await within(s).findByRole("button", { name: "Use in routine" })).toBeInTheDocument();
-    expect([await target(id), await target(other)]).toEqual(["8-12", "10"]);
+    expect(await within(s).findByRole("button", { name: /^Use for next workout/ })).toBeInTheDocument();
+    expect((await targets())?.[PRESS]).toBeUndefined();
   });
 
-  it("keeps Undo after coming back, until the routine is changed", async () => {
-    const id = await push();
-    await stall(PRESS, [3, 10, 40]);
+  it("a lift in no routine gets Use too; it stays after coming back and goes once the lift is logged again", async () => {
+    await stall(SQUAT, [4, 7, 80]);
     const { unmount } = open();
-    fireEvent.click(await screen.findByRole("button", { name: "Use in routine" }));
-    await screen.findByText("Routine updated");
+    fireEvent.click(await screen.findByRole("button", { name: "Use for next workout: 4×8 @ 75kg" }));
+    await screen.findByText("Set for your next workout");
     unmount();
     vi.setSystemTime(new Date(NOW.getTime() + 3600e3));
     const again = open();
-    expect(await screen.findByRole("status")).toHaveTextContent("Routine updatedUndoPush day now has 4 sets of 5-8 for Standing Military Press. Your next workout suggests 42.5 kg.");
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Use in routine" }));
-    await screen.findByText("Routine updated");
+    expect(await screen.findByRole("status")).toHaveTextContent("starts at 4×8 @ 75kg.");
     again.unmount();
-
-    // Changed by hand since: nothing to undo, and the same fix is not offered again.
-    await updateRoutine(id, { exercises: [{ exercise_id: PRESS, target_sets: 4, target_reps: "6" }] });
+    // Logged on another device and pulled here: the target is stale.
+    vi.setSystemTime(new Date(NOW.getTime() + 3 * 3600e3));
+    await log(new Date(NOW.getTime() + 2 * 3600e3), { [SQUAT]: [4, 8, 75] });
     open();
-    expect(await screen.findByText("Already changed: Work in 5-8 reps for 4 weeks.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Undo|Use in routine/ })).toBeNull();
+    await screen.findByRole("heading", { name: "Stalled lifts" });
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("never proposes more than 6 sets for a lift that is in no routine", async () => {
-    await stall(SQUAT, [11, 8, 80]);
+  it("a 3 week stall shows the plain suggestion, as the workout does", async () => {
+    for (let i = 5; i >= 0; i--) await log(new Date(2026, 11, 19 - 7 * i, 9), { [PRESS]: [4, 10, 40] });
     open();
-    await waitFor(async () => expect(await card("Stalled lifts")).toHaveTextContent("Try 6 x 5-8 at 85 kg"));
-  });
-
-  it("asks for reps when a short stall has no room for another set", async () => {
-    // Six flat weeks of sessions: a 3 week stall, whose fix is one more set.
-    const flat = async (sets: number) => {
-      for (let i = 5; i >= 0; i--) await log(new Date(2026, 11, 19 - 7 * i, 9), { [PRESS]: [sets, 10, 40] });
-    };
-    await flat(6);
-    const { unmount } = open();
     const s = await card("Stalled lifts");
-    await waitFor(() => expect(s).toHaveTextContent("flat for 3 weeksAim for one more rep per set before adding weight."));
-    unmount();
-    await Promise.all([db.workouts.clear(), db.workout_exercises.clear(), db.sets.clear()]);
-    await flat(4);
-    open();
-    await waitFor(async () => expect(await card("Stalled lifts")).toHaveTextContent("Try 5 x 8-12"));
+    await waitFor(() => expect(s).toHaveTextContent("flat for 3 weeksSuggestion4×11 @ 40kg"));
+    expect(within(s).getByRole("button", { name: "Use for next workout: 4×11 @ 40kg" })).toBeInTheDocument();
   });
 
-  it("gives the workout's own reason when it already moves the weight", async () => {
+  it("a longer stall where the workout shows the stall advice offers no Use", async () => {
     await push();
-    await stall(PRESS, [3, 7, 40]);
+    await stall(PRESS, [3, 10, 40]);
     open();
-    expect(await screen.findByText("Missed 8 reps in 3 of the last 3 sessions. Drop to 37.5kg and rebuild.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Use in routine" })).toBeNull();
+    const s = await card("Stalled lifts");
+    await waitFor(() => expect(s).toHaveTextContent("flat for 4 weeksTry a different rep range, or swap in a close variation for a few weeks."));
+    expect(within(s).queryByRole("button")).toBeNull();
+    expect(s).not.toHaveTextContent("Suggestion");
   });
 
-  it("without a routine or with suggestions off it shows the sets and reps only", async () => {
+  it("with suggestions off the workout shows none, so neither does the summary", async () => {
     await db.meta.put({ key: "settings", value: { suggestions: false } });
     await stall(PUSHUP, [3, 9, 0]);
     open();
     const s = await card("Stalled lifts");
-    await waitFor(() => expect(s).toHaveTextContent("Pushups9 reps, flat for 4 weeksTry 3 x 12-20Not in any of your routines."));
+    await waitFor(() => expect(s).toHaveTextContent("Pushups9 reps, flat for 4 weeks"));
+    expect(s).not.toHaveTextContent("Suggestion");
     expect(within(s).queryByRole("button")).toBeNull();
   });
 
-  it("a long stall starts a lighter week instead, with undo", async () => {
+  it("a running lighter week shows the lighter suggestion, as the workout does", async () => {
+    await push();
     for (let i = 9; i >= 0; i--) await log(new Date(2026, 11, 19 - 7 * i, 9), { [PRESS]: [3, 10, 40] });
+    const day = 864e5;
+    await db.meta.put({
+      key: "plateau_fix_applied",
+      value: { [PRESS]: { kind: "deload", headline: "Lighter week", applied_at: new Date(NOW.getTime() - day).toISOString(), until: new Date(NOW.getTime() + 6 * day).toISOString(), deload_percent: 60, deload_weight: 25 } },
+    });
     open();
     const s = await card("Stalled lifts");
-    expect(s).toHaveTextContent("Try a lighter week at 25 kg");
-    // Applied some time after the page was opened.
-    vi.setSystemTime(new Date(NOW.getTime() + 600e3));
-    fireEvent.click(within(s).getByRole("button", { name: "Start lighter week" }));
-    expect(await within(s).findByRole("status")).toHaveTextContent("Lighter week startedUndoYour next workouts suggest about 25 kg for Standing Military Press for a week.");
-    fireEvent.click(within(s).getByRole("button", { name: "Undo" }));
-    expect(await within(s).findByRole("button", { name: "Start lighter week" })).toBeInTheDocument();
+    await waitFor(() => expect(s).toHaveTextContent("Suggestion3×8 @ 25kg"));
   });
 
-  it("a past week shows a stall that is over without a fix, and hidden lifts stay hidden", async () => {
+  it("a past week shows a stall that is over without a suggestion, and hidden lifts stay hidden", async () => {
     await push();
-    await stall(PRESS, [3, 10, 40]);
+    await stall(PRESS, [3, 7, 40]);
     await log(dec(21), { [PRESS]: [3, 10, 50] });
     const { unmount } = open("?date=2026-12-14");
     const s = await card("Stalled lifts");
     expect(s).toHaveTextContent("flat for 4 weeks");
-    expect(within(s).queryByText(/^Try/)).toBeNull();
+    expect(s).not.toHaveTextContent("Suggestion");
+    expect(within(s).queryByRole("button")).toBeNull();
     unmount();
     await db.meta.put({ key: "plateau_dismissed", value: [PRESS] });
     open("?date=2026-12-14");
@@ -342,26 +346,28 @@ describe("Stalled lifts on the summary", () => {
     expect(screen.queryByRole("heading", { name: "Stalled lifts" })).toBeNull();
   });
 
-  it("effort rising at the same weight shows the advice only", async () => {
+  it("effort rising at the same weight: the workout eases the weight, and so does the summary", async () => {
     await push();
     for (const [d, rir] of [[5, 3], [12, 2], [19, 1]]) await log(dec(d), { [PRESS]: [3, 9, 40] }, { rir });
     open();
     const s = await card("Stalled lifts");
     expect(s).toHaveTextContent("40 kg x 9, getting harder");
-    expect(within(s).queryByRole("button")).toBeNull();
+    // Estimated strength fell three sessions in a row, so the workout drops the weight instead of the advice.
+    await waitFor(() => expect(s).toHaveTextContent("Suggestion3×8 @ 37.5kg"));
+    expect(s).not.toHaveTextContent("The same weight is getting harder");
   });
 
-  it("says when the change could not be saved", async () => {
+  it("says when Use could not be saved", async () => {
     await push();
-    await stall(PRESS, [3, 10, 40]);
+    await stall(PRESS, [3, 7, 40]);
     open();
-    const button = await screen.findByRole("button", { name: "Use in routine" });
-    const spy = vi.spyOn(db.routine_exercises, "bulkPut").mockRejectedValue(new Error("full"));
+    const button = await screen.findByRole("button", { name: /^Use for next workout/ });
+    const spy = vi.spyOn(db.meta, "put").mockRejectedValue(new Error("full"));
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was changed.");
     spy.mockRestore();
-    expect((await db.routine_exercises.toArray()).map((e) => e.target_reps)).toEqual(["8-12"]);
-    expect(await db.meta.get("plateau_fix_applied")).toBeUndefined();
+    expect(await targets()).toBeUndefined();
+    expect(screen.getByRole("button", { name: /^Use for next workout/ })).toBeEnabled();
   });
 });
 
@@ -373,14 +379,14 @@ describe("SummaryCard on Progress", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("links to both summaries, and New goes once the week was opened", async () => {
+  it("is one strip that links to the summary, and New goes once the week was opened", async () => {
     await log(dec(7), { [SQUAT]: [3, 8, 80] });
     await log(dec(15), { [SQUAT]: [11, 8, 85] });
     const first = await renderCard();
-    const link = screen.getByRole("link", { name: /Weekly summary/ });
-    expect(link).toHaveAttribute("href", "/progress/summary");
-    await waitFor(() => expect(link).toHaveTextContent("Weekly summaryNew14-20 Dec 2026"));
-    expect(screen.getByRole("link", { name: /Monthly summary/ })).toHaveAttribute("href", "/progress/summary?view=month");
+    const link = screen.getByRole("link", { name: /Summary/ });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(link).toHaveAttribute("href", "/progress/summary?view=week");
+    await waitFor(() => expect(link).toHaveTextContent("SummaryNew14-20 Dec 2026"));
     first.unmount();
 
     // An older week does not count as reading the new one.
@@ -392,5 +398,19 @@ describe("SummaryCard on Progress", () => {
     await waitFor(async () => expect((await db.meta.get("summary_seen"))?.value).toBe("2026-12-14"));
     await renderCard();
     await waitFor(() => expect(screen.queryByText("New")).toBeNull());
+  });
+
+  it("shows the month once the month was the last one opened", async () => {
+    await log(dec(15), { [SQUAT]: [11, 8, 85] });
+    localStorage.removeItem("lift.summaryKind");
+    open("?view=month");
+    await screen.findByRole("heading", { name: "December 2026" });
+    expect(localStorage.getItem("lift.summaryKind")).toBe("month");
+    await renderCard();
+    const link = screen.getByRole("link", { name: /Summary/ });
+    await waitFor(() => expect(link).toHaveAttribute("href", "/progress/summary?view=month"));
+    expect(link).toHaveTextContent("December 2026");
+    expect(screen.queryByText("New")).toBeNull();
+    localStorage.removeItem("lift.summaryKind");
   });
 });

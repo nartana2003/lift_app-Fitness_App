@@ -1,7 +1,9 @@
 // Keeps the workout suggestion (lib/overload.ts) and the Stalled lifts card
 // (lib/plateau.ts) from telling the user two different things. Pure, no I/O.
-import type { LoggedSession, Suggestion } from "./overload";
-import { FATIGUE_ADVICE, type Plateau } from "./plateau";
+import { activeLighterWeek, lighterWeekSuggestion, usualSession } from "./lighterWeek";
+import type { Equipment } from "./muscles";
+import { suggest, type LoggedSession, type RepRange, type Suggestion } from "./overload";
+import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "./plateau";
 
 /** Meta key: ids of the lifts the user hid on the Stalled lifts card. */
 export const PLATEAU_DISMISSED_KEY = "plateau_dismissed";
@@ -40,6 +42,45 @@ export function fixInProgress(applied: unknown, exerciseId: string, now: Date): 
 /** Whether the workout's suggestion box shows the stall advice instead of its target. */
 export function workoutShowsStall(p: Plateau | null, s: Suggestion | null, sessions: LoggedSession[]): p is Plateau {
   return !!p && !!s && (p.weeks >= STALL_WEEKS || p.advice === FATIGUE_ADVICE) && !followsWorkout(p, s, sessions);
+}
+
+/** The heading over the stall advice. */
+export const stallLabel = (p: Plateau) => (p.advice === FATIGUE_ADVICE ? "Getting harder" : `Stalled for ${p.weeks} weeks`);
+
+/**
+ * What the workout's suggestion box shows for a lift, worked out once for the live
+ * workout and the summaries' Stalled lifts. `suggestion` is null when there is none
+ * (no history, or the Suggestions preference off); `stall` is set when the box shows
+ * the stall advice instead of the suggestion. In order: a target set with Use on a
+ * summary (`next`), a running lighter week, then the regular suggestion.
+ */
+export function workoutAdvice(o: {
+  exerciseId: string;
+  /** Past sessions of the lift, newest first. */
+  sessions: LoggedSession[];
+  range: RepRange;
+  equipment: Equipment | string;
+  muscles?: readonly string[];
+  highLoad: string | null;
+  /** The Suggestions preference. A lighter week or a Use target shows even when it is off. */
+  suggestions: boolean;
+  /** The plateau_fix_applied map and the plateau_dismissed ids, as stored. */
+  applied: unknown;
+  dismissed: readonly string[] | undefined;
+  next: Suggestion | null;
+  now: Date;
+}): { suggestion: Suggestion | null; stall: Plateau | null } {
+  const { exerciseId: id, sessions, now } = o;
+  const lw = activeLighterWeek(o.applied, id, now);
+  const usual = lw ? usualSession(sessions, o.applied, id) : undefined;
+  const lighter = usual && lw ? lighterWeekSuggestion(usual.sets, o.range, o.equipment, lw) : null;
+  const history = sessions.slice(0, 3).reverse();
+  const suggestion =
+    o.next ?? lighter ?? (sessions.length && o.suggestions ? suggest(history, o.range, o.equipment, o.muscles, now, o.highLoad) : null);
+  // Only the regular suggestion gives way to the stall advice.
+  const found =
+    suggestion && !o.next && !lighter && !o.dismissed?.includes(id) && !fixInProgress(o.applied, id, now) ? detectPlateau(id, sessions, { now }) : null;
+  return { suggestion, stall: workoutShowsStall(found, suggestion, history) ? found : null };
 }
 
 /**
