@@ -15,7 +15,7 @@ export type MuscleWeek = {
   /** Sets still planned for the week: only ever set on the current week. */
   planned: number;
   current: boolean;
-  /** Done sets reached the goal. */
+  /** Done sets reached the goal; never with a goal of zero. */
   met: boolean;
 };
 
@@ -68,7 +68,7 @@ export function muscleHistory(
     const end = addDays(start, 6);
     const sets = periodStats(workouts, start, addDays(start, 7), muscleOf).sets_by_muscle[muscle] ?? 0;
     const current = i === 0;
-    out.push({ start, end, range: weekRange(start, end), sets, planned: current ? Math.max(0, planned) : 0, current, met: sets >= target });
+    out.push({ start, end, range: weekRange(start, end), sets, planned: current ? Math.max(0, planned) : 0, current, met: target > 0 && sets >= target });
   }
   const done = out.filter((w) => !w.current);
   const last = out[out.length - 1];

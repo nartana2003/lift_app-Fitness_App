@@ -58,7 +58,8 @@ export function monthTargets(targets: Record<string, number>, now: Date): Record
   return Object.fromEntries(Object.entries(targets).map(([m, t]) => [m, Math.round(t * weeks)]));
 }
 
-export type GoalStatus = "met" | "partial" | "none";
+/** "untracked": the goal is zero, so the muscle is neither met nor behind. */
+export type GoalStatus = "met" | "partial" | "none" | "untracked";
 
 export type GoalProgress = {
   muscle: string;
@@ -73,11 +74,10 @@ export function goalProgress(
   targets: Record<string, number>,
 ): GoalProgress[] {
   return Object.entries(targets)
-    .filter(([, target]) => target > 0)
     .map(([muscle, target]) => {
       const done = setsByMuscle[muscle] ?? 0;
       const remaining = Math.max(0, target - done);
-      const status: GoalStatus = done >= target ? "met" : done > 0 ? "partial" : "none";
+      const status: GoalStatus = target <= 0 ? "untracked" : done >= target ? "met" : done > 0 ? "partial" : "none";
       return { muscle, done, target, remaining, status };
     })
     .sort((a, b) => b.remaining - a.remaining);

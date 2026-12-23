@@ -206,7 +206,7 @@ export type WeekMuscle = {
   streak: number;
 };
 
-/** The week's muscles, split into the ones under their target and the ones that reached it. */
+/** The week's muscles with a target, split into the ones under it and the ones that reached it. */
 export function weekMuscles(
   workouts: WorkoutLite[],
   start: Date,
@@ -217,7 +217,7 @@ export function weekMuscles(
   const setsOf = weekSets(workouts, weekStart, muscleOf);
   const first = firstWorkout(workouts);
   const firstWeek = first ? startOfWeek(first, weekStart) : start;
-  const rows = bigFirst(goalProgress(setsOf(start), targets)).map(({ muscle, done, target }) => {
+  const rows = bigFirst(goalProgress(setsOf(start), targets).filter((r) => r.target > 0)).map(({ muscle, done, target }) => {
     let streak = 0;
     for (let s = start; s.getTime() >= firstWeek.getTime() && (setsOf(s)[muscle] ?? 0) < target; s = addDays(s, -7)) streak++;
     return { muscle, done, target, streak };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allTargets, defaultTarget, DEFAULT_GOALS, type Goals } from "../goals";
-import { MUSCLE_GROUPS } from "../muscles";
+import { inMuscleOrder, MUSCLE_GROUPS } from "../muscles";
 import { goalProgress } from "../stats";
 
 const g = (p: Partial<Goals> = {}): Goals => ({ ...DEFAULT_GOALS, ...p });
@@ -50,5 +50,19 @@ describe("weekly progress against targets", () => {
     expect(glutes.status).toBe("partial");
     expect(rows.find((r) => r.muscle === "Chest")!.status).toBe("met");
     expect(rows.find((r) => r.muscle === "Calves")!.status).toBe("none");
+  });
+  it("keeps a muscle with a goal of zero, as neither met nor behind", () => {
+    expect(goalProgress({ Glutes: 4 }, { Glutes: 0, Neck: 0 })).toEqual([
+      { muscle: "Glutes", done: 4, target: 0, remaining: 0, status: "untracked" },
+      { muscle: "Neck", done: 0, target: 0, remaining: 0, status: "untracked" },
+    ]);
+  });
+});
+
+describe("inMuscleOrder", () => {
+  it("sorts rows into the fixed muscle order without changing the input", () => {
+    const rows = [{ muscle: "Neck" }, { muscle: "Quads" }, { muscle: "Chest" }];
+    expect(inMuscleOrder(rows).map((r) => r.muscle)).toEqual(["Chest", "Quads", "Neck"]);
+    expect(rows[0].muscle).toBe("Neck");
   });
 });

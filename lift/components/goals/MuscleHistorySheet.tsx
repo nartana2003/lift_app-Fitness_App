@@ -55,7 +55,7 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
         <div className="flex items-start gap-3">
           <div className="flex-1">
             <h2 className="text-lg font-bold leading-tight">{muscle}</h2>
-            <p className="text-xs text-muted">Sets per week · goal {fmtSets(target)}</p>
+            <p className="text-xs text-muted">Sets per week · {target > 0 ? `goal ${fmtSets(target)}` : "no goal"}</p>
           </div>
           <button className="size-9 rounded-full bg-surface-2 grid place-items-center" onClick={onClose} aria-label="Close">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
@@ -71,7 +71,7 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
         </select>
 
         <div className="grid grid-cols-3 gap-2 my-3">
-          <Stat value={h.past ? `${h.hit} of ${h.past}` : "-"} label="weeks hit" />
+          <Stat value={h.past && target > 0 ? `${h.hit} of ${h.past}` : "-"} label="weeks hit" />
           <Stat value={h.past ? fmtSets(Math.round(h.avg * 10) / 10) : "-"} label="avg sets" />
           <Stat value={fmtSets(h.thisWeek)} extra={h.thisWeekPlanned > 0 ? `+${fmtSets(h.thisWeekPlanned)}` : undefined} label="this week" />
         </div>
@@ -80,7 +80,7 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
           {shown.range}: <span className="text-text font-semibold tabular-nums">{fmtSets(shown.sets)} sets</span>
           {shown.planned > 0 && ` + ${fmtSets(shown.planned)} planned`}
         </p>
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label={`${muscle} sets per week, goal ${fmtSets(target)}`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label={`${muscle} sets per week, ${target > 0 ? `goal ${fmtSets(target)}` : "no goal"}`}>
           <defs>
             <pattern id="mh-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="2" height="5" className="fill-muted" />
@@ -94,7 +94,7 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
           ))}
           {h.weeks.map((w, i) => {
             const x = PAD.l + i * bw + (bw - barW) / 2;
-            const label = `${w.range}: ${fmtSets(w.sets)} sets${w.planned > 0 ? `, ${fmtSets(w.planned)} planned` : ""}${w.current ? "" : w.met ? ", met" : ", missed"}`;
+            const label = `${w.range}: ${fmtSets(w.sets)} sets${w.planned > 0 ? `, ${fmtSets(w.planned)} planned` : ""}${w.current || target <= 0 ? "" : w.met ? ", met" : ", missed"}`;
             const sel = (picked ?? n - 1) === i;
             return (
               <g key={w.start.getTime()} role="button" tabIndex={0} aria-label={label} aria-pressed={sel} className="cursor-pointer outline-none" onClick={() => setPicked(i)} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setPicked(i)}>
@@ -111,18 +111,24 @@ export function MuscleHistorySheet({ muscle, target, workouts, planned, weekStar
               </g>
             );
           })}
-          <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} className="stroke-text" strokeWidth={1.5} strokeDasharray="5 4" />
-          <text x={W - PAD.r + 4} y={y(target) + 3.5} fontSize={10} fontWeight={600} className="fill-text">Goal {fmtSets(target)}</text>
+          {target > 0 && (
+            <>
+              <line x1={PAD.l} x2={W - PAD.r} y1={y(target)} y2={y(target)} className="stroke-text" strokeWidth={1.5} strokeDasharray="5 4" />
+              <text x={W - PAD.r + 4} y={y(target) + 3.5} fontSize={10} fontWeight={600} className="fill-text">Goal {fmtSets(target)}</text>
+            </>
+          )}
         </svg>
 
         <p aria-label="Key" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted mt-2">
-          <Swatch className="bg-accent" label="Met" />
-          <Swatch className="bg-muted" label="Missed" />
+          {target > 0 && <Swatch className="bg-accent" label="Met" />}
+          <Swatch className="bg-muted" label={target > 0 ? "Missed" : "Done"} />
           <Swatch className="bg-surface-2 border border-muted" label="Planned" hatch />
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="inline-block w-4 border-t-[1.5px] border-dashed border-text" />
-            Goal
-          </span>
+          {target > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden className="inline-block w-4 border-t-[1.5px] border-dashed border-text" />
+              Goal
+            </span>
+          )}
         </p>
       </div>
     </div>

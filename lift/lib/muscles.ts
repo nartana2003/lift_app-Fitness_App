@@ -21,6 +21,12 @@ export const MUSCLE_GROUPS = [
 
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
+/** Rows in the fixed order of MUSCLE_GROUPS, so the goals card and both summaries list muscles the same way. */
+export const inMuscleOrder = <T extends { muscle: string }>(rows: readonly T[]): T[] => {
+  const at = (m: string) => (MUSCLE_GROUPS as readonly string[]).indexOf(m);
+  return [...rows].sort((a, b) => at(a.muscle) - at(b.muscle));
+};
+
 /** Small muscles: they rarely need direct work, so they get a lower weekly target and are planned after the big ones. */
 export const SMALL_MUSCLES: readonly MuscleGroup[] = ["Forearms", "Neck", "Traps", "Lower back", "Calves", "Hips/Adductors/Abductors"];
 

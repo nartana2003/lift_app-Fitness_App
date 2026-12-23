@@ -11,7 +11,7 @@ import { addDays, addMonths, daysLeftInWeek, goalProgress, monthTargets, startOf
 import { periodStats, type WorkoutLite } from "@/lib/progress";
 import { getSettings, useSettings } from "@/lib/settings";
 import { getEquipment } from "@/lib/equipment";
-import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
+import { inMuscleOrder, MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { fmtSets } from "@/lib/muscleCredit";
 import { isPrimary, usePrimaryMuscles } from "@/lib/muscleRoles";
 import { db } from "@/lib/offline/db";
@@ -69,6 +69,9 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
 
   const daysLeft = daysLeftInWeek(new Date(), weekStart);
   const met = rows.filter((r) => r.status === "met").length;
+  // A muscle with a goal of zero is listed with its sets, but is not one to meet.
+  const tracked = rows.filter((r) => r.target > 0).length;
+  const listed = inMuscleOrder(rows);
   const behind = rows.filter((r) => r.remaining > 0);
   const focusFirst = [...behind].sort((a, b) => {
     const fa = goals.focusMuscles.includes(a.muscle as never) ? 0 : 1;
@@ -150,7 +153,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
         <div>
           <GoalsInfo month={month} />
           <p className="text-xs text-muted">
-            {met} of {rows.length} muscles met
+            {met} of {tracked} muscles met
             {!month && ` · ${daysLeft} day${daysLeft === 1 ? "" : "s"} left this week`}
           </p>
         </div>
@@ -174,8 +177,8 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
 
       <p className="text-xs text-muted mb-1">Tap a muscle to see past weeks</p>
       {roles !== undefined && [
-        { title: "Primary", list: rows.filter((r) => isPrimary(roles, r.muscle)) },
-        { title: "Secondary", list: rows.filter((r) => !isPrimary(roles, r.muscle)) },
+        { title: "Primary", list: listed.filter((r) => isPrimary(roles, r.muscle)) },
+        { title: "Secondary", list: listed.filter((r) => !isPrimary(roles, r.muscle)) },
       ].map(
         ({ title, list }) =>
           list.length > 0 && (
@@ -292,6 +295,7 @@ function GoalsInfo({ month }: { month: boolean }) {
 const HATCH = { backgroundImage: "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px)" };
 
 function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: boolean; projected: number; onOpen: () => void }) {
+  const noGoal = row.target <= 0;
   const target = Math.max(1, row.target);
   const pct = Math.min(100, (row.done / target) * 100);
   // Only the part of the projection that fits under the target is drawn.
@@ -304,18 +308,22 @@ function GoalRow({ row, focus, projected, onOpen }: { row: GoalProgress; focus: 
           {row.muscle}
           {focus && <span className="text-muted"> ★</span>}
         </span>
-        <span
-          className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
-          aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
-        >
-          {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+        {noGoal ? (
+          <span className="flex-1" />
+        ) : (
           <span
-            className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
-            style={{ width: `${pct}%` }}
-          />
-        </span>
+            className="relative flex-1 h-2 rounded-full bg-surface-2 overflow-hidden"
+            aria-label={ahead > 0 ? `${fmtSets(row.done)} of ${row.target} done, ${fmtSets(ahead)} more projected` : undefined}
+          >
+            {ahead > 0 && <span className="absolute inset-y-0" style={{ left: `${pct}%`, width: `${aheadPct}%`, ...HATCH }} />}
+            <span
+              className={`absolute inset-y-0 left-0 rounded-full ${row.status === "met" ? "bg-accent" : "bg-muted"}`}
+              style={{ width: `${pct}%` }}
+            />
+          </span>
+        )}
         <span className="w-14 text-right text-xs text-muted tabular-nums">
-          {fmtSets(row.done)}/{row.target}
+          {noGoal ? `${fmtSets(row.done)} ${row.done === 1 ? "set" : "sets"}` : `${fmtSets(row.done)}/${row.target}`}
         </span>
       </button>
     </li>
