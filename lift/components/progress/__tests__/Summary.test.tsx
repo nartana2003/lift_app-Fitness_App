@@ -98,27 +98,35 @@ describe("Weekly summary", () => {
     expect(totals).toHaveTextContent("10,390kg ▲ 5,815");
     expect(totals).toHaveTextContent("Compared with the week before");
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
-    expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11 sets");
-    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5 sets");
+    expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
+    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5/11 sets");
     expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Quads, Chest, Back\. Secondary: / })).toBeInTheDocument();
   });
 
-  it("lists three missed muscles, then the rest, and opens Muscles Hit", async () => {
+  it("shows each muscle's sets against its weekly target, black when met and grey when short", async () => {
+    open();
+    const primary = await card("Primary muscles");
+    const bars = within(primary).getAllByTestId("sets-target");
+    expect(bars.map((b) => b.textContent)).toEqual(["11/11 sets", "4/11 sets", "3/11 sets"]);
+    expect(bars.map((b) => b.getAttribute("data-met"))).toEqual(["true", "false", "false"]);
+    // Still biggest first, as before.
+    expect(primary.textContent).toMatch(/Quads.*Chest.*Back/);
+  });
+
+  it("keeps plain set bars on the monthly summary", async () => {
+    open("?view=month");
+    const primary = await card("Primary muscles");
+    expect(within(primary).queryByTestId("sets-target")).toBeNull();
+    expect(primary).toHaveTextContent(/\d sets?/);
+  });
+
+  it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {
     await setTarget("Chest", 7);
     open();
-    const missed = await card("Missed");
-    expect(rows(missed)).toHaveLength(3);
-    fireEvent.click(within(missed).getByRole("button", { name: "Show 12 more" }));
-    expect(rows(missed)).toHaveLength(15);
-    // 1 to 20 Dec: three weeks since the first workout.
-    await waitFor(() => expect(rows(missed)).toContain("Chest3 weeks in a row4 of 7"));
-    const hit = within(missed).getByRole("button", { name: /Muscles Hit/ });
-    expect(hit).toHaveTextContent("Muscles Hit1");
-    fireEvent.click(hit);
-    expect(hit).toHaveAttribute("aria-expanded", "true");
-    expect(rows(missed)[15]).toBe("Quads11 of 11");
-    fireEvent.click(hit);
-    expect(rows(missed)).toHaveLength(15);
+    const primary = await card("Primary muscles");
+    await waitFor(() => expect(primary.textContent).toContain("Chest2,000 kg4/7 sets"));
+    for (const name of ["Missed", "Still to do", "Every muscle hit"]) expect(screen.queryByRole("heading", { name })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Muscles Hit/ })).toBeNull();
   });
 
   it("moves with the arrows between the first week and this one", async () => {
@@ -139,8 +147,8 @@ describe("Weekly summary", () => {
   it("the running week says what is still to do and compares the same stretch of last week", async () => {
     await log(dec(21), { [BENCH]: [3, 8, 62.5] });
     open("?view=week&date=2026-12-21");
-    const todo = await card("Still to do");
-    expect(rows(todo)[0]).not.toContain("week");
+    await card("Primary muscles");
+    expect(screen.queryByRole("heading", { name: "Still to do" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Missed" })).toBeNull();
     expect(screen.getByText("Compared with this point last week")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workout same");
@@ -330,7 +338,7 @@ describe("Stalled lifts on the summary", () => {
     unmount();
     await db.meta.put({ key: "plateau_dismissed", value: [PRESS] });
     open("?date=2026-12-14");
-    await screen.findByRole("heading", { name: "Missed" });
+    await screen.findByRole("heading", { name: "Primary muscles" });
     expect(screen.queryByRole("heading", { name: "Stalled lifts" })).toBeNull();
   });
 
@@ -371,7 +379,7 @@ describe("SummaryCard on Progress", () => {
     const first = await renderCard();
     const link = screen.getByRole("link", { name: /Weekly summary/ });
     expect(link).toHaveAttribute("href", "/progress/summary");
-    await waitFor(() => expect(link).toHaveTextContent("Weekly summaryNew14-20 Dec 20261 workout, 1 record. 1 of 16 muscles on target."));
+    await waitFor(() => expect(link).toHaveTextContent("Weekly summaryNew14-20 Dec 2026"));
     expect(screen.getByRole("link", { name: /Monthly summary/ })).toHaveAttribute("href", "/progress/summary?view=month");
     first.unmount();
 

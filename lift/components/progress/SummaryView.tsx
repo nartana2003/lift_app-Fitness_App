@@ -83,6 +83,8 @@ export function SummaryView({
   const { change } = s;
   const primary = s.muscles.filter((m) => m.primary);
   const secondary = s.muscles.filter((m) => !m.primary);
+  // Weekly only: sets against each muscle's weekly target. The month keeps plain bars.
+  const goalsOf = s.week && new Map([...s.week.missed, ...s.week.hit].map((m) => [m.muscle, m]));
   const nameOf = (id: string) => get(id)?.name ?? id;
   const arrow = "grid size-11 shrink-0 place-items-center disabled:opacity-30";
   const ring = "grid size-9 place-items-center rounded-full border border-border";
@@ -144,18 +146,6 @@ export function SummaryView({
               </Section>
             )}
 
-            {s.week && (
-              // A week still running has not missed anything yet.
-              <Section key={`week-${startTime}`} title={s.week.missed.length === 0 ? "Every muscle hit" : s.current ? "Still to do" : "Missed"}>
-                <Rows limit={3}>
-                  {s.week.missed.map((m) => (
-                    <TargetRow key={m.muscle} muscle={m.muscle} done={m.done} target={m.target} note={s.current ? "" : m.streak === 1 ? "1st week" : `${m.streak} weeks in a row`} />
-                  ))}
-                </Rows>
-                {s.week.hit.length > 0 && <MusclesHit rows={s.week.hit} divider={s.week.missed.length > 0} />}
-              </Section>
-            )}
-
             {s.month && (
               <Section key={`month-${startTime}`} title="Muscle targets">
                 <p className="-mt-1 text-[11px] text-muted">{s.month.weeks ? "Average sets a week" : "Shows after the first full week of the month."}</p>
@@ -169,8 +159,8 @@ export function SummaryView({
 
             <StalledSection workouts={workouts} weekStart={weekStart} at={s.current ? now : s.end} now={now} />
 
-            {primary.length > 0 && <MuscleBars title="Primary" rows={primary} unit={unit} />}
-            {secondary.length > 0 && <MuscleBars title="Secondary" rows={secondary} unit={unit} />}
+            {primary.length > 0 && <MuscleBars title="Primary" rows={primary} unit={unit} goals={goalsOf} />}
+            {secondary.length > 0 && <MuscleBars title="Secondary" rows={secondary} unit={unit} goals={goalsOf} />}
           </>
         )
       )}
@@ -272,36 +262,31 @@ function TargetRow({ muscle, done, target, note = "" }: { muscle: string; done: 
   );
 }
 
-function MusclesHit({ rows, divider }: { rows: { muscle: string; done: number; target: number }[]; divider: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={divider ? "mt-2 border-t border-border" : ""}>
-      <button type="button" className={`${open ? "" : "-mb-2"} flex min-h-11 w-full items-center gap-3 text-left`} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="flex-1 text-sm font-bold">Muscles Hit</span>
-        <span className="text-xs text-muted">{rows.length}</span>
-        <Chevron to={open ? "up" : "down"} className="size-4 text-muted" />
-      </button>
-      {open && (
-        <div className="divide-y divide-border">
-          {rows.map((m) => (
-            <TargetRow key={m.muscle} muscle={m.muscle} done={m.done} target={m.target} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Volume and sets per muscle; the longest bar of each kind is the most in the list. */
-function MuscleBars({ title, rows, unit }: { title: "Primary" | "Secondary"; rows: MuscleTotal[]; unit: Unit }) {
+/** Volume and sets per muscle; the longest bar of each kind is the most in the list. With weekly goals, sets fill a track the length of the target. */
+function MuscleBars({ title, rows, unit, goals }: { title: "Primary" | "Secondary"; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }> | null }) {
   const mostKg = Math.max(...rows.map((r) => r.volume));
   const mostSets = Math.max(...rows.map((r) => r.sets));
-  const bar = (share: number, color: string, label: string) => (
+  const bar = (share: number, color: string, label: React.ReactNode) => (
     <div className="mt-[3px] flex items-center gap-2">
       <span className={`h-2 rounded-[3px] ${color}`} style={{ width: `${share * 68}%` }} />
       <span className="whitespace-nowrap text-[11px] leading-tight text-muted">{label}</span>
     </div>
   );
+  const setsBar = (r: MuscleTotal) => {
+    const g = goals?.get(r.muscle);
+    if (!g) return bar(r.sets / mostSets, "bg-[var(--body)]", `${fmtSets(r.sets)} ${r.sets === 1 ? "set" : "sets"}`);
+    const met = g.done >= g.target;
+    return (
+      <div className="mt-[3px] flex items-center gap-2" data-testid="sets-target" data-met={met}>
+        <span className="relative h-2 w-[68%] rounded-[3px] bg-surface-2">
+          <span className={`absolute inset-y-0 left-0 rounded-[3px] ${met ? "bg-accent" : "bg-muted"}`} style={{ width: `${Math.min(1, g.done / g.target) * 100}%` }} />
+        </span>
+        <span className={`whitespace-nowrap text-[11px] leading-tight ${met ? "font-bold text-text" : "text-muted"}`}>
+          {setsDone(g.done)}/{g.target} sets
+        </span>
+      </div>
+    );
+  };
   return (
     <Section title={<>{title} <span className="text-muted">muscles</span></>}>
       {rows.map((r) => (
@@ -311,7 +296,7 @@ function MuscleBars({ title, rows, unit }: { title: "Primary" | "Secondary"; row
             <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
             {/* No weight to show for bodyweight work. */}
             {r.volume > 0 && bar(r.volume / mostKg, title === "Primary" ? "bg-accent" : "bg-muted", `${big(r.volume, unit)} ${unit}`)}
-            {bar(r.sets / mostSets, "bg-[var(--body)]", `${fmtSets(r.sets)} ${r.sets === 1 ? "set" : "sets"}`)}
+            {setsBar(r)}
           </div>
         </div>
       ))}

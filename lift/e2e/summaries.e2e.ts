@@ -85,14 +85,14 @@ const stored = (page: Page) =>
     return rows.map((r) => `${r.routine_id} ${r.target_sets} x ${r.target_reps}`).sort();
   });
 
-test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", async ({ page }) => {
+test("weekly summary: from Progress, wins, muscle targets and past weeks", async ({ page }) => {
   await seed(page);
   await page.goto("/progress");
   await page.waitForLoadState("networkidle");
   const card = page.getByRole("link", { name: /Weekly summary/ });
   await expect(card).toContainText("New");
   await expect(card).toContainText("14-20 Dec 2026");
-  await expect(card).toContainText("3 workouts, 3 records.");
+  await expect(card).not.toContainText("records");
   await card.click();
 
   await expect(page.getByRole("heading", { name: "14-20 Dec 2026" })).toBeVisible();
@@ -105,20 +105,11 @@ test("weekly summary: from Progress, wins, missed, Muscles Hit and past weeks", 
   const wins = section(page, "Wins");
   for (const t of ["+2.5 kg", "+2 reps", "+640 kg total", "+1 rep"]) await expect(wins.getByText(t, { exact: true })).toBeVisible();
 
-  const missed = section(page, "Missed");
-  await expect(missed.getByTestId("target-row")).toHaveCount(3);
-  await expect(missed.getByText(/^(1st week|\d weeks in a row)$/)).toHaveCount(3);
-  await missed.getByRole("button", { name: /^Show \d+ more$/ }).click();
-  await expect(missed.getByTestId("target-row").filter({ hasText: "Chest" })).toContainText("4 of 11");
-  const short = await missed.getByTestId("target-row").count();
-  expect(short).toBeGreaterThan(3);
-  await missed.getByRole("button", { name: /Muscles Hit/ }).click();
-  await expect(missed.getByTestId("target-row").filter({ hasText: "Quads" })).toContainText("11 of 11");
-  expect(await missed.getByTestId("target-row").count()).toBeGreaterThan(short);
-  await missed.getByRole("button", { name: /Muscles Hit/ }).click();
-  await expect(missed.getByTestId("target-row")).toHaveCount(short);
+  await expect(page.getByRole("heading", { name: "Missed", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Muscles Hit/ })).toHaveCount(0);
 
   await expect(section(page, "Primary muscles")).toContainText("9,020 kg");
+  await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toContainText(/^\d+\/\d+ sets$/);
   await expect(section(page, "Secondary muscles")).toContainText("Triceps");
 
   // Arrows: back a week, then on to the running week, which is empty and the last one.
