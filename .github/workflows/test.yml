@@ -6,6 +6,9 @@ name: Tests
 on:
   push:
     branches-ignore: ["auto-fix/**"]
+  # Pull requests into main get the same checks, so auto-merge can wait for them.
+  pull_request:
+    branches: [main]
   workflow_call:
     inputs:
       ref:
