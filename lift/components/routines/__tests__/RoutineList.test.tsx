@@ -204,6 +204,19 @@ describe("RoutineList menu and filters", () => {
     expect(await db.routines.count()).toBe(1);
     expect(screen.getByRole("button", { name: "Options for Push day" })).toBeInTheDocument();
   });
+
+  it("duplicates a routine from the three dots menu and closes the sheet", async () => {
+    await seed([routine("r1", "Push day", "2026-01-01")]);
+    render(<RoutineList />);
+    await screen.findByText("Push day");
+    fireEvent.click(screen.getByRole("button", { name: "Options for Push day" }));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Push day options" })).toBeNull());
+    await screen.findByText("Push day (copy)");
+    expect(await db.routines.count()).toBe(2);
+    expect(await db.routine_exercises.where("routine_id").equals("r1").count()).toBe(1);
+  });
 });
 
 describe("startRoutine", () => {

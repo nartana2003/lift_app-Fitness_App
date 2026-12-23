@@ -195,6 +195,18 @@ export async function deleteRoutine(id: string) {
   });
 }
 
+/** A copy named "<name> (copy)" with the same exercises, sets and reps. Not linked to a split day, not starred again. */
+export async function duplicateRoutine(id: string): Promise<string | undefined> {
+  const r = await getRoutine(id);
+  if (!r) return undefined;
+  return createRoutine({
+    name: `${r.name} (copy)`,
+    notes: r.notes ?? undefined,
+    exercises: r.exercises.map((e) => ({ exercise_id: e.exercise_id, target_sets: e.target_sets, target_reps: e.target_reps })),
+    favorite: false,
+  });
+}
+
 export async function getRoutine(id: string): Promise<Routine | undefined> {
   const r = await db.routines.get(id);
   if (!r) return undefined;
