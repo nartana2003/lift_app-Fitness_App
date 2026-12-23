@@ -146,18 +146,6 @@ export function SummaryView({
               </Section>
             )}
 
-            {s.week && (
-              // A week still running has not missed anything yet.
-              <Section key={`week-${startTime}`} title={s.week.missed.length === 0 ? "Every muscle hit" : s.current ? "Still to do" : "Missed"}>
-                <Rows limit={3}>
-                  {s.week.missed.map((m) => (
-                    <TargetRow key={m.muscle} muscle={m.muscle} done={m.done} target={m.target} note={s.current ? "" : m.streak === 1 ? "1st week" : `${m.streak} weeks in a row`} />
-                  ))}
-                </Rows>
-                {s.week.hit.length > 0 && <MusclesHit rows={s.week.hit} divider={s.week.missed.length > 0} />}
-              </Section>
-            )}
-
             {s.month && (
               <Section key={`month-${startTime}`} title="Muscle targets">
                 <p className="-mt-1 text-[11px] text-muted">{s.month.weeks ? "Average sets a week" : "Shows after the first full week of the month."}</p>
@@ -270,26 +258,6 @@ function TargetRow({ muscle, done, target, note = "" }: { muscle: string; done: 
           <p className="shrink-0 text-xs font-bold">{setsDone(done)} of {target}</p>
         </div>
       </div>
-    </div>
-  );
-}
-
-function MusclesHit({ rows, divider }: { rows: { muscle: string; done: number; target: number }[]; divider: boolean }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={divider ? "mt-2 border-t border-border" : ""}>
-      <button type="button" className={`${open ? "" : "-mb-2"} flex min-h-11 w-full items-center gap-3 text-left`} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="flex-1 text-sm font-bold">Muscles Hit</span>
-        <span className="text-xs text-muted">{rows.length}</span>
-        <Chevron to={open ? "up" : "down"} className="size-4 text-muted" />
-      </button>
-      {open && (
-        <div className="divide-y divide-border">
-          {rows.map((m) => (
-            <TargetRow key={m.muscle} muscle={m.muscle} done={m.done} target={m.target} />
-          ))}
-        </div>
-      )}
     </div>
   );
 }
