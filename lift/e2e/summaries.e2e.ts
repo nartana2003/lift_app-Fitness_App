@@ -94,7 +94,9 @@ test("weekly summary: from Progress, wins, muscle lists and past weeks", async (
   await expect(page.getByRole("heading", { name: "Missed", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Muscles Hit/ })).toHaveCount(0);
 
-  await expect(section(page, "Primary muscles")).toContainText("9,020 kg");
+  // The groups follow the routines: only the press routine exists, so Shoulders is Primary and the rest are Secondary.
+  await expect(section(page, "Primary muscles")).toContainText("Shoulders");
+  await expect(section(page, "Secondary muscles").getByText("9,020 kg")).toBeVisible();
   await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toContainText(/^\d+\/\d+ sets$/);
   await expect(section(page, "Secondary muscles")).toContainText("Triceps");
 
