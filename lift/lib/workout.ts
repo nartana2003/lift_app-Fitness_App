@@ -8,6 +8,8 @@ import { exerciseBests, lastSession } from "./history";
 import { applySet, cardioSetPrs, e1rm, isVolumePr, setPrs, type AnyPrType, type PrType } from "./prs";
 import { cardioMinutes, elapsedSec, isCardio, minutesText, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
 import { repRangeFrom } from "./routines";
+import { getSettings } from "./settings";
+import { NEXT_TARGETS_KEY, clearNextTargets, nextTargetFor } from "./nextTarget";
 
 const KEY = "active";
 
@@ -36,19 +38,23 @@ const cardioExercise = async (exerciseId: string): Promise<boolean> =>
   isCardio(exerciseId, exerciseId.startsWith("custom-") ? (await db.custom_exercises.get(exerciseId))?.category : null);
 
 /**
- * Exercise row pre-filled from last time (same number of sets, same weights/reps). With `repsFromLast`
- * and no target given, the target reps are those done last time, else 8-12.
+ * Exercise row pre-filled from last time (same number of sets, same weights/reps), or from the
+ * target set with Use on a summary (lib/nextTarget.ts). With `repsFromLast` and no target given,
+ * the target reps are those done last time, else 8-12.
  */
 async function exerciseFromHistory(exerciseId: string, targetSets?: number, targetReps?: string, repsFromLast = false): Promise<ActiveExercise> {
   // Cardio starts with one empty set: last time shows in Previous, and a pre-filled
   // time would make the stopwatch carry on from it.
   // A routine's target is minutes, shown as the time box's placeholder, never pre-logged.
   if (await cardioExercise(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: minutesText(cardioMinutes(targetReps)) } : {}) };
-  const last = await lastSession(exerciseId);
+  const [last, stored, { suggestions }] = await Promise.all([lastSession(exerciseId), db.meta.get(NEXT_TARGETS_KEY), getSettings()]);
   const work = last?.sets.filter((s) => !s.is_warmup) ?? [];
-  const n = targetSets ?? (work.length || 3);
+  // With workout suggestions off, a target set earlier does not fill the workout either.
+  const next = !suggestions ? null : nextTargetFor(stored?.value, exerciseId, last?.workout.ended_at ?? last?.workout.started_at);
+  // A routine's set count still wins: the target only gives the weight and reps.
+  const n = targetSets ?? next?.sets ?? (work.length || 3);
   const sets: ActiveSet[] = Array.from({ length: n }, (_, i) => {
-    const p = work[i] ?? work[work.length - 1];
+    const p = next ?? work[i] ?? work[work.length - 1];
     return { ...blankSet(), reps: p?.reps ?? "", weight: p?.weight ?? "" };
   });
   const reps = targetReps ?? (repsFromLast ? repRangeFrom(work.map((s) => s.reps)) : undefined);
@@ -324,7 +330,7 @@ export async function finishWorkout(notes?: string): Promise<string | null> {
 
   // The workout and its outbox entries commit together, so a pull running at
   // the same time can never delete a finished workout that is not queued yet.
-  await db.transaction("rw", db.workouts, db.workout_exercises, db.sets, db.active, db.outbox, async () => {
+  await db.transaction("rw", [db.workouts, db.workout_exercises, db.sets, db.active, db.outbox, db.meta], async () => {
     if (wes.length) {
       await db.workouts.put(workout);
       await db.workout_exercises.bulkPut(wes);
@@ -335,6 +341,8 @@ export async function finishWorkout(notes?: string): Promise<string | null> {
         ...sets.map((row) => ({ table: "sets" as const, op: "upsert" as const, row })),
         ...prs.map((row) => ({ table: "personal_records" as const, op: "upsert" as const, row })),
       ]);
+      // Logged: these lifts start from this session next time, not from a summary's Use.
+      await clearNextTargets(wes.map((e) => e.exercise_id));
     }
     await db.active.delete(KEY);
   });

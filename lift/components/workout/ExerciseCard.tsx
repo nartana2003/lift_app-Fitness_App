@@ -6,13 +6,13 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db, type ActiveExercise } from "@/lib/offline/db";
 import type { Exercise } from "@/lib/exercises";
 import { exerciseSessions } from "@/lib/history";
-import { formatSets, parseRepRange, repeatsLast, suggest, type Suggestion } from "@/lib/overload";
+import { formatSets, parseRepRange, repeatsLast, type Suggestion } from "@/lib/overload";
 import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
 import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
-import { PLATEAU_APPLIED_KEY, activeLighterWeek, lighterWeekSuggestion, usualSession } from "@/lib/lighterWeek";
-import { FATIGUE_ADVICE, detectPlateau, type Plateau } from "@/lib/plateau";
-import { PLATEAU_DISMISSED_KEY, fixInProgress, repTargetFor, workoutShowsStall } from "@/lib/stallRule";
+import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
+import { NEXT_TARGETS_KEY, nextTargetFor } from "@/lib/nextTarget";
+import { PLATEAU_DISMISSED_KEY, repTargetFor, stallLabel, workoutAdvice } from "@/lib/stallRule";
 import { listRoutines } from "@/lib/routines";
 import { restTimer } from "@/lib/restTimer";
 import {
@@ -97,30 +97,38 @@ export function ExerciseCard({
   }, [menu]);
 
   const lastWork = last?.sets.filter((s) => !s.is_warmup) ?? [];
-  // Plateau "Start lighter week": while it runs, Today's suggestion is the lighter one.
+  // Plateau "Start lighter week" and a summary's Use (lib/nextTarget.ts) change Today's suggestion.
   const choices = useLiveQuery(async () => {
-    const [[applied, dismissed], routines] = await Promise.all([db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY]), listRoutines()]);
-    return { applied: applied?.value, dismissed: dismissed?.value as string[] | undefined, routines };
+    const [[applied, dismissed, next], routines] = await Promise.all([
+      db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY, NEXT_TARGETS_KEY]),
+      listRoutines(),
+    ]);
+    return { applied: applied?.value, dismissed: dismissed?.value as string[] | undefined, next: next?.value, routines };
   }, []);
   const range = parseRepRange(repTarget ?? repTargetFor(ex.target_reps, choices?.routines ?? [], ex.exercise_id, last?.workout.routine_id));
   const points = sessions?.map((s) => ({ date: s.workout.started_at, sets: s.sets })) ?? [];
-  const lw = activeLighterWeek(choices?.applied, ex.exercise_id, new Date());
-  const usual = lw ? usualSession(points, choices?.applied, ex.exercise_id) : undefined;
-  const lighter = usual && lw ? lighterWeekSuggestion(usual.sets, range, info?.equipment ?? "Other", lw) : null;
-  // The Suggestions preference hides the regular suggestion; a lighter week the user started still shows.
-  const history = points.slice(0, 3).reverse();
-  const sug =
-    cardio ? null : lighter ?? (last && suggestions ? suggest(history, range, info?.equipment ?? "Other", info?.muscle_groups, new Date(), highLoadMuscle(load, info?.muscle_groups)) : null);
+  // Same box as the summaries' Stalled lifts: the suggestion, or the stall advice when it would only repeat the weight.
+  const advice = cardio
+    ? null
+    : workoutAdvice({
+        exerciseId: ex.exercise_id,
+        sessions: points,
+        range,
+        equipment: info?.equipment ?? "Other",
+        muscles: info?.muscle_groups,
+        highLoad: highLoadMuscle(load, info?.muscle_groups),
+        suggestions,
+        applied: choices?.applied,
+        dismissed: choices?.dismissed,
+        next: nextTargetFor(choices?.next, ex.exercise_id, last?.workout.ended_at ?? last?.workout.started_at),
+        now: new Date(),
+      });
+  const sug = advice?.suggestion ?? null;
   const allDone = ex.sets.every((s) => s.done);
   const setsDone = ex.sets.filter((s) => s.done).length;
   // Nothing shows until the user's plateau choices are read, so the box does not change after it appears.
   const shown = sug && choices && !allDone ? sug : null;
-  // Stalled, and the suggestion would only repeat the weight: the box shows the Stalled lifts card's advice instead.
-  const found =
-    shown && !lighter && !choices?.dismissed?.includes(ex.exercise_id) && !fixInProgress(choices?.applied, ex.exercise_id, new Date())
-      ? detectPlateau(ex.exercise_id, points)
-      : null;
-  const stall = workoutShowsStall(found, sug, history) ? found : null;
+  const stall = shown ? (advice?.stall ?? null) : null;
   // Use fills every working set of today's exercise, so the card shows that many sets (the suggestion's own count if there are none).
   const workSets = ex.sets.filter((s) => !s.is_warmup).length || shown?.sets || 0;
   // Advice that is last session again is labelled as such.
@@ -473,9 +481,6 @@ function SwipeToDelete({ onDelete, children }: { onDelete: () => void; children:
     </div>
   );
 }
-
-const stallLabel = (p: Plateau) =>
-  p.advice === FATIGUE_ADVICE ? "Getting harder" : `Stalled for ${p.weeks} weeks`;
 
 export function prText(prs: AnyPrType[]) {
   return prs.map(prLabel).join(" · ");

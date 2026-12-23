@@ -16,9 +16,10 @@ export function InfoHeading({
   title: string;
   className: string;
   note: ReactNode;
-  sourceUrl: string;
+  /** The source the note cites; the note stands alone without one. */
+  sourceUrl?: string;
   /** Source name, shown as the link text. */
-  sourceLabel: string;
+  sourceLabel?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -62,12 +63,14 @@ export function InfoHeading({
       {open && (
         <div id={id} role="note" className="absolute left-0 top-full z-20 mt-1 w-72 max-w-xs rounded-xl border border-border bg-surface p-3 text-sm font-normal shadow-md">
           {note}
-          <p className="mt-1.5 text-xs text-muted">
-            Source:{" "}
-            <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="underline">
-              {sourceLabel}
-            </a>
-          </p>
+          {sourceUrl && (
+            <p className="mt-1.5 text-xs text-muted">
+              Source:{" "}
+              <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="underline">
+                {sourceLabel}
+              </a>
+            </p>
+          )}
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ import { getSettings, useSettings } from "@/lib/settings";
 import { getEquipment } from "@/lib/equipment";
 import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { fmtSets } from "@/lib/muscleCredit";
+import { isPrimary, usePrimaryMuscles } from "@/lib/muscleRoles";
 import { db } from "@/lib/offline/db";
 import { dayKey, getDay, planDay, weekDays } from "@/lib/planner";
 import { createRoutine, deleteRoutine, getRoutine, lastRepsTarget, listRoutines } from "@/lib/routines";
@@ -35,6 +36,7 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
   const goals = useGoals();
   const { weekStart } = useSettings();
   const { get, exercises } = useCatalogue();
+  const roles = usePrimaryMuscles();
   // Each of these is undefined until it has loaded; the plan waits so it never shows a first guess that then changes.
   const preferred = usePreferred();
   const equipment = useLiveQuery(getEquipment, []);
@@ -171,11 +173,22 @@ export function WeeklyGoalsCard({ workouts, mode = "week" }: { workouts: Workout
       )}
 
       <p className="text-xs text-muted mb-1">Tap a muscle to see past weeks</p>
-      <ul>
-        {rows.map((r) => (
-          <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} onOpen={() => setHistory(r.muscle)} />
-        ))}
-      </ul>
+      {roles !== undefined && [
+        { title: "Primary", list: rows.filter((r) => isPrimary(roles, r.muscle)) },
+        { title: "Secondary", list: rows.filter((r) => !isPrimary(roles, r.muscle)) },
+      ].map(
+        ({ title, list }) =>
+          list.length > 0 && (
+            <div key={title}>
+              <h3 className="mt-3 mb-0.5 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h3>
+              <ul aria-label={`${title} muscles`}>
+                {list.map((r) => (
+                  <GoalRow key={r.muscle} row={r} focus={goals.focusMuscles.includes(r.muscle as never)} projected={projected.get(r.muscle) ?? 0} onOpen={() => setHistory(r.muscle)} />
+                ))}
+              </ul>
+            </div>
+          ),
+      )}
 
       {focusFirst.length === 0 && <p className="text-xs text-muted mt-4">All {month ? "monthly" : "weekly"} targets are met.</p>}
       {shown && focusFirst.length > 0 && !(addedAll && !adding) && (emptyWeek || !(ready && !shown.noSessionsLeft && shown.additions.length === 0 && !adding)) && (

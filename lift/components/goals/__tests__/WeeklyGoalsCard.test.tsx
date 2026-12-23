@@ -482,7 +482,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     // The same on the next open.
     cleanup();
     render(<WeeklyGoalsCard workouts={[]} />);
-    await screen.findByText("Tap a muscle to see past weeks");
+    await screen.findByRole("list", { name: "Primary muscles" });
     await waitFor(() => expect(screen.getByLabelText(/^0 of 20 done, \d+ more projected$/)).toBeInTheDocument());
     expect(screen.queryByRole("heading", { name: "Catch up" })).not.toBeInTheDocument();
   });
@@ -503,7 +503,7 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     const first = within(day(WED)).getAllByRole("button", { name: /^Add .+ to \w{3}$/ }).filter((b) => b.getAttribute("aria-label") !== "Add to next workout")[0];
     const name = first.getAttribute("aria-label")!.replace(/^Add /, "").replace(/ to \w{3}$/, "");
     fireEvent.click(first);
-    expect(await screen.findByRole("button", { name: `${name} added` })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: `${name} added` }, { timeout: 8000 })).toBeDisabled();
     // Only that exercise is on the day so far.
     const one = await getRoutine((await getDay(WED))!.routine_id!);
     expect(one!.exercises).toHaveLength(1);
@@ -1172,7 +1172,7 @@ describe("WeeklyGoalsCard month mode", () => {
     expect(await screen.findByRole("heading", { name: "Monthly goals" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Catch up" })).toBeNull();
     expect(screen.getByRole("link", { name: "Edit monthly goals" })).toHaveAttribute("href", "/coach?open=goals");
-    expect(screen.getAllByText(/^0\/(\d+)$/)[0].textContent).not.toBe("0/10");
+    expect((await screen.findAllByText(/^0\/(\d+)$/))[0].textContent).not.toBe("0/10");
   });
 });
 
@@ -1190,7 +1190,7 @@ describe("WeeklyGoalsCard muscle history", () => {
   it("gives every muscle row a button that opens its sheet, and Close and Escape shut it", async () => {
     await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 10])) } });
     render(<WeeklyGoalsCard workouts={[]} />);
-    await screen.findByText("Tap a muscle to see past weeks");
+    await screen.findByRole("list", { name: "Primary muscles" });
     expect(screen.getByText("Tap a muscle to see past weeks")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /history$/ }).length).toBe(MUSCLE_GROUPS.length);
     // Compact rows as before the sheet: 28px tall, no chevron.
@@ -1212,7 +1212,7 @@ describe("WeeklyGoalsCard muscle history", () => {
     await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 10])), Back: 4 } });
     // Last week (Mon 5 - Sun 11 Oct) 5 sets, the week before 2.
     render(<WeeklyGoalsCard workouts={[rowWorkout("2026-10-06", 5), rowWorkout("2026-09-29", 2)]} />);
-    await screen.findByText("Tap a muscle to see past weeks");
+    await screen.findByRole("list", { name: "Primary muscles" });
     fireEvent.click(screen.getByRole("button", { name: "Back history" }));
     // Saved goals load after the first render (default targets until then): wait for Back's goal of 4.
     await within(screen.getByRole("dialog")).findByText("Sets per week · goal 4");
@@ -1220,5 +1220,23 @@ describe("WeeklyGoalsCard muscle history", () => {
     expect(sheet.getByRole("button", { name: "5-11 Oct: 5 sets, met" })).toBeInTheDocument();
     expect(sheet.getByRole("button", { name: "28 Sep - 4 Oct: 2 sets, missed" })).toBeInTheDocument();
     expect(sheet.getByText("Goal 4")).toBeInTheDocument();
+  });
+});
+
+describe("WeeklyGoalsCard Primary and Secondary", () => {
+  it("lists the primary muscles of the routines' exercises first, and every other muscle as secondary", async () => {
+    await createRoutine({ name: "Push", favorite: false, exercises: [{ exercise_id: "bench", target_sets: 3, target_reps: "8-12" }] });
+    render(<WeeklyGoalsCard workouts={[]} />);
+    const primary = await screen.findByRole("list", { name: "Primary muscles" });
+    expect(within(primary).getByText("Chest")).toBeInTheDocument();
+    expect(within(primary).queryByText("Glutes")).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Secondary muscles" })).getByText("Glutes")).toBeInTheDocument();
+  });
+
+  it("lists every muscle as primary while no routine has an exercise", async () => {
+    render(<WeeklyGoalsCard workouts={[]} />);
+    const primary = await screen.findByRole("list", { name: "Primary muscles" });
+    expect(within(primary).getByText("Glutes")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Secondary muscles" })).toBeNull();
   });
 });

@@ -74,7 +74,9 @@ export const ACCOUNT_META_KEYS = [
   "renames",
   "plateau_fix_applied",
   "plateau_dismissed",
+  // Undo of the summaries' old "Use in routine"; no longer written, but older devices still have it.
   "stall_undo",
+  "next_targets",
   "summary_seen",
   "split",
   "split_undo",

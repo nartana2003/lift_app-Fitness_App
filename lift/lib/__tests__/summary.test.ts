@@ -3,7 +3,6 @@ import { roleMapData } from "../bodyMap";
 import { dayKey, type WorkoutLite } from "../progress";
 import {
   defaultPeriod,
-  monthMuscles,
   musclesTrained,
   parsePeriod,
   pastPeriods,
@@ -151,32 +150,6 @@ describe("weekMuscles", () => {
   });
 });
 
-describe("monthMuscles", () => {
-  it("averages the finished weeks that mostly fall in the month", () => {
-    // 30 Nov - 6 Dec belongs to December; 28 Dec - 3 Jan does too (4 days).
-    const list = [w(new Date(2026, 10, 30, 10), bench(6)), w(8, bench(2)), w(15, bench(1)), w(22, bench(6))];
-    const whole = monthMuscles(list, dec(1), 1, muscleOf, { Chest: 6 }, new Date(2027, 0, 10));
-    expect(whole).toEqual({ weeks: 5, rows: [{ muscle: "Chest", avg: 3, target: 6, hit: 2 }] });
-    // Running month: only the 3 weeks that are over.
-    expect(monthMuscles(list, dec(1), 1, muscleOf, { Chest: 6 }, dec(22))).toEqual({ weeks: 3, rows: [{ muscle: "Chest", avg: 3, target: 6, hit: 1 }] });
-  });
-
-  it("skips weeks before the first workout, puts reached muscles last and waits for a full week", () => {
-    const list = [w(15, { ...bench(6), row: sets(2, 8, 50) })];
-    const { weeks, rows } = monthMuscles(list, dec(1), 1, muscleOf, { Chest: 6, Back: 6 }, dec(22));
-    expect(weeks).toBe(1);
-    expect(rows.map((r) => r.muscle)).toEqual(["Back", "Chest"]);
-    expect(monthMuscles(list, dec(1), 1, muscleOf, targets, dec(16))).toEqual({ weeks: 0, rows: [] });
-    expect(monthMuscles([], dec(1), 1, muscleOf, targets, dec(22)).weeks).toBe(0);
-  });
-
-  it("never rounds a short muscle up to its target", () => {
-    expect(setsDone(10.96)).toBe("10.9");
-    expect(setsDone(11)).toBe("11");
-    expect(setsDone(5.5)).toBe("5.5");
-  });
-});
-
 describe("musclesTrained and roleMapData", () => {
   it("credits volume and sets, without cardio or other weeks", () => {
     const got = musclesTrained([w(15, { ...bench(4), row: [{ reps: 0, weight: 0, duration_sec: 60 }] }), w(8, bench(9))], dec(14), dec(21), muscleOf);
@@ -215,5 +188,13 @@ describe("stalledLifts", () => {
     const got = stalledLifts(list, now);
     expect(got.map((l) => l.plateau.exerciseId)).toEqual(["pushups", "bench"]);
     expect(got[0].trend).toEqual(Array(8).fill(9));
+  });
+});
+
+describe("setsDone", () => {
+  it("never rounds a short muscle up to its target", () => {
+    expect(setsDone(10.96)).toBe("10.9");
+    expect(setsDone(11)).toBe("11");
+    expect(setsDone(5.5)).toBe("5.5");
   });
 });
