@@ -8,6 +8,7 @@ import {
   listRoutines,
   repRangeFrom,
   routineExercisesFromActive,
+  duplicateRoutine,
   updateRoutine,
 } from "../routines";
 
@@ -75,6 +76,45 @@ describe("routineExercisesFromActive", () => {
   it("falls back to the default rep range when nothing was logged", () => {
     const w = { exercises: [{ id: "1", exercise_id: "bench", sets: [set("", "")] }] } as unknown as ActiveWorkout;
     expect(routineExercisesFromActive(w)).toEqual([{ exercise_id: "bench", target_sets: 1, target_reps: "8-12" }]);
+  });
+});
+
+describe("duplicateRoutine", () => {
+  it("copies the name, notes, exercises, sets and reps into a new routine", async () => {
+    const id = await createRoutine({
+      name: "Push",
+      notes: "Heavy week",
+      exercises: [
+        { exercise_id: "bench", target_sets: 4, target_reps: "6-8" },
+        { exercise_id: "fly" },
+      ],
+    });
+    const copyId = await duplicateRoutine(id);
+    expect(copyId).toBeDefined();
+    expect(copyId).not.toBe(id);
+
+    const copy = await getRoutine(copyId!);
+    expect(copy).toMatchObject({ name: "Push (copy)", notes: "Heavy week", kind: "routine", source: "manual" });
+    expect(copy!.exercises.map((e) => [e.exercise_id, e.position, e.target_sets, e.target_reps])).toEqual([
+      ["bench", 0, 4, "6-8"],
+      ["fly", 1, 3, "8-12"],
+    ]);
+    expect(copy!.exercises.every((e) => e.routine_id === copyId)).toBe(true);
+    expect((await getRoutine(id))!.name).toBe("Push");
+  });
+
+  it("does not star the exercises again and copies no split-day link", async () => {
+    const id = await createRoutine({ name: "Legs", split_day_id: "legs", exercises: [{ exercise_id: "squat" }] });
+    await db.meta.clear();
+    await duplicateRoutine(id);
+    expect(await db.meta.get("favorites")).toBeUndefined();
+    const copy = (await listRoutines()).find((r) => r.name === "Legs (copy)");
+    expect(copy?.split_day_id ?? null).toBeNull();
+  });
+
+  it("returns undefined and writes nothing when the routine does not exist", async () => {
+    expect(await duplicateRoutine("missing")).toBeUndefined();
+    expect(await db.routines.count()).toBe(0);
   });
 });
 
