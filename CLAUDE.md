@@ -64,31 +64,24 @@ When creating or updating any prompt `.md` file, always follow these guidelines:
 4. When there is a workflow, write it as numbered steps.
 
 ## Saving usage
-The user's 5-hour usage limit runs out fast, so keep usage low:
-- Small jobs (wording, spacing, labels, one-line fixes, small edits, git questions) are done directly in the main conversation. Do not start `builder`, `reviewer`, `qa` or `committer` for them, and the test rules in Rule 3 still apply. This overrides "do not write the code in the main conversation" below.
-- Use the cheapest model that fits: `sonnet` by default, `opus` only for risky or hard work. Suggest the user switch with `/model` when a task is simple.
+The user's usage limits run out fast, so keep usage low:
+- Do the work directly in the main conversation by default, including normal features and bug fixes. Start agents only for risky work (below) or when the user asks for them.
+- Use `sonnet` by default. Use `opus` only for risky or hard work, or a bug whose cause is still unknown after a real attempt. Suggest `/model` when the current model does not fit the task.
+- Read only the files the task needs. Suggest `/clear` when the user moves to an unrelated task.
 
 ## How to work on an issue or feature
-When asked to fix a GitHub issue or build a feature, do not write the code in the main conversation. Follow these steps:
-0. Batch related work. When several requests are queued, group those that touch the same screen, files or area into one builder run, one final gate, one review and one merge. Keep these safeguards so a batch stays safe:
-   - Cap a batch at about 3 related changes, or whatever one reviewer can read in one pass. Split a larger one.
-   - Keep risky work out of a batch: sync, login or email links, AI routes, migrations. Those run alone.
-   - The builder makes one logical piece at a time and tells the committer how to split the files, so each piece is its own commit when the files are separable.
-   - The reviewer reports blockers per piece. Only the piece with a blocker goes back to the builder; the passing pieces are not redone or held up.
-   - Do not batch jobs that are unrelated or that depend on separate user decisions. Ask the user before splitting a batch they asked for together.
-1. For anything bigger than a small fix, plan first and get the user's approval.
-   For a visual UI change (colour, shape, spacing, layout, new or restyled component), use the `ui-mockup` skill in the main conversation first: screenshot the current screen, show 2-3 options in a mock HTML, and do not edit app code until the user approves one. Small tweaks skip the mockup and go straight to `builder`.
-2. Choose the builder's model by how complex the task is, not by its type or how many files it touches (the Agent tool's `model` setting; the agent file defaults to opus, so always set it). A model the user names wins.
-   - Use `sonnet` (Sonnet 5.5) when the path is clear: an approved design with few open decisions, following patterns already in the code. This includes new features and changes across several files.
-   - Use `opus` (Opus 5.5) when the work is hard or a mistake is costly: sync, login, AI routes, migrations, stored-data changes, new design decisions in the logic, or a bug whose cause is not yet known.
-   - When unsure, start with `sonnet`. If it fails its checks twice, or the reviewer finds a logic blocker, rerun that piece with `opus`.
-   Hand the task to the `builder` agent. It reads this file, the `lift-conventions`, `lift-ui-style` and `lift-testing` skills, writes the code and the tests, and runs `node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e` (Rule 3 item 4).
-3. Review to match the risk:
-   - Small (wording, spacing, labels, styling): no review agent.
-   - Normal (features, logic): the `reviewer` agent.
-   - Risky (sync, login or email links, AI routes, migrations): `reviewer`, `qa`, and `offline-sync-reviewer` when the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`. Start them at the same time.
-4. Fix every blocker, then run again the reviews that raised one.
-5. Once every review needed says PASS, hand the finished change to the `committer` agent. It commits only the files for this task, pushes a branch, and merges it into `main` only after the GitHub Tests run passes (the user's standing instruction). If a review says REWORK, go back to step 2 and do not commit.
+Risky work means: sync, login or email links, AI routes, migrations, stored-data changes.
+
+1. For anything bigger than a small fix, plan first and get the user's approval. For a visual UI change (colour, shape, spacing, layout, new or restyled component), use the `ui-mockup` skill first and do not edit app code until the user approves an option. Small tweaks skip the mockup.
+2. Group related requests that touch the same screen or files, about 3 at most. Risky work is always done alone. Ask the user before splitting a batch they asked for together.
+3. Build it:
+   - Normal work: write the code and tests directly. Load `lift-conventions` and `lift-testing`, plus `lift-ui-style` for UI, when the change is more than a small edit.
+   - Risky work: hand it to the `builder` agent with `model: opus`.
+   - Either way, follow Rule 3 and run `node .claude/skills/lift-testing/scripts/verify.mjs --changed --no-e2e`.
+4. Review it:
+   - Normal work: no review agent. Read your own full diff once against this file before calling it finished.
+   - Risky work: `reviewer` and `qa`, plus `offline-sync-reviewer` when the diff touches `lift/lib/offline/` or `lift/supabase/migrations/`. Start them at the same time. Fix every blocker, then rerun only the reviews that raised one. Do not commit while any says REWORK.
+5. Commit only the files for this task, one logical piece per commit, push a branch, and merge into `main` only after the GitHub Tests run passes (the user's standing instruction). Do this directly for normal work; use the `committer` agent for risky work.
 6. Report each check with its real result. If a migration is needed, say it must be applied before the deploy.
 
 Agents: `builder`, `reviewer`, `offline-sync-reviewer`, `qa`, `committer`. Project layout: agents in `.claude/agents/`, skills in `.claude/skills/`, hooks in `.claude/hooks/`. There is no backlog, no state folder and no loop.

@@ -2,7 +2,7 @@
 name: builder
 description: Builds ONE feature or fixes ONE bug or GitHub issue in the Lift app, with its tests. Give it the task (an issue number or a description) and any approved plan.
 tools: Read, Write, Edit, Glob, Grep, Bash, Skill
-model: opus
+model: sonnet
 skills:
   - lift-conventions
   - lift-ui-style
