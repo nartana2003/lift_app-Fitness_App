@@ -11,7 +11,7 @@ import { prLabel, type AnyPrType } from "@/lib/prs";
 import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } from "@/lib/cardio";
 import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
-import { NEXT_TARGETS_KEY, nextTargetFor } from "@/lib/nextTarget";
+import { nextTargetFor, nextTargetMap } from "@/lib/nextTarget";
 import { PLATEAU_DISMISSED_KEY, repTargetFor, stallLabel, workoutAdvice } from "@/lib/stallRule";
 import { listRoutines } from "@/lib/routines";
 import { restTimer } from "@/lib/restTimer";
@@ -99,11 +99,12 @@ export function ExerciseCard({
   const lastWork = last?.sets.filter((s) => !s.is_warmup) ?? [];
   // Plateau "Start lighter week" and a summary's Use (lib/nextTarget.ts) change Today's suggestion.
   const choices = useLiveQuery(async () => {
-    const [[applied, dismissed, next], routines] = await Promise.all([
-      db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY, NEXT_TARGETS_KEY]),
+    const [[applied, dismissed], next, routines] = await Promise.all([
+      db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY]),
+      nextTargetMap(),
       listRoutines(),
     ]);
-    return { applied: applied?.value, dismissed: dismissed?.value as string[] | undefined, next: next?.value, routines };
+    return { applied: applied?.value, dismissed: dismissed?.value as string[] | undefined, next, routines };
   }, []);
   const range = parseRepRange(repTarget ?? repTargetFor(ex.target_reps, choices?.routines ?? [], ex.exercise_id, last?.workout.routine_id));
   const points = sessions?.map((s) => ({ date: s.workout.started_at, sets: s.sets })) ?? [];

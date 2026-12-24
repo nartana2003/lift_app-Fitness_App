@@ -1,8 +1,9 @@
 // Local-first store (IndexedDB via Dexie). All workout writes land here first,
 // then the outbox pushes them to Supabase when online (see sync.ts).
 import Dexie, { type Table, type Transaction } from "dexie";
-import { LEGACY_RENAME_TIME, legacyRenames } from "./remote";
+import { LEGACY_RENAME_TIME, legacyNextTargets, legacyRenames } from "./remote";
 import { markCustomCardio, resetCustomCardio } from "../cardio";
+import type { Suggestion } from "../overload";
 
 export type WorkoutRow = {
   id: string;
@@ -50,7 +51,8 @@ export type SyncTable =
   | "planned_days"
   | "exercise_renames"
   | "exercise_media"
-  | "catch_up_weeks";
+  | "catch_up_weeks"
+  | "next_targets";
 
 /**
  * The user's own name for an exercise (catalogue or custom), one row per
@@ -113,6 +115,14 @@ export type CatchUpPlanItem = { exercise_id: string; muscle: string; date: strin
  * renames: `updated_at` is when it last changed and the later change wins.
  */
 export type CatchUpWeekRow = { week: string; data: CatchUpWeekData; updated_at: string };
+
+/**
+ * The start of a lift's next workout, set with Use on a summary's Stalled lifts
+ * (lib/nextTarget.ts), one row per exercise id. `target` null means cleared (Undo,
+ * or a workout logged the lift): the row is kept so the clear syncs, as with
+ * renames. `updated_at` is when it last changed; the later change wins (sync.ts).
+ */
+export type NextTargetRow = { exercise_id: string; target: (Suggestion & { set_at: string }) | null; updated_at: string };
 
 export type SkipReason = "busy" | "tired" | "sore" | "sick" | "injury" | "travel" | "rest" | "other";
 
@@ -241,6 +251,8 @@ export type ActiveWorkout = {
 
 /** meta key that held the renames map before db version 6 (still found in older backups). */
 export const LEGACY_RENAMES_KEY = "renames";
+/** meta key that held the next workout targets before db version 9 ({ [exerciseId]: target }). */
+export const LEGACY_NEXT_TARGETS_KEY = "next_targets";
 
 class LiftDB extends Dexie {
   workouts!: Table<WorkoutRow, string>;
@@ -258,6 +270,7 @@ class LiftDB extends Dexie {
   exercise_renames!: Table<ExerciseRenameRow, string>;
   exercise_media!: Table<ExerciseMediaRow, string>;
   catch_up_weeks!: Table<CatchUpWeekRow, string>;
+  next_targets!: Table<NextTargetRow, string>;
 
   constructor() {
     super("lift");
@@ -312,6 +325,23 @@ class LiftDB extends Dexie {
     this.version(8).stores({
       catch_up_weeks: "week",
     });
+    // Next workout targets move out of meta into their own synced table, the
+    // same way renames did in version 6: copied and queued for upload in the
+    // upgrade transaction that removes the meta key. Each keeps the time Use was
+    // tapped as its change time.
+    this.version(9)
+      .stores({
+        next_targets: "exercise_id",
+      })
+      .upgrade(async (tx) => {
+        const rows = legacyNextTargets((await tx.table("meta").get(LEGACY_NEXT_TARGETS_KEY))?.value);
+        if (rows.length) {
+          await tx.table("next_targets").bulkPut(rows);
+          const at = new Date().toISOString();
+          await tx.table("outbox").bulkAdd(rows.map((row) => ({ table: "next_targets", op: "upsert", row: { ...row }, created_at: at })));
+        }
+        await tx.table("meta").delete(LEGACY_NEXT_TARGETS_KEY);
+      });
   }
 }
 

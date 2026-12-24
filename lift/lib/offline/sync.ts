@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
 import { db, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -55,6 +55,9 @@ import { claimOwner, OWNER_KEY } from "./owner";
  * - The week's Catch up plan (catch_up_weeks, migration 0009, one row per
  *   week) follows the same rules too: later change wins, never deleted, and a
  *   server without 0009 leaves it queued without holding back anything else.
+ * - Next workout targets (next_targets, migration 0012, one row per exercise)
+ *   follow the same rules: later change wins, a clear is a row with no target,
+ *   and a server without 0012 leaves them queued without holding back anything.
  */
 
 const now = () => new Date().toISOString();
@@ -420,6 +423,7 @@ const attempts = new Map<number, number>();
 const RENAMES: SyncTable = "exercise_renames";
 const MEDIA: SyncTable = "exercise_media";
 const CATCH_UP: SyncTable = "catch_up_weeks";
+const NEXT_TARGETS: SyncTable = "next_targets";
 
 /**
  * Queued items a pull must wait for. Renames and pictures are left out: they
@@ -709,7 +713,7 @@ async function pullMedia(supabase: Client) {
 /**
  * Sync across devices for the rest of the local store: the user's planned days,
  * routines (+ their exercises), measurements, custom exercises, exercise renames,
- * exercise pictures and Catch up weeks.
+ * exercise pictures, Catch up weeks and next workout targets.
  *
  * Upsert only: rows on the server are written locally, local rows are never
  * deleted here (a delete made on another device does not remove a row on this
@@ -717,9 +721,10 @@ async function pullMedia(supabase: Client) {
  * marks deleted (deleted_at, migration 0010). Runs only with an empty outbox (queued
  * renames and pictures aside), so it never overwrites unsent edits. Renames and
  * pictures are merged row by row instead: the later change wins, a reset or
- * removal included (Catch up weeks too). A table that fails to load is skipped,
- * the others still apply (so are the renames, pictures and Catch up tables on a
- * server without migration 0006, 0007 or 0009). True when the rows were applied
+ * removal included (Catch up weeks and next targets too). A table that fails to
+ * load is skipped, the others still apply (so are the renames, pictures, Catch up
+ * and next target tables on a server without migration 0006, 0007, 0009 or
+ * 0012). True when the rows were applied
  * and planned_days, routines and routine_exercises all loaded.
  */
 export async function pullTables(): Promise<boolean> {
@@ -730,7 +735,7 @@ export async function pullTables(): Promise<boolean> {
   const uid = auth.session?.user.id;
   if (!uid || !(await claimOwner(uid))) return false;
 
-  const [planned, routines, routineExercises, measurements, custom, renames, media, weeks] = await Promise.all([
+  const [planned, routines, routineExercises, measurements, custom, renames, media, weeks, targets] = await Promise.all([
     pullPlannedDays(supabase),
     selectAll(supabase, "routines", "id, name, day_label, source, kind, source_url, platform, thumbnail_url, creator, notes, created_at, split_day_id"),
     selectAll(supabase, "routine_exercises", "id, routine_id, exercise_id, position, target_sets, target_reps"),
@@ -739,6 +744,7 @@ export async function pullTables(): Promise<boolean> {
     selectAll(supabase, RENAMES, "exercise_id, name, updated_at"),
     pullMedia(supabase),
     selectAll(supabase, CATCH_UP, "week, data, updated_at"),
+    selectAll(supabase, NEXT_TARGETS, "exercise_id, target, updated_at"),
   ]);
 
   const days = clean(planned, plannedDayFromRemote);
@@ -750,8 +756,9 @@ export async function pullTables(): Promise<boolean> {
   const rn = clean(renames, renameFromRemote);
   const md = clean(media, mediaFromRemote);
   const cw = clean(weeks, catchUpWeekFromRemote);
+  const nt = clean(targets, nextTargetFromRemote);
 
-  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.exercise_renames, db.exercise_media, db.catch_up_weeks, db.outbox, db.meta], async () => {
+  const queuedLoserDeletes = await db.transaction("rw", [db.planned_days, db.routines, db.routine_exercises, db.measurements, db.custom_exercises, db.exercise_renames, db.exercise_media, db.catch_up_weeks, db.next_targets, db.outbox, db.meta], async () => {
     // Re-check inside the transaction: a write may have been queued meanwhile.
     // Local writes and their queue entries commit together (writeAndQueue), so
     // an empty outbox here means no local edit is newer than the server.
@@ -806,6 +813,11 @@ export async function pullTables(): Promise<boolean> {
       // Catch up weeks merge the same way: the later change wins, a queued newer one here stays.
       const local = await db.catch_up_weeks.bulkGet(cw.map((r) => r.week));
       await db.catch_up_weeks.bulkPut(cw.filter((r, i) => isNewerRename(r, local[i])));
+    }
+    if (nt?.length) {
+      // Next targets too: a clear made on another device (no target) replaces an older target here.
+      const local = await db.next_targets.bulkGet(nt.map((r) => r.exercise_id));
+      await db.next_targets.bulkPut(nt.filter((r, i) => isNewerRename(r, local[i])));
     }
     return queued;
   });

@@ -5,6 +5,7 @@
 // this device does not already have. It never deletes or overwrites local data.
 import {
   db,
+  LEGACY_NEXT_TARGETS_KEY,
   LEGACY_RENAMES_KEY,
   type CatchUpWeekRow,
   type CustomExerciseRow,
@@ -136,7 +137,7 @@ export function dataUrlToBlob(url: string): Blob {
 /** Snapshot of all local data. Leaves out the sync outbox, the in-progress workout and secrets. */
 export async function exportBackup(now: Date = new Date()): Promise<Backup> {
   const photos = await db.photos.toArray();
-  const meta = (await db.meta.toArray()).filter((m) => !EXCLUDED_META_KEYS.includes(m.key) && m.key !== LEGACY_RENAMES_KEY);
+  const meta = (await db.meta.toArray()).filter((m) => !EXCLUDED_META_KEYS.includes(m.key) && m.key !== LEGACY_RENAMES_KEY && m.key !== LEGACY_NEXT_TARGETS_KEY);
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
@@ -450,7 +451,7 @@ const hasRenames = (b: Backup) => (b.tables.exercise_renames ?? []).length > 0 |
 export const backupCounts = (b: Backup) => {
   const counts = Object.fromEntries(BACKUP_TABLES.map((t) => [t, (b.tables[t] ?? []).length])) as Record<BackupTable, number>;
   // Renames count as one settings entry, whichever way the file holds them.
-  counts.meta = b.tables.meta.filter((m) => m.key !== LEGACY_RENAMES_KEY).length + (hasRenames(b) ? 1 : 0);
+  counts.meta = b.tables.meta.filter((m) => m.key !== LEGACY_RENAMES_KEY && m.key !== LEGACY_NEXT_TARGETS_KEY).length + (hasRenames(b) ? 1 : 0);
   return counts;
 };
 
@@ -537,7 +538,8 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
 
       const meta: MetaEntry[] = [];
       for (const m of t.meta) {
-        if (EXCLUDED_META_KEYS.includes(m.key) || m.key === LEGACY_RENAMES_KEY) continue;
+        // Next targets are short-lived and now live in their own synced table, so an older file's entry is not restored.
+        if (EXCLUDED_META_KEYS.includes(m.key) || m.key === LEGACY_RENAMES_KEY || m.key === LEGACY_NEXT_TARGETS_KEY) continue;
         if ((await db.meta.get(m.key)) === undefined) meta.push(m);
       }
 

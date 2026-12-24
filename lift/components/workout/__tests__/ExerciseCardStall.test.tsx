@@ -11,7 +11,6 @@ import { saveSettings } from "@/lib/settings";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
 import { FATIGUE_ADVICE } from "@/lib/plateau";
 import { PLATEAU_DISMISSED_KEY } from "@/lib/stallRule";
-import { NEXT_TARGETS_KEY } from "@/lib/nextTarget";
 import type { MuscleLoad } from "@/lib/trainingLoad";
 import { ExerciseCard } from "@/components/workout/ExerciseCard";
 import { PlateauCard } from "@/components/progress/PlateauCard";
@@ -193,7 +192,7 @@ describe("the workout and the Stalled lifts card agree", () => {
 });
 
 describe("ExerciseCard: a target set with Use on a summary", () => {
-  const next = (set_at: string) => db.meta.put({ key: NEXT_TARGETS_KEY, value: { [BENCH.id]: { sets: 3, reps: 6, weight: 70, reason: "r", set_at } } });
+  const next = (set_at: string) => db.next_targets.put({ exercise_id: BENCH.id, target: { sets: 3, reps: 6, weight: 70, reason: "r", set_at }, updated_at: set_at });
 
   it("replaces the stall advice and the suggestion, and Use fills the sets with it", async () => {
     await seed(BENCH, { reps: 10, weight: 80 });
@@ -202,6 +201,18 @@ describe("ExerciseCard: a target set with Use on a summary", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Use suggestion: 3×6 @ 70kg" }));
     expect(screen.queryByText("Stalled for 4 weeks")).toBeNull();
     await waitFor(async () => expect((await db.active.get("active"))!.exercises[0].sets.map((x) => [x.weight, x.reps])).toEqual([[70, 6], [70, 6], [70, 6]]));
+  });
+
+  it("a target synced in from another device while the card is open shows at once, and its synced clear removes it", async () => {
+    await seed(BENCH, { reps: 10, weight: 80 });
+    render(<Workout info={BENCH} />);
+    expect(await screen.findByText("Stalled for 4 weeks")).toBeInTheDocument();
+    const at = new Date().toISOString();
+    await next(at);
+    expect(await screen.findByRole("button", { name: "Use suggestion: 3×6 @ 70kg" })).toBeInTheDocument();
+    await db.next_targets.put({ exercise_id: BENCH.id, target: null, updated_at: new Date(Date.parse(at) + 1000).toISOString() });
+    expect(await screen.findByText("Stalled for 4 weeks")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use suggestion: 3×6 @ 70kg" })).toBeNull();
   });
 
   it("is ignored once a session of the lift started after it was set", async () => {

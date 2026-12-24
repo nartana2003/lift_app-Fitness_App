@@ -75,8 +75,16 @@ test("Use on a stalled lift starts its next workout from the suggestion, in a ro
   await page.reload();
   await page.waitForLoadState("networkidle");
   await expect(card.getByText("Your next workout with Barbell Squat starts at 4×8 @ 75kg.")).toBeVisible();
+  // Kept in the synced next_targets table and queued for upload to the user's other devices.
+  type Target = { exercise_id: string; target: { sets: number; reps: number; weight: number } | null };
+  expect((await read<Target>(page, "next_targets")).map((r) => `${r.exercise_id} ${r.target?.sets}x${r.target?.reps}@${r.target?.weight}`)).toEqual([`${SQUAT} 4x8@75`]);
+  const queued = async () => (await read<{ table: string; row: Target }>(page, "outbox")).filter((o) => o.table === "next_targets").map((o) => (o.row.target ? "set" : "cleared"));
+  expect(await queued()).toEqual(["set"]);
   await card.getByRole("button", { name: "Undo" }).click();
   await expect(useSquat).toBeVisible();
+  // Undo keeps the row with no target, so the clear syncs too.
+  await expect.poll(async () => (await read<Target>(page, "next_targets")).map((r) => r.target)).toEqual([null]);
+  expect(await queued()).toEqual(["set", "cleared"]);
   await useSquat.click();
   await expect(card.getByText(/Barbell Squat starts at/)).toBeVisible();
 

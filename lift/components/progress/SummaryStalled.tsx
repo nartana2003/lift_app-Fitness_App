@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCatalogue } from "@/lib/catalogue";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
-import { NEXT_TARGETS_KEY, nextTargetFor, setNextTarget, undoNextTarget, type NextTarget } from "@/lib/nextTarget";
+import { nextTargetFor, nextTargetMap, setNextTarget, undoNextTarget, type NextTarget } from "@/lib/nextTarget";
 import { db } from "@/lib/offline/db";
 import { parseRepRange, repeatsLast, type LoggedSession, type Suggestion } from "@/lib/overload";
 import { FATIGUE_ADVICE } from "@/lib/plateau";
@@ -38,12 +38,13 @@ export function StalledSection({ workouts, weekStart, at, now }: { workouts: Sum
   const { get } = useCatalogue();
   const { unit, suggestions } = useSettings();
   const stored = useLiveQuery(async () => {
-    const [[applied, dismissed, next], routines, active] = await Promise.all([
-      db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY, NEXT_TARGETS_KEY]),
+    const [[applied, dismissed], next, routines, active] = await Promise.all([
+      db.meta.bulkGet([PLATEAU_APPLIED_KEY, PLATEAU_DISMISSED_KEY]),
+      nextTargetMap(),
       listRoutines(),
       db.active.get("active"),
     ]);
-    return { applied: applied?.value, dismissed: (dismissed?.value as string[] | undefined) ?? [], next: next?.value, routines, active };
+    return { applied: applied?.value, dismissed: (dismissed?.value as string[] | undefined) ?? [], next, routines, active };
   }, []);
   const then = useMemo(() => stalledLifts(workouts, at), [workouts, at]);
   const today = useMemo(() => (at === now ? then : stalledLifts(workouts, now)), [workouts, at, now, then]);

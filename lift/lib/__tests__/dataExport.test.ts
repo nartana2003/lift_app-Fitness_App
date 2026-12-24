@@ -582,6 +582,16 @@ describe("exercise renames (own table since db version 6)", () => {
     expect(await db.meta.get("renames")).toBeUndefined();
   });
 
+  it("an older file's next_targets meta entry is not restored and not counted: targets now live in their own synced table", async () => {
+    const f = parsed(file({ meta: [{ key: "next_targets", value: { squat: { sets: 3, reps: 8, weight: 55, reason: "r", set_at: "2026-12-22T10:00:00.000Z" } } }, { key: "goals", value: {} }] }));
+    expect(backupCounts(f).meta).toBe(1);
+    await importBackup(f);
+    expect(await db.meta.get("next_targets")).toBeUndefined();
+    expect(await db.meta.get("goals")).toBeDefined();
+    await db.meta.put({ key: "next_targets", value: {} });
+    expect((await exportBackup()).tables.meta.map((m) => m.key)).not.toContain("next_targets");
+  });
+
   it("a renames-only file is not empty on the restore screen", () => {
     expect(backupCounts(parsed(file({ exercise_renames: [rn("squat", "A")] }))).meta).toBe(1);
     expect(backupCounts(parsed(file({ meta: [{ key: "renames", value: { squat: "A" } }] }))).meta).toBe(1);

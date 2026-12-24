@@ -1,68 +1,73 @@
 "use client";
 
 // "Use" on a summary's Stalled lifts: the workout's suggestion for a lift, kept so the
-// lift's next workout starts from it instead of last session. Kept in db.meta on this
-// device, like the other plateau choices (plateau_fix_applied, plateau_dismissed).
-// Logging a workout with the lift clears it; one logged on another device and pulled
-// here makes it stale (see nextTargetFor).
-import { db } from "./offline/db";
+// lift's next workout starts from it instead of last session. One row per lift in the
+// next_targets table, synced to the user's other devices (later change wins, sync.ts).
+// Logging a workout with the lift clears it (the clear syncs too); one logged on
+// another device and pulled here makes it stale (see nextTargetFor).
+import { db, type NextTargetRow } from "./offline/db";
+import { cleanNextTarget } from "./offline/remote";
+import { writeAndQueue } from "./offline/sync";
 import type { Suggestion } from "./overload";
-
-/** Meta key: { [exerciseId]: NextTarget }. */
-export const NEXT_TARGETS_KEY = "next_targets";
-
-/** A stored set count above this is not a real target. */
-const MAX_SETS = 20;
 
 /** The suggestion as it was shown, and when Use was tapped (ISO). */
 export type NextTarget = Suggestion & { set_at: string };
-
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const num = (v: unknown, min: number) => typeof v === "number" && Number.isFinite(v) && v >= min;
 
 /**
  * The lift's stored target, or null when there is none, it is malformed, or a session
  * of the lift started after it was set (`lastAt`: end of the lift's latest logged session, else its start).
  */
 export function nextTargetFor(map: unknown, exerciseId: string, lastAt: string | undefined): NextTarget | null {
-  if (!isObj(map) || !Object.hasOwn(map, exerciseId)) return null;
-  const t = map[exerciseId];
-  if (!isObj(t) || !(Number.isInteger(t.sets) && (t.sets as number) >= 1 && (t.sets as number) <= MAX_SETS) || !num(t.reps, 1) || !num(t.weight, 0) || typeof t.reason !== "string" || typeof t.set_at !== "string") return null;
+  if (typeof map !== "object" || map === null || Array.isArray(map) || !Object.hasOwn(map, exerciseId)) return null;
+  const t = cleanNextTarget((map as Record<string, unknown>)[exerciseId]);
+  if (!t) return null;
   if (lastAt && Date.parse(lastAt) > Date.parse(t.set_at)) return null;
-  return t as NextTarget;
+  return t;
 }
 
-const readMap = async () => {
-  const v = (await db.meta.get(NEXT_TARGETS_KEY))?.value;
-  return isObj(v) ? (v as Record<string, NextTarget>) : {};
+/** Every lift's stored target ({ [exerciseId]: target }), for nextTargetFor. Cleared ones are left out. */
+export async function nextTargetMap(): Promise<Record<string, unknown>> {
+  const rows = await db.next_targets.toArray();
+  return Object.fromEntries(rows.filter((r) => r.target !== null).map((r) => [r.exercise_id, r.target]));
+}
+
+/** A change time after `prev`: Undo finds a target by its time, so two changes never share one. */
+const after = (prev: string | undefined, now: Date) => {
+  const p = Date.parse(prev ?? "");
+  return (p >= now.getTime() ? new Date(p + 1) : now).toISOString();
 };
 
-/** Keeps `s` as the start of the lift's next workout. */
+/** Keeps `s` as the start of the lift's next workout. Throws, storing nothing, when it is not a usable target: uploaded, it would count as a clear and wipe the good one on the other devices. */
 export async function setNextTarget(exerciseId: string, s: Suggestion, now = new Date()): Promise<NextTarget> {
-  return db.transaction("rw", db.meta, async () => {
-    const map = await readMap();
-    // Undo finds its target by this time, so a second Use never shares the first one's.
-    const prev = Date.parse(map[exerciseId]?.set_at ?? "");
-    const at = prev >= now.getTime() ? new Date(prev + 1) : now;
-    const t: NextTarget = { ...s, set_at: at.toISOString() };
-    await db.meta.put({ key: NEXT_TARGETS_KEY, value: { ...map, [exerciseId]: t } });
-    return t;
+  let t!: NextTarget;
+  await writeAndQueue([db.next_targets], async () => {
+    const at = after((await db.next_targets.get(exerciseId))?.updated_at, now);
+    const clean = cleanNextTarget({ ...s, set_at: at });
+    if (!clean) throw new Error("Not a usable next target");
+    t = clean;
+    const row: NextTargetRow = { exercise_id: exerciseId, target: t, updated_at: at };
+    await db.next_targets.put(row);
+    return [{ table: "next_targets", op: "upsert", row }];
   });
+  return t;
 }
 
 /**
- * Drops the targets of these lifts; with `setAt`, only a target set at that time (Undo
- * must not drop one set again since). Call inside a transaction that includes db.meta.
+ * Clears the targets of these lifts; with `setAt`, only a target set at that time (Undo
+ * must not drop one set again since). The cleared row stays, with no target, so the
+ * clear reaches the other devices. Inside a transaction it must include db.next_targets and db.outbox.
  */
-export async function clearNextTargets(exerciseIds: string[], setAt?: string): Promise<void> {
-  const map = await readMap();
-  const gone = exerciseIds.filter((id) => Object.hasOwn(map, id) && (setAt === undefined || map[id]?.set_at === setAt));
-  if (!gone.length) return;
-  for (const id of gone) delete map[id];
-  await db.meta.put({ key: NEXT_TARGETS_KEY, value: map });
+export async function clearNextTargets(exerciseIds: string[], setAt?: string, now = new Date()): Promise<void> {
+  await writeAndQueue([db.next_targets], async () => {
+    const rows = await db.next_targets.bulkGet([...new Set(exerciseIds)]);
+    const gone = rows.filter((r): r is NextTargetRow => !!r && r.target !== null && (setAt === undefined || r.target?.set_at === setAt));
+    const cleared: NextTargetRow[] = gone.map((r) => ({ exercise_id: r.exercise_id, target: null, updated_at: after(r.updated_at, now) }));
+    await db.next_targets.bulkPut(cleared);
+    return cleared.map((row) => ({ table: "next_targets" as const, op: "upsert" as const, row }));
+  });
 }
 
 /** Undo of Use: the lift starts from its history again. */
 export async function undoNextTarget(exerciseId: string, setAt: string): Promise<void> {
-  await db.transaction("rw", db.meta, () => clearNextTargets([exerciseId], setAt));
+  await clearNextTargets([exerciseId], setAt);
 }

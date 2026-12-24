@@ -6,6 +6,7 @@ import catalogueJson from "@/data/exercises.json";
 import { allWorkouts } from "@/lib/history";
 import { setTarget } from "@/lib/goals";
 import { MUSCLE_GROUPS } from "@/lib/muscles";
+import { nextTargetMap } from "@/lib/nextTarget";
 import { db } from "@/lib/offline/db";
 import { createRoutine, getRoutine } from "@/lib/routines";
 
@@ -287,7 +288,7 @@ describe("Monthly summary and Past", () => {
 
 describe("Stalled lifts on the summary", () => {
   const push = () => createRoutine({ name: "Push day", favorite: false, exercises: [{ exercise_id: PRESS, target_sets: 4, target_reps: "8-12" }] });
-  const targets = async () => (await db.meta.get("next_targets"))?.value as Record<string, { sets: number; reps: number; weight: number }> | undefined;
+  const targets = async () => (await nextTargetMap()) as Record<string, { sets: number; reps: number; weight: number }>;
 
   it("shows the workout's suggestion, and Use keeps it for the next workout without touching the routine", async () => {
     const id = await push();
@@ -398,11 +399,13 @@ describe("Stalled lifts on the summary", () => {
     await stall(PRESS, [3, 7, 40]);
     open();
     const button = await screen.findByRole("button", { name: /^Use for next workout/ });
-    const spy = vi.spyOn(db.meta, "put").mockRejectedValue(new Error("full"));
+    const spy = vi.spyOn(db.next_targets, "put").mockRejectedValue(new Error("full"));
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was changed.");
     spy.mockRestore();
-    expect(await targets()).toBeUndefined();
+    expect(await targets()).toEqual({});
+    // Nothing was queued for upload either.
+    expect(await db.outbox.filter((o) => o.table === "next_targets").count()).toBe(0);
     expect(screen.getByRole("button", { name: /^Use for next workout/ })).toBeEnabled();
   });
 });

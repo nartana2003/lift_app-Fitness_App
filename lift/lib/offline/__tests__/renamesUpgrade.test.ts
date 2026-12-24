@@ -78,8 +78,8 @@ describe("upgrade to db version 6", () => {
     await seedVersion5([{ key: "settings", value: {} }]);
     expect(await db.exercise_renames.count()).toBe(0);
     expect(await db.outbox.count()).toBe(0);
-    // Opens at the latest version (8 added catch_up_weeks), having run the version 6 upgrade.
-    expect(db.verno).toBe(8);
+    // Opens at the latest version (9 added next_targets), having run the version 6 upgrade.
+    expect(db.verno).toBe(9);
   });
 
   it("a new install gets the table without an upgrade step", async () => {
