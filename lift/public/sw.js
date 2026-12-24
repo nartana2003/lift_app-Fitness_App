@@ -3,7 +3,7 @@ const VERSION = "v1";
 const SHELL = `shell-${VERSION}`;
 const DATA = `data-${VERSION}`;
 const IMAGES = "exercise-images";
-const PRECACHE = ["/", "/exercises", "/workout", "/progress", "/progress/summary", "/progress/summary?view=month", "/exercises.json", "/manifest.webmanifest"];
+const PRECACHE = ["/", "/exercises", "/workout", "/progress", "/progress/summary", "/progress/summary?view=month", "/exercises.json", "/foods.json", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -39,8 +39,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(req, SHELL));
     return;
   }
-  // Catalogue: stale-while-revalidate.
-  if (url.pathname === "/exercises.json") {
+  // Exercise catalogue and food database: stale-while-revalidate.
+  if (url.pathname === "/exercises.json" || url.pathname === "/foods.json") {
     event.respondWith(staleWhileRevalidate(req, DATA));
     return;
   }
