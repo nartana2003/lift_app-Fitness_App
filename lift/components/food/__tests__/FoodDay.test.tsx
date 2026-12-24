@@ -18,6 +18,8 @@ const FILE: FoodFile = {
 };
 const loadFoods = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/food/load", () => ({ loadFoods }));
+const loadProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/profile", () => ({ loadProfile, emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }) }));
 
 const today = dayKey(new Date());
 const yesterday = lastDays(today)[5];
@@ -26,6 +28,8 @@ beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
   loadFoods.mockReset();
   loadFoods.mockResolvedValue(FILE);
+  loadProfile.mockReset();
+  loadProfile.mockResolvedValue({ gender: "", birth_date: "" });
 });
 
 const show = () =>
@@ -240,5 +244,29 @@ describe("Food day", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     await search("tofu");
     expect(await screen.findByRole("button", { name: /Tofu, firm/ })).toBeInTheDocument();
+  });
+});
+
+describe("vitamin targets", () => {
+  it("shows each against the target for the profile's age and sex", async () => {
+    loadProfile.mockResolvedValue({ gender: "female", birth_date: "2000-01-01" });
+    await seed();
+    show();
+    await screen.findByRole("button", { name: /Tofu lunch/ });
+    click("Vitamins and minerals");
+    const vitamins = dialog("Vitamins and minerals");
+    // 200 g of tofu at 2.66 mg per 100 g, against 18 mg.
+    await waitFor(() => expect(vitamins).toHaveTextContent("Iron5.3 / 18 mg"));
+    expect(within(vitamins).queryByRole("link")).toBeNull();
+  });
+
+  it("asks for sex and birth date instead of guessing", async () => {
+    await seed();
+    show();
+    await screen.findByRole("button", { name: /Tofu lunch/ });
+    click("Vitamins and minerals");
+    const vitamins = dialog("Vitamins and minerals");
+    expect(within(vitamins).getByRole("link", { name: "Add your sex and birth date in Profile" })).toHaveAttribute("href", "/profile");
+    expect(vitamins).not.toHaveTextContent("/ 18 mg");
   });
 });

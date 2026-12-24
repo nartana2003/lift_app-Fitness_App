@@ -2,7 +2,8 @@
 
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
 // check and log, vitamins). Nothing is stored until Log it, Save, Log again or Delete.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import {
@@ -27,8 +28,10 @@ import {
 } from "@/lib/food/day";
 import { DEFAULT_FOOD_SETTINGS, deleteMeal, foodSettings, mealsBetween, saveMeal, supplementsOn, userFoods } from "@/lib/food/log";
 import type { Totals } from "@/lib/food/maths";
+import { dailyTargets, type Targets } from "@/lib/food/targets";
 import { VITAMINS_AND_MINERALS } from "@/lib/food/types";
 import type { MealIngredient, MealRow, MealSource } from "@/lib/offline/db";
+import { emptyProfile, loadProfile } from "@/lib/profile";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
 import { CheckMeal } from "./CheckMeal";
@@ -61,6 +64,17 @@ export function FoodDay() {
   const settings = useLiveQuery(foodSettings, [], DEFAULT_FOOD_SETTINGS);
   const own = useLiveQuery(userFoods, [], []);
   const { file, retry } = useFoodFile();
+  const [profile, setProfile] = useState(emptyProfile);
+  useEffect(() => {
+    let live = true;
+    loadProfile()
+      .then((p) => live && setProfile(p))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const targets = dailyTargets(profile.gender, profile.birth_date, today);
 
   const [draft, setDraft] = useState<MealDraft | null>(null);
   /** The draft as opened, to ask before throwing changes away. */
@@ -228,7 +242,7 @@ export function FoodDay() {
       onAgain={logAgain}
     />
   ) : vitamins ? (
-    <Vitamins totals={totals} foods={foods} tracked={tracked} isToday={date === today} onBack={() => setVitamins(false)} />
+    <Vitamins totals={totals} foods={foods} tracked={tracked} targets={targets} isToday={date === today} onBack={() => setVitamins(false)} />
   ) : null;
 
   const vitaminsLink = (
@@ -391,17 +405,19 @@ function ProteinLeft({ total, goal, note }: { total: number | undefined; goal: n
   );
 }
 
-/** Every tracked vitamin and mineral of the day. No targets yet, so no bars. */
+/** Every tracked vitamin and mineral of the day, against the targets for the user's age and sex. */
 function Vitamins({
   totals,
   foods,
   tracked,
+  targets,
   isToday,
   onBack,
 }: {
   totals: Totals;
   foods: number;
   tracked: readonly (typeof VITAMINS_AND_MINERALS)[number][];
+  targets: Targets | undefined;
   isToday: boolean;
   onBack: () => void;
 }) {
@@ -419,20 +435,39 @@ function Vitamins({
             const value = shownTotal(totals, k, foods);
             const note = missingNote(totals, k);
             return (
-              <li key={k} className="flex items-center justify-between gap-3 py-3 text-sm">
-                <span className="min-w-0">
-                  <span className="block font-semibold">{NUTRIENT_LABEL[k]}</span>
-                  {note && <span className="block text-xs text-muted">{note}</span>}
-                </span>
-                <span className="whitespace-nowrap">
-                  <b>{fmtValue(k, value)}</b>
-                  {value !== undefined && <span className="text-muted"> {unitOf(k)}</span>}
-                </span>
+              <li key={k} className="py-3 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block font-semibold">{NUTRIENT_LABEL[k]}</span>
+                    {note && <span className="block text-xs text-muted">{note}</span>}
+                  </span>
+                  <span className="whitespace-nowrap">
+                    <b>{fmtValue(k, value)}</b>
+                    <span className="text-muted">
+                      {targets ? ` / ${targets[k].toLocaleString("en-US")} ${unitOf(k)}` : value !== undefined && ` ${unitOf(k)}`}
+                    </span>
+                  </span>
+                </div>
+                {targets && value !== undefined && (
+                  <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                    <div className="h-full rounded-full bg-muted" style={{ width: `${Math.min(value / targets[k], 1) * 100}%` }} />
+                  </div>
+                )}
               </li>
             );
           })}
         </ul>
       </div>
+      {targets ? (
+        <p className="text-xs text-muted">Targets are the Australian daily intakes for your age and sex. They do not cover pregnancy or breastfeeding.</p>
+      ) : (
+        <p className="text-sm">
+          <Link href="/profile" className="underline">
+            Add your sex and birth date in Profile
+          </Link>{" "}
+          to see daily targets.
+        </p>
+      )}
       <p className="text-xs text-muted">Totals are estimates from food, not a test for a deficiency.</p>
     </Screen>
   );
