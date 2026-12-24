@@ -13,7 +13,7 @@ import { latestMeasurement, saveMeasurement } from "@/lib/measurements";
 import { db, type ActivityLevel } from "@/lib/offline/db";
 import { emptyProfile, loadProfileStatus, saveProfile, type Gender, type Profile } from "@/lib/profile";
 import { useSettings } from "@/lib/settings";
-import { fromDisplay } from "@/lib/units";
+import { fromDisplay, toDisplay } from "@/lib/units";
 import { Icon, Screen } from "./parts";
 
 /** The profile (and whether it can be trusted) and the latest weight and height. */
@@ -250,6 +250,14 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
     </p>
   );
 
+  // What setup takes from the rest of Lift, so it can be seen rather than assumed.
+  const used = [
+    !missing.weight && `${Math.round(toDisplay(body.weight!, unit) * 10) / 10} ${unit}`,
+    !missing.height && `${body.height} cm`,
+    !missing.gender && (profile.gender === "male" || profile.gender === "female") && profile.gender,
+    !missing.birth && !!profile.birth_date && `born ${new Date(`${profile.birth_date}T12:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`,
+  ].filter(Boolean);
+
   const row = "flex items-center justify-between gap-3 py-3";
 
   return (
@@ -269,6 +277,7 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
           {suggestion}
         </>
       )}
+      {setup && used.length > 0 && <p className="text-sm text-muted">From your Lift details: {used.join(", ")}. Change them in Profile.</p>}
       {asks}
       {!setup && (
         <div className="card divide-y divide-border px-4">

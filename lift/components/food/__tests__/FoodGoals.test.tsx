@@ -70,6 +70,7 @@ describe("first-time setup", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2490"));
     expect(screen.getByRole("textbox", { name: "Protein a day" })).toHaveValue("112");
     expect(screen.queryByText("About you")).toBeNull();
+    expect(screen.getByText(/From your Lift details: 70 kg, 175 cm, male, born 1 Jan 1996/)).toBeInTheDocument();
     click("Active");
     expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2810");
     click("Start logging");
