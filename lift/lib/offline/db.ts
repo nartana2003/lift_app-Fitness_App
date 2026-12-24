@@ -347,6 +347,9 @@ export const LEGACY_RENAMES_KEY = "renames";
 /** meta key that held the next workout targets before db version 9 ({ [exerciseId]: target }). */
 export const LEGACY_NEXT_TARGETS_KEY = "next_targets";
 
+/** The photo of a meal, by the meal's id. Uploaded by mealPhotoSync.ts, which then sets the meal's photo_path. */
+export type MealPhotoRow = { id: string; blob: Blob };
+
 /** The key of the one food_settings row. */
 export const FOOD_SETTINGS_ID = "food";
 
@@ -370,6 +373,7 @@ class LiftDB extends Dexie {
   meals!: Table<MealRow, string>;
   foods!: Table<UserFoodRow, string>;
   food_settings!: Table<FoodSettingsRow, string>;
+  meal_photos!: Table<MealPhotoRow, string>;
 
   constructor() {
     super("lift");
@@ -446,6 +450,10 @@ class LiftDB extends Dexie {
       meals: "id, date",
       foods: "id",
       food_settings: "id",
+    });
+    // Photos of logged meals.
+    this.version(11).stores({
+      meal_photos: "id",
     });
   }
 }

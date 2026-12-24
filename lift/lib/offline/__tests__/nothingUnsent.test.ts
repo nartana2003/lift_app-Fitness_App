@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../db";
-import { DEAD_KEY, DISMISSED_KEY, nothingUnsent, PHOTOS_DELETED_KEY, PHOTOS_SYNCED_KEY } from "../owner";
+import { DEAD_KEY, DISMISSED_KEY, MEAL_PHOTOS_DELETED_KEY, nothingUnsent, OWNER_KEY, PHOTOS_DELETED_KEY, PHOTOS_SYNCED_KEY } from "../owner";
 import { photoSignature } from "../remote";
 
 beforeEach(async () => {
@@ -40,6 +40,20 @@ describe("nothingUnsent", () => {
     await db.photos.put(p);
     expect(await nothingUnsent()).toBe(false);
     await db.meta.put({ key: PHOTOS_SYNCED_KEY, value: { p1: photoSignature(p) } });
+    expect(await nothingUnsent()).toBe(true);
+  });
+
+  it("is false with a meal photo delete not yet sent", async () => {
+    await db.meta.put({ key: MEAL_PHOTOS_DELETED_KEY, value: ["m9"] });
+    expect(await nothingUnsent()).toBe(false);
+  });
+
+  it("is false with a meal photo that is not uploaded, true once the meal has its path", async () => {
+    await db.meta.put({ key: OWNER_KEY, value: "me" });
+    await db.meals.put({ id: "m1", date: "2026-12-24", photo_path: null, deleted_at: null } as never);
+    await db.meal_photos.put({ id: "m1", blob: photo().blob });
+    expect(await nothingUnsent()).toBe(false);
+    await db.meals.update("m1", { photo_path: "me/m1.jpg" });
     expect(await nothingUnsent()).toBe(true);
   });
 

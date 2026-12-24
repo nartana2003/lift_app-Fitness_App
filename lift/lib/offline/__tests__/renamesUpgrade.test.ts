@@ -79,7 +79,7 @@ describe("upgrade to db version 6", () => {
     expect(await db.exercise_renames.count()).toBe(0);
     expect(await db.outbox.count()).toBe(0);
     // Opens at the latest version (10 added the food log), having run the version 6 upgrade.
-    expect(db.verno).toBe(10);
+    expect(db.verno).toBe(11);
   });
 
   it("a new install gets the table without an upgrade step", async () => {

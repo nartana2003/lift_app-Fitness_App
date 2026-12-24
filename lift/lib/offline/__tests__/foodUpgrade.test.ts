@@ -43,7 +43,7 @@ describe("upgrade to db version 10", () => {
     old.close();
 
     await db.open();
-    expect(db.verno).toBe(10);
+    expect(db.verno).toBe(11);
     for (const [table, row] of Object.entries(seed)) expect(await db.table(table).toArray()).toEqual([row]);
     expect([await db.meals.count(), await db.foods.count(), await db.food_settings.count()]).toEqual([0, 0, 0]);
   });

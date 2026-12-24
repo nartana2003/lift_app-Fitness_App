@@ -6,6 +6,7 @@ import { db } from "@/lib/offline/db";
 import { DEAD_LETTER_KEY, PULLED_EVENT, startSync } from "@/lib/offline/sync";
 import { clearAppLocalStorage, OWNER_MISMATCH_EVENT, OWNER_OK_EVENT } from "@/lib/offline/owner";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { syncPhotos } from "@/lib/offline/photoSync";
 import { tidyCatchUp } from "@/lib/catchUpWeek";
 import { isNeutralLabel, STUCK_AFTER_MS, syncLabel } from "@/lib/offline/syncLabel";
@@ -59,8 +60,11 @@ export function SyncStatus() {
     void tidyCatchUp();
     const pulled = () => void tidyCatchUp(new Date(), true);
     window.addEventListener(PULLED_EVENT, pulled);
-    // Progress photo cloud backup (no-op unless signed in with Supabase).
-    const photos = () => void syncPhotos().catch(() => {});
+    // Progress and meal photo cloud backup (no-op unless signed in with Supabase).
+    const photos = () => {
+      void syncPhotos().catch(() => {});
+      void syncMealPhotos().catch(() => {});
+    };
     photos();
     const photoTimer = setInterval(photos, 5 * 60_000);
     const on = () => {

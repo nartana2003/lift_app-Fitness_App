@@ -720,8 +720,10 @@ export function foodSettingsFromRemote(r: Row): FoodSettingsRow | null {
 // ---------- Progress photos ----------
 
 export const PHOTO_BUCKET = "progress-photos";
+/** Photos of logged meals (0014), at the same kind of path with the meal's id. */
+export const MEAL_PHOTO_BUCKET = "meal-photos";
 
-/** Storage object path. The first folder must be the user id (storage RLS in 0001). */
+/** Storage object path. The first folder must be the user id (storage RLS in 0001 and 0014). */
 export function photoPath(uid: string, photoId: string): string {
   return `${uid}/${photoId}.jpg`;
 }
