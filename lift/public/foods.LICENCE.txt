@@ -1,0 +1,9 @@
+foods.json is shared under the same licence as its Australian source data.
+
+Contains data from the Australian Food Composition Database, Release 3, (c) Food Standards Australia New Zealand, used under a licence based on Creative Commons Attribution-ShareAlike 3.0 Australia: https://www.foodstandards.gov.au/science-data/monitoringnutrients/afcd/datauserlicenceagreement
+
+There are limitations associated with food composition databases. Food composition data used in the database or databases may represent an average of the nutrient content of a particular sample of foods and ingredients, determined at a particular time. The nutrient composition of foods and ingredients can vary substantially between batches and brands because of a number of factors, including changes in season, processing practices and ingredient source, and methods of calculation.
+
+The work is based on Australian data, and Australian data may not be appropriate for use in other countries.
+
+Changes made: a selection of nutrients, energy converted to kilocalories, household measures added, and foods from USDA FoodData Central (public domain, fdc.nal.usda.gov) added.
