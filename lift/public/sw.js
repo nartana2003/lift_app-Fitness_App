@@ -3,7 +3,7 @@ const VERSION = "v1";
 const SHELL = `shell-${VERSION}`;
 const DATA = `data-${VERSION}`;
 const IMAGES = "exercise-images";
-const PRECACHE = ["/", "/exercises", "/workout", "/progress", "/progress/summary", "/progress/summary?view=month", "/exercises.json", "/foods.json", "/manifest.webmanifest"];
+const PRECACHE = ["/", "/exercises", "/food", "/workout", "/progress", "/progress/summary", "/progress/summary?view=month", "/exercises.json", "/foods.json", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

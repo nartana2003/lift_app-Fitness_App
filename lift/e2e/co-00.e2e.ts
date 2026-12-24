@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// CO-00: Coach is its own tab (Home, Exercises, Coach, Progress, Profile). Goals,
+// CO-00: Coach is its own tab (Home, Food, Exercises, Coach, Progress, Profile). Goals,
 // and My split live there; Profile keeps a link to them.
 
 const nav = (page: Page) => page.getByRole("navigation");
@@ -8,7 +8,7 @@ const nav = (page: Page) => page.getByRole("navigation");
 test("the Coach tab opens Goals and My split, and Profile links to it", async ({ page }) => {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
-  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Exercises", /Coach/, "Progress", "Profile"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Food", "Exercises", /Coach/, "Progress", "Profile"]);
 
   await nav(page).getByRole("link", { name: /^Coach/ }).click();
   await expect(page).toHaveURL(/\/coach$/);
@@ -51,7 +51,7 @@ test("with a workout running, the tab bar stays at five items and Home shows Wor
   await page.waitForLoadState("networkidle");
 
   const links = nav(page).getByRole("link");
-  await expect(links).toHaveText(["Home", "Exercises", /Coach/, "Progress", "Profile"]);
+  await expect(links).toHaveText(["Home", "Food", "Exercises", /Coach/, "Progress", "Profile"]);
   for (const box of await Promise.all((await links.all()).map((l) => l.boundingBox()))) {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(390);
