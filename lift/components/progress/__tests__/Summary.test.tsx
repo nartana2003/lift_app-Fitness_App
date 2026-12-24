@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import catalogueJson from "@/data/exercises.json";
 import { allWorkouts } from "@/lib/history";
 import { setTarget } from "@/lib/goals";
+import { MUSCLE_GROUPS } from "@/lib/muscles";
 import { db } from "@/lib/offline/db";
 import { createRoutine, getRoutine } from "@/lib/routines";
 
@@ -30,6 +31,7 @@ for (const m of ["pushState", "replaceState"] as const) {
 }
 
 import SummaryPage from "@/app/(tabs)/progress/summary/page";
+import { WeeklyGoalsCard } from "@/components/goals/WeeklyGoalsCard";
 import { SummaryCard } from "@/components/progress/SummaryCard";
 
 const BENCH = "Barbell_Bench_Press_-_Medium_Grip";
@@ -104,7 +106,9 @@ describe("Weekly summary", () => {
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
     expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
     expect(await card("Secondary muscles")).toHaveTextContent("GlutesTarget not met3,520 kg5.5/11 sets");
-    expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Quads, Chest, Back\. Secondary: / })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Chest, Back, Quads\. Secondary: / })).toBeInTheDocument();
+    // Only trained muscles are on the body map.
+    expect(screen.queryByRole("img", { name: /^Muscles trained.*Neck/ })).toBeNull();
   });
 
   it("explains the muscle lists in a tooltip and marks muscles under target", async () => {
@@ -119,10 +123,10 @@ describe("Weekly summary", () => {
     open();
     const primary = await card("Primary muscles");
     const bars = within(primary).getAllByTestId("sets-target");
-    expect(bars.map((b) => b.textContent)).toEqual(["11/11 sets", "4/11 sets", "3/11 sets"]);
-    expect(bars.map((b) => b.getAttribute("data-met"))).toEqual(["true", "false", "false"]);
-    // Still biggest first, as before.
-    expect(primary.textContent).toMatch(/Quads.*Chest.*Back/);
+    expect(bars.map((b) => b.textContent)).toEqual(["4/11 sets", "3/11 sets", "11/11 sets"]);
+    expect(bars.map((b) => b.getAttribute("data-met"))).toEqual(["false", "false", "true"]);
+    // The fixed muscle order, not the most volume first.
+    expect(primary.textContent).toMatch(/Chest.*Back.*Quads/);
   });
 
   it("groups muscles by the routines' exercises, the same in the week and the month", async () => {
@@ -134,6 +138,38 @@ describe("Weekly summary", () => {
     await screen.findByRole("heading", { name: "December 2026" });
     expect(await card("Primary muscles")).not.toHaveTextContent("Glutes");
     expect(await card("Secondary muscles")).toHaveTextContent("Glutes");
+  });
+
+  /** Muscle names under a heading's list, in the order shown. */
+  const order = (root: HTMLElement) => within(root).getAllByText((t) => (MUSCLE_GROUPS as readonly string[]).includes(t)).map((e) => e.textContent);
+
+  it("lists the same muscles in the same order as the goals card, untrained and zero-goal ones too, in the week and the month", async () => {
+    await setTarget("Quads", 0);
+    await setTarget("Neck", 0);
+    const goals = render(<WeeklyGoalsCard workouts={await allWorkouts()} />);
+    const primary = order(await screen.findByRole("list", { name: "Primary muscles" }));
+    const secondary = order(await screen.findByRole("list", { name: "Secondary muscles" }));
+    expect([...primary, ...secondary].sort()).toEqual([...MUSCLE_GROUPS].sort());
+    goals.unmount();
+
+    for (const query of ["?view=week&date=2026-12-14", "?view=month&date=2026-12-01"]) {
+      const summary = open(query);
+      expect(order(await card("Primary muscles"))).toEqual(primary);
+      expect(order(await card("Secondary muscles"))).toEqual(secondary);
+      summary.unmount();
+    }
+  });
+
+  it("shows an untrained muscle at 0 sets, and a zero-goal one with its sets only", async () => {
+    await setTarget("Quads", 0);
+    await setTarget("Neck", 0);
+    open();
+    const primary = await card("Primary muscles");
+    await waitFor(() => expect(primary).toHaveTextContent("Quads7,040 kg11 sets"));
+    expect(within(primary).getAllByTestId("sets-target")).toHaveLength(2);
+    const secondary = await card("Secondary muscles");
+    expect(secondary).toHaveTextContent("CalvesTarget not met");
+    expect(secondary).toHaveTextContent("Neck0 sets");
   });
 
   it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {

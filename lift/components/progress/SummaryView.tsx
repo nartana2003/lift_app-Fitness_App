@@ -10,7 +10,7 @@ import { allTargets, useGoals } from "@/lib/goals";
 import { fmtSets } from "@/lib/muscleCredit";
 import { isPrimary, usePrimaryMuscles } from "@/lib/muscleRoles";
 import type { MuscleTotal } from "@/lib/muscleSplit";
-import type { MuscleGroup } from "@/lib/muscles";
+import { MUSCLE_GROUPS, type MuscleGroup } from "@/lib/muscles";
 import { dayKey, type WorkoutLite } from "@/lib/progress";
 import { useSettings } from "@/lib/settings";
 import { addDays, formatDuration, goalProgress, monthTargets } from "@/lib/stats";
@@ -89,11 +89,14 @@ export function SummaryView({
   const hasPrev = !!first && startTime > periodStart(kind, first, weekStart).getTime();
   const { change } = s;
   // Fixed groups (the primary muscles of the user's routines), the same as the goals card.
-  const primary = s.muscles.filter((m) => isPrimary(roles, m.muscle));
-  const secondary = s.muscles.filter((m) => !isPrimary(roles, m.muscle));
+  // Every muscle in the same order too, trained or not; the body map shows only the trained ones.
+  const all = MUSCLE_GROUPS.map((muscle): MuscleTotal => s.muscles.find((m) => m.muscle === muscle) ?? { muscle, primary: false, sets: 0, volume: 0, exercises: [] });
+  const primary = all.filter((m) => isPrimary(roles, m.muscle));
+  const secondary = all.filter((m) => !isPrimary(roles, m.muscle));
+  const trained = (rows: MuscleTotal[]) => rows.filter((m) => m.sets > 0).map((m) => m.muscle);
   // Sets against each muscle's target: the weekly one, or for a month the weekly one scaled to the month.
   const goalsOf = new Map(
-    (s.week ? [...s.week.missed, ...s.week.hit] : goalProgress(Object.fromEntries(s.muscles.map((m) => [m.muscle, m.sets])), monthTargets(targets, start))).map((m) => [m.muscle, m]),
+    (s.week ? [...s.week.missed, ...s.week.hit] : goalProgress(Object.fromEntries(s.muscles.map((m) => [m.muscle, m.sets])), monthTargets(targets, start)).filter((m) => m.target > 0)).map((m) => [m.muscle, m]),
   );
   const nameOf = (id: string) => get(id)?.name ?? id;
   const arrow = "grid size-11 shrink-0 place-items-center disabled:opacity-30";
@@ -146,7 +149,7 @@ export function SummaryView({
               <Stat value={big(change.volume.current, unit)} label={unit} />
             </section>
 
-            <RoleMap primary={primary.map((m) => m.muscle)} secondary={secondary.map((m) => m.muscle)} />
+            <RoleMap primary={trained(primary)} secondary={trained(secondary)} />
 
             {s.wins.length > 0 && (
               <Section key={`wins-${startTime}`} title="Wins">
@@ -248,7 +251,7 @@ const short = (g: { done: number; target: number } | undefined) => !!g && g.done
 /** Volume and sets per muscle; the longest weight bar is the most in the list. Sets fill a track the length of the target. */
 function MuscleBars({ title, kind, rows, unit, goals }: { title: "Primary" | "Secondary"; kind: SummaryKind; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }> }) {
   const mostKg = Math.max(...rows.map((r) => r.volume));
-  const mostSets = Math.max(...rows.map((r) => r.sets));
+  const mostSets = Math.max(...rows.map((r) => r.sets)) || 1;
   const bar = (share: number, color: string, label: React.ReactNode) => (
     <div className="mt-[3px] flex items-center gap-2">
       <span className={`h-2 rounded-[3px] ${color}`} style={{ width: `${share * 68}%` }} />

@@ -497,6 +497,22 @@ describe("WeeklyGoalsCard catch-up plan", () => {
     expect(screen.queryByRole("button", { name: /show all muscles/i })).not.toBeInTheDocument();
   });
 
+  it.each(["week", "month"] as const)("keeps zero-goal muscles in the %s list with their sets only, outside the met count and Catch up", async (mode) => {
+    await planGymDay();
+    await saveGoals({ targets: { ...Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])), Chest: 11 } });
+    const done: WorkoutLite = { ...workoutOn(WED), exercises: [{ exercise_id: "hip-thrust", sets: [{ is_warmup: false }, { is_warmup: false }, { is_warmup: false }] as never }] };
+    render(<WeeklyGoalsCard workouts={[done]} mode={mode} />);
+    expect(await screen.findByText(/^0 of 1 muscles met/)).toBeInTheDocument();
+    expect((await screen.findAllByRole("button", { name: /history$/ })).map((b) => b.getAttribute("aria-label"))).toEqual(MUSCLE_GROUPS.map((m) => `${m} history`));
+    expect(screen.getByRole("button", { name: "Glutes history" })).toHaveTextContent(/^Glutes3 sets$/);
+    expect(screen.getByRole("button", { name: "Back history" })).toHaveTextContent(/^Back0 sets$/);
+    if (mode === "month") return;
+    await screen.findByRole("list", { name: "Catch-up plan" });
+    openDays();
+    expect(within(plan()).getAllByText(/· Chest$/).length).toBeGreaterThan(0);
+    expect(within(plan()).queryByText(/· (Glutes|Back)$/)).toBeNull();
+  });
+
   it("adds a single exercise from its own button, then the rest without repeating it", async () => {
     await planGymDay();
     await renderCard();
@@ -1220,6 +1236,18 @@ describe("WeeklyGoalsCard muscle history", () => {
     expect(sheet.getByRole("button", { name: "5-11 Oct: 5 sets, met" })).toBeInTheDocument();
     expect(sheet.getByRole("button", { name: "28 Sep - 4 Oct: 2 sets, missed" })).toBeInTheDocument();
     expect(sheet.getByText("Goal 4")).toBeInTheDocument();
+  });
+
+  it("shows a zero-goal muscle's weeks with no goal, met or missed", async () => {
+    await saveGoals({ targets: { Back: 0 } });
+    render(<WeeklyGoalsCard workouts={[rowWorkout("2026-10-06", 5)]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Back history" }));
+    const sheet = within(screen.getByRole("dialog"));
+    expect(await sheet.findByText("Sets per week · no goal")).toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: "5-11 Oct: 5 sets" })).toBeInTheDocument();
+    expect(sheet.queryByText(/^Goal/)).toBeNull();
+    expect(sheet.queryByText("Missed")).toBeNull();
+    expect(sheet.getByText("weeks hit").previousElementSibling).toHaveTextContent("-");
   });
 });
 
