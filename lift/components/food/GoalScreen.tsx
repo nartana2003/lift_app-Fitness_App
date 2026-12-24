@@ -17,17 +17,19 @@ import { fromDisplay } from "@/lib/units";
 import { Icon, Screen } from "./parts";
 
 /** The profile (and whether it can be trusted) and the latest weight and height. */
-export function useBody() {
+export function useBody(settingsLoaded: boolean) {
   const [loaded, setLoaded] = useState<{ profile: Profile; reliable: boolean }>();
   useEffect(() => {
     let live = true;
     loadProfileStatus()
-      .then((p) => live && setLoaded({ profile: p.profile, reliable: p.reliable }))
-      .catch(() => live && setLoaded({ profile: emptyProfile(), reliable: false }));
+      // A failed re-read never replaces a profile that was read properly.
+      .then((p) => live && setLoaded((old) => (old?.reliable && !p.reliable ? old : { profile: p.profile, reliable: p.reliable })))
+      .catch(() => live && setLoaded((old) => old ?? { profile: emptyProfile(), reliable: false }));
     return () => {
       live = false;
     };
-  }, []);
+    // Read again once the settings have arrived: by then the sign-in is ready.
+  }, [settingsLoaded]);
   const measured = useLiveQuery(async () => ({
     weight: (await latestMeasurement("body_weight"))?.value,
     height: (await latestMeasurement("height"))?.value,
@@ -81,13 +83,6 @@ export function GoalScreen(props: Props) {
 
 function GoalForm({ setup, settings, state, goalType, today, onClose, onSupplements }: Props) {
   const { body, profile, reliable, setProfile } = state;
-  // Fixed when the screen opens: a field must not vanish while it is being typed in.
-  const [missing] = useState(() => ({
-    weight: !weightOk(body.weight),
-    height: !heightOk(body.height),
-    gender: reliable && !profile.gender,
-    birth: reliable && !profile.birth_date,
-  }));
   const { unit } = useSettings();
   // Null: not picked here, so the stored one stands.
   const [picked, setActivity] = useState<ActivityLevel | null>(null);
@@ -103,6 +98,14 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
   const storedText = (goal: number | null) => (goal === null ? null : String(goal));
   const kcalOwn = kcal === undefined ? storedText(settings.kcal_goal) : kcal;
   const proteinOwn = protein === undefined ? storedText(settings.protein_goal) : protein;
+  // Asked only while the app does not have it (sync can bring it late). A field
+  // already filled in stays, so it never vanishes while being typed in.
+  const missing = {
+    weight: !!weight || !weightOk(body.weight),
+    height: !!height || !heightOk(body.height),
+    gender: !!gender || (reliable && !profile.gender),
+    birth: !!birth || (reliable && !profile.birth_date),
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const working = useRef(false);

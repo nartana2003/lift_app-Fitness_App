@@ -34,6 +34,7 @@ import {
   DEFAULT_FOOD_SETTINGS,
   deleteMeal,
   deleteUserFood,
+  closeFoodSetup,
   FOOD_SETUP_CLOSED_KEY,
   foodSettings,
   foodSettingsLoaded,
@@ -90,7 +91,7 @@ export function FoodDay() {
   const settings = food?.settings ?? DEFAULT_FOOD_SETTINGS;
   const own = useLiveQuery(userFoods, [], []);
   const { file, retry } = useFoodFile();
-  const body = useBody();
+  const body = useBody(!!food?.loaded);
   const { goalType } = useGoals();
   const targets = dailyTargets(body.profile.gender, body.profile.birth_date, today);
   const goals = dailyGoals(settings, body.body, goalType, today);
@@ -304,7 +305,7 @@ export function FoodDay() {
     );
 
   const closeSetup = () => {
-    db.meta.put({ key: FOOD_SETUP_CLOSED_KEY, value: true }).catch(() => {});
+    closeFoodSetup().catch(() => {});
   };
 
   /** Shown instead of a settings screen until the account's settings are here. */

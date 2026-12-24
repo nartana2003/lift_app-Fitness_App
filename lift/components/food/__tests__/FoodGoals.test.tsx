@@ -123,6 +123,24 @@ describe("first-time setup", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
+  it("uses weight and height that arrive after it opens, without asking", async () => {
+    show();
+    await screen.findByRole("textbox", { name: "Weight" });
+    await act(measure);
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Weight" })).toBeNull());
+    expect(screen.queryByRole("textbox", { name: "Height" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2490");
+  });
+
+  it("reads the profile again once the settings are here", async () => {
+    profile.load.mockResolvedValueOnce({ profile: blank, reliable: false });
+    await measure();
+    show();
+    await screen.findByRole("dialog", { name: "Set up Food" });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2490"));
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("does not come back once closed, and writes no settings", async () => {
     const first = show();
     await screen.findByRole("dialog", { name: "Set up Food" });
