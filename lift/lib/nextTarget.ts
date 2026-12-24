@@ -32,7 +32,7 @@ export async function nextTargetMap(): Promise<Record<string, unknown>> {
 }
 
 /** A change time after `prev`: Undo finds a target by its time, so two changes never share one. */
-const after = (prev: string | undefined, now: Date) => {
+export const after = (prev: string | undefined, now: Date) => {
   const p = Date.parse(prev ?? "");
   return (p >= now.getTime() ? new Date(p + 1) : now).toISOString();
 };

@@ -11,17 +11,20 @@ import {
   type CustomExerciseRow,
   type ExerciseMediaRow,
   type ExerciseRenameRow,
+  type FoodSettingsRow,
+  type MealRow,
   type MeasurementRow,
   type PlannedDayRow,
   type RoutineExerciseRow,
   type RoutineRow,
   type SetRow,
   type SyncTable,
+  type UserFoodRow,
   type WorkoutExerciseRow,
   type WorkoutRow,
 } from "./offline/db";
-import { catchUpWeekFromRemote, weekTooBig, cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, hasMedia, legacyRenames } from "./offline/remote";
-import { enqueue } from "./offline/sync";
+import { catchUpWeekFromRemote, weekTooBig, cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, foodSettingsFromRemote, hasMedia, legacyRenames, mealFromRemote, userFoodFromRemote } from "./offline/remote";
+import { enqueue, FOOD_SETTINGS_LOADED_KEY } from "./offline/sync";
 import { MAX_DISTANCE_KM, MAX_DURATION_SEC } from "./cardio";
 
 export const BACKUP_FORMAT = "lift-backup";
@@ -29,9 +32,9 @@ export const BACKUP_VERSION = 1;
 
 /**
  * meta keys never written to (or restored from) a backup: the Lyfta API key is a
- * secret, and lastPull is per-device sync state.
+ * secret, and lastPull and the food settings mark are per-device sync state.
  */
-export const EXCLUDED_META_KEYS: readonly string[] = ["lyfta_key", "lastPull"];
+export const EXCLUDED_META_KEYS: readonly string[] = ["lyfta_key", "lastPull", FOOD_SETTINGS_LOADED_KEY];
 
 /**
  * A photo with its image inlined as a base64 data URL, so it fits in JSON.
@@ -73,6 +76,10 @@ export type BackupTables = {
   exercise_renames: ExerciseRenameRow[];
   /** Each week's Catch up plan (lib/catchUpWeek.ts). Left out of older files. */
   catch_up_weeks: CatchUpWeekRow[];
+  /** The food log (lib/food/log.ts): meals, the user's own foods (no deleted ones) and the food settings. Left out of older files. */
+  meals: MealRow[];
+  foods: UserFoodRow[];
+  food_settings: FoodSettingsRow[];
 };
 /**
  * The tables counted on the restore screen. Renames are counted under meta
@@ -95,6 +102,9 @@ export const BACKUP_TABLES: BackupTable[] = [
   "planned_days",
   "exercise_media",
   "catch_up_weeks",
+  "meals",
+  "foods",
+  "food_settings",
   "meta",
 ];
 
@@ -110,6 +120,9 @@ export const TABLE_LABELS: Record<BackupTable, string> = {
   planned_days: "Planned days",
   exercise_media: "Exercise pictures",
   catch_up_weeks: "Catch up plans",
+  meals: "Meals",
+  foods: "My foods",
+  food_settings: "Food settings",
   meta: "Settings and goals",
 };
 
@@ -163,6 +176,9 @@ export async function exportBackup(now: Date = new Date()): Promise<Backup> {
       exercise_media: (await db.exercise_media.toArray()).filter((r) => hasMedia(r)),
       exercise_renames: (await db.exercise_renames.toArray()).filter((r) => !!r.name),
       catch_up_weeks: await db.catch_up_weeks.toArray(),
+      meals: (await db.meals.toArray()).filter((r) => !r.deleted_at),
+      foods: (await db.foods.toArray()).filter((r) => !r.deleted_at),
+      food_settings: await db.food_settings.toArray(),
     },
   };
 }
@@ -199,7 +215,7 @@ type Kind =
 
 type Schema = Record<string, Kind>;
 
-type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media" | "catch_up_weeks">;
+type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media" | "catch_up_weeks" | "meals" | "foods" | "food_settings">;
 
 const SCHEMAS: Record<RowTable, Schema> = {
   workouts: { id: "string", started_at: "string", ended_at: "string?", notes: "string?", routine_id: "string?" },
@@ -373,6 +389,19 @@ function uniqueBy<T>(table: string, rows: T[], key: (r: T) => string, what: stri
   }
 }
 
+/** Food log rows, checked the same way as pulled ones. Throws on the first bad row. */
+function checkFood<T extends { id: string }>(table: string, raw: unknown, clean: (r: Record<string, unknown>) => T | null): T[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error(`"${table}" must be a list`);
+  const rows = raw.map((r, i) => {
+    const row = isObj(r) ? clean(r) : null;
+    if (!row) throw new Error(`${table} row ${i + 1} is not valid`);
+    return row;
+  });
+  uniqueBy(table, rows, (r) => r.id, "id");
+  return rows;
+}
+
 export type ParseResult = { ok: true; backup: Backup } | { ok: false; error: string };
 
 /**
@@ -434,7 +463,11 @@ export function parseBackup(text: string): ParseResult {
     });
     uniqueBy("catch_up_weeks", catch_up_weeks, (r) => r.week, "week");
 
-    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media, catch_up_weeks } as unknown as BackupTables;
+    const meals = checkFood("meals", t.meals, mealFromRemote);
+    const foods = checkFood("foods", t.foods, userFoodFromRemote);
+    const food_settings = checkFood("food_settings", t.food_settings, foodSettingsFromRemote);
+
+    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media, catch_up_weeks, meals, foods, food_settings } as unknown as BackupTables;
     // Mirrors the local store's own rules: one measurement per type per day, one plan per day.
     uniqueBy("measurements", tables.measurements, (m) => `${m.type} ${m.date}`, "type and date");
     uniqueBy("planned_days", tables.planned_days, (d) => d.date, "date");
@@ -483,7 +516,10 @@ async function missing<T extends { id: string }>(table: { bulkGet(keys: string[]
  * - exercise pictures are added only for exercises with no picture row here
  *   (a picture or removal made on this device wins), keeping their change time;
  * - a Catch up week is added only when this device has none for that week,
- *   keeping its change time.
+ *   keeping its change time;
+ * - meals, the user's own foods and the food settings are added only when this
+ *   device has no such row (one deleted here stays deleted), keeping their
+ *   change time.
  * Everything is written in one transaction. Importing the same file twice adds
  * nothing the second time.
  */
@@ -511,6 +547,9 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       db.exercise_renames,
       db.exercise_media,
       db.catch_up_weeks,
+      db.meals,
+      db.foods,
+      db.food_settings,
       db.outbox,
     ],
     async () => {
@@ -580,6 +619,13 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       const localWeeks = await db.catch_up_weeks.bulkGet(weekRows.map((r) => r.week));
       const weeks = weekRows.filter((_, i) => localWeeks[i] === undefined);
 
+      const meals = await missing(db.meals, (t.meals ?? []).filter((r) => !r.deleted_at));
+      const foods = await missing(db.foods, (t.foods ?? []).filter((r) => !r.deleted_at));
+      const foodSettings = await missing(db.food_settings, t.food_settings ?? []);
+
+      await db.meals.bulkAdd(meals);
+      await db.foods.bulkAdd(foods);
+      await db.food_settings.bulkAdd(foodSettings);
       await db.meta.bulkAdd(meta);
       await db.catch_up_weeks.bulkAdd(weeks);
       await db.exercise_renames.bulkAdd(renames);
@@ -597,6 +643,9 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         planned_days: days,
         exercise_media: media,
         catch_up_weeks: weeks,
+        meals,
+        foods,
+        food_settings: foodSettings,
         meta,
       };
       for (const name of BACKUP_TABLES) {
@@ -617,6 +666,9 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       up("exercise_renames", renames);
       up("exercise_media", media);
       up("catch_up_weeks", weeks);
+      up("meals", meals);
+      up("foods", foods);
+      up("food_settings", foodSettings);
       // A user's own exercises live in the shared `exercises` table; `custom` is a local-only marker.
       for (const c of customs) {
         const row: Record<string, unknown> = { ...c };

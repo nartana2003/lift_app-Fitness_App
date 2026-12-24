@@ -184,9 +184,12 @@ describe("export", () => {
       routines: 1,
       routine_exercises: 1,
       planned_days: 1,
-      // No exercise pictures or Catch up weeks in this seed.
+      // No exercise pictures, Catch up weeks or food log in this seed.
       exercise_media: 0,
       catch_up_weeks: 0,
+      meals: 0,
+      foods: 0,
+      food_settings: 0,
       meta: 2,
     });
     expect(b.tables.meta.map((m) => m.key).sort()).toEqual(["favorites", "settings"]);
@@ -775,5 +778,70 @@ describe("Catch up weeks (own table since db version 8)", () => {
     const b = parsed(file({}));
     expect(b.tables.catch_up_weeks).toEqual([]);
     expect((await importBackup(b)).added.catch_up_weeks).toBe(0);
+  });
+});
+
+describe("food log", () => {
+  const file = (tables: Record<string, unknown>) => JSON.stringify({ format: BACKUP_FORMAT, version: 1, exported_at: "2026-12-24T12:00:00.000Z", tables });
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const AT = "2026-12-24T02:00:00.000Z";
+  const tofu = { food_id: "afcd:F1", name: "Tofu", grams: 200, unit: "g", amount: 200, rough: false, per100: { kcal: 120, iron: 2.66 } };
+  const meal = (n: number, o: Record<string, unknown> = {}) => ({
+    id: id(n), date: "2026-12-24", eaten_at: AT, name: "Lunch", serves: 1, source: "search", photo_path: null, ingredients: [tofu], updated_at: AT, deleted_at: null, ...o,
+  });
+  const food = (n: number, o: Record<string, unknown> = {}) => ({ id: id(n), kind: "dish", name: "Dal", serves: 4, ingredients: [tofu], per100: null, units: null, updated_at: AT, deleted_at: null, ...o });
+  const settings = { id: "food", activity: "light", kcal_goal: 2400, protein_goal: null, tracked: ["iron"], supplements: [{ id: id(9), name: "Iron", on: false, nutrients: { iron: 24 } }], supplement_log: [{ id: id(9), name: "Iron", nutrients: { iron: 24 }, from: "2026-12-01", until: "2026-12-20" }], diet: "vegan", never_suggest: ["liver"], updated_at: AT };
+
+  it("round-trips after a wipe, without deleted rows, and queues each row with its change time", async () => {
+    await db.meals.bulkPut([meal(1), meal(2, { deleted_at: AT })] as never[]);
+    await db.foods.bulkPut([food(3), food(4, { deleted_at: AT })] as never[]);
+    await db.food_settings.put(settings as never);
+    await db.meta.put({ key: "food:settings_loaded", value: true });
+    const text = await exportedText();
+    expect(backupCounts(parsed(text))).toMatchObject({ meals: 1, foods: 1, food_settings: 1 });
+    await clearAll();
+    const summary = await importBackup(parsed(text));
+    expect(summary.added).toMatchObject({ meals: 1, foods: 1, food_settings: 1 });
+    expect(await db.meals.toArray()).toEqual([meal(1)]);
+    expect(await db.foods.toArray()).toEqual([food(3)]);
+    expect(await db.food_settings.toArray()).toEqual([settings]);
+    // A restored device has still not heard from the server.
+    expect(await db.meta.get("food:settings_loaded")).toBeUndefined();
+    expect((await db.outbox.toArray()).map((o) => [o.table, o.row.updated_at])).toEqual([["meals", AT], ["foods", AT], ["food_settings", AT]]);
+    expect((await importBackup(parsed(text))).added).toMatchObject({ meals: 0, foods: 0, food_settings: 0 });
+  });
+
+  it("what is on this device wins: a changed meal, a deleted one and the settings stay", async () => {
+    await db.meals.bulkPut([meal(1, { name: "Mine" }), meal(2, { deleted_at: AT })] as never[]);
+    await db.food_settings.put({ ...settings, diet: "anything" } as never);
+    const summary = await importBackup(parsed(file({ meals: [meal(1), meal(2), meal(3, { deleted_at: AT })], food_settings: [settings] })));
+    expect(summary.added).toMatchObject({ meals: 0, food_settings: 0 });
+    expect(summary.skipped).toMatchObject({ meals: 3, food_settings: 1 });
+    expect((await db.meals.get(id(1)))?.name).toBe("Mine");
+    expect((await db.meals.get(id(2)))?.deleted_at).toBe(AT);
+    expect(await db.meals.get(id(3))).toBeUndefined();
+    expect((await db.food_settings.get("food"))?.diet).toBe("anything");
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("rejects bad rows before anything is written, and keeps a missing nutrient missing", () => {
+    const bad = (tables: Record<string, unknown>) => {
+      const r = parseBackup(file(tables));
+      return r.ok ? "" : r.error;
+    };
+    expect(bad({ meals: "x" })).toMatch(/"meals" must be a list/);
+    expect(bad({ meals: [meal(1), meal(2, { ingredients: [{ ...tofu, grams: -1 }] })] })).toMatch(/meals row 2 is not valid/);
+    expect(bad({ meals: [null] })).toMatch(/meals row 1 is not valid/);
+    expect(bad({ meals: [meal(1), meal(1)] })).toMatch(/same id/);
+    expect(bad({ foods: [food(1, { per100: {} })] })).toMatch(/foods row 1 is not valid/);
+    expect(bad({ food_settings: [settings, settings] })).toMatch(/same id/);
+    const b = parsed(file({ meals: [meal(1, { ingredients: [{ ...tofu, per100: { kcal: 120, iron: null } }] })] }));
+    expect(b.tables.meals[0].ingredients[0].per100).toEqual({ kcal: 120 });
+  });
+
+  it("older files without food data still parse and restore", async () => {
+    const b = parsed(file({}));
+    expect([b.tables.meals, b.tables.foods, b.tables.food_settings]).toEqual([[], [], []]);
+    expect((await importBackup(b)).added).toMatchObject({ meals: 0, foods: 0, food_settings: 0 });
   });
 });

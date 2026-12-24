@@ -20,6 +20,9 @@ export const TABLE_LABELS: Record<SyncTable, string> = {
   exercise_media: "Exercise picture",
   catch_up_weeks: "Catch up plan",
   next_targets: "Next workout target",
+  meals: "Meal",
+  foods: "My food",
+  food_settings: "Food settings",
 };
 
 export const SYNC_EMPTY_TEXT = "Nothing is waiting. Every change on this device has been sent.";
