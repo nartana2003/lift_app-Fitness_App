@@ -67,3 +67,10 @@ describe("pages while offline", () => {
     expect(await visit(payload.url, ["/"])).toBe("/");
   });
 });
+
+describe("data files while offline", () => {
+  it.each(["/exercises.json", "/foods.json"])("%s comes from the saved copy", async (file) => {
+    const request = { method: "GET", mode: "cors", url: ORIGIN + file };
+    expect(await worker({ cached: [file] }).fire("fetch", { request })).toBe(file);
+  });
+});
