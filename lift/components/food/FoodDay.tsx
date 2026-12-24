@@ -1,8 +1,9 @@
 "use client";
 
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
-// check and log, vitamins). Nothing is stored until Log it, Save, Log again or Delete.
-import { useEffect, useRef, useState } from "react";
+// check and log, manual add, dish, goal, supplements, vitamins). No meal is stored until
+// a button says so: Log it, Save, Log again, Delete, Save and log or a saved food's plus.
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { confirmDialog } from "@/components/ConfirmDialog";
@@ -13,6 +14,7 @@ import {
   fmtNutrient,
   fmtValue,
   foodCount,
+  ingredientOf,
   lastDays,
   mealTotals,
   newDraft,
@@ -20,24 +22,42 @@ import {
   oneServe,
   recentMeals,
   repeatDraft,
+  savedAs,
   unitOf,
   usualMeal,
   withIngredients,
   type MealDraft,
   type PickedFood,
 } from "@/lib/food/day";
-import { DEFAULT_FOOD_SETTINGS, deleteMeal, foodSettings, mealsBetween, saveMeal, supplementsOn, userFoods } from "@/lib/food/log";
+import { dailyGoals } from "@/lib/food/goals";
+import {
+  DEFAULT_FOOD_SETTINGS,
+  deleteMeal,
+  deleteUserFood,
+  FOOD_SETUP_CLOSED_KEY,
+  foodSettings,
+  foodSettingsLoaded,
+  mealsBetween,
+  saveMeal,
+  saveUserFood,
+  supplementsOn,
+  userFoods,
+} from "@/lib/food/log";
 import type { Totals } from "@/lib/food/maths";
 import { dailyTargets, type Targets } from "@/lib/food/targets";
 import { VITAMINS_AND_MINERALS } from "@/lib/food/types";
-import type { MealIngredient, MealRow, MealSource } from "@/lib/offline/db";
-import { emptyProfile, loadProfile } from "@/lib/profile";
+import { useGoals } from "@/lib/goals";
+import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
 import { CheckMeal } from "./CheckMeal";
-import { FoodSearch, useFoodFile } from "./FoodSearch";
+import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
+import { GoalScreen, useBody } from "./GoalScreen";
 import { IngredientEditor } from "./IngredientEditor";
+import { ManualAdd } from "./ManualAdd";
+import { NewDish, type DishDraft } from "./NewDish";
 import { Icon, missingNote, NutrientCard, Ring, Screen, shownTotal, SwipePages, threes } from "./parts";
+import { Supplements } from "./Supplements";
 
 const SOURCE_ICON: Record<MealSource, "search" | "bookmark" | "pencil" | "mic" | "camera" | "barcode"> = {
   search: "search",
@@ -61,20 +81,20 @@ export function FoodDay() {
   const days = lastDays(today);
   const date = picked && days.includes(picked) ? picked : today;
   const history = useLiveQuery(() => mealsBetween(lastDays(today, HISTORY_DAYS)[0], today), [today]);
-  const settings = useLiveQuery(foodSettings, [], DEFAULT_FOOD_SETTINGS);
+  const food = useLiveQuery(async () => ({
+    settings: await foodSettings(),
+    // Until this is true nothing may write the settings: the account may have some already.
+    loaded: await foodSettingsLoaded(),
+    setupClosed: !!(await db.meta.get(FOOD_SETUP_CLOSED_KEY)),
+  }));
+  const settings = food?.settings ?? DEFAULT_FOOD_SETTINGS;
   const own = useLiveQuery(userFoods, [], []);
   const { file, retry } = useFoodFile();
-  const [profile, setProfile] = useState(emptyProfile);
-  useEffect(() => {
-    let live = true;
-    loadProfile()
-      .then((p) => live && setProfile(p))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  const targets = dailyTargets(profile.gender, profile.birth_date, today);
+  const body = useBody();
+  const { goalType } = useGoals();
+  const targets = dailyTargets(body.profile.gender, body.profile.birth_date, today);
+  const goals = dailyGoals(settings, body.body, goalType, today);
+  const setup = !!food?.loaded && !food.setupClosed && settings.activity === null && settings.kcal_goal === null && settings.protein_goal === null;
 
   const [draft, setDraft] = useState<MealDraft | null>(null);
   /** The draft as opened, to ask before throwing changes away. */
@@ -83,6 +103,11 @@ export function FoodDay() {
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
   const [vitamins, setVitamins] = useState(false);
+  const [tab, setTab] = useState<SearchTab>("all");
+  const [manual, setManual] = useState(false);
+  const [dish, setDish] = useState<DishDraft | null>(null);
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [supplements, setSupplements] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const working = useRef(false);
@@ -104,6 +129,8 @@ export function FoodDay() {
 
   const openSearch = () => {
     setQuery("");
+    setTab("all");
+    setError("");
     setSearching(true);
   };
 
@@ -111,13 +138,17 @@ export function FoodDay() {
     setDraft(null);
     setSearching(false);
     setEditor(null);
+    setManual(false);
+    setDish(null);
     setError("");
   };
 
-  /** Adds to the meal being checked, or starts one for the day on screen. */
+  /** Adds to the dish being built or the meal being checked, or starts one for the day on screen. */
   const add = (ingredients: MealIngredient[], source: MealSource) => {
     setSearching(false);
     setEditor(null);
+    setManual(false);
+    if (dish) return setDish({ ...dish, ingredients: [...dish.ingredients, ...ingredients] });
     if (draft) return setDraft(withIngredients(draft, [...draft.ingredients, ...ingredients]));
     const next = withIngredients(newDraft(date, source), ingredients);
     setDraft(next);
@@ -125,8 +156,17 @@ export function FoodDay() {
     setError("");
   };
 
+  /** A saved food or dish opened from its row keeps its own name as a new meal. */
+  const pickDish = (f: UserFoodRow) => {
+    if (draft || dish) return add(oneServe(f), "saved");
+    setSearching(false);
+    open({ ...newDraft(date, "saved"), name: f.name, named: true, ingredients: oneServe(f) });
+    // Not logged yet, so leaving asks.
+    setOpened("");
+  };
+
   const pickMeal = (meal: MealRow) => {
-    if (draft) return add(meal.ingredients.map((i) => ({ ...i, grams: i.grams * meal.serves, amount: i.amount * meal.serves })), "search");
+    if (draft || dish) return add(meal.ingredients.map((i) => ({ ...i, grams: i.grams * meal.serves, amount: i.amount * meal.serves })), "search");
     setSearching(false);
     open(repeatDraft(meal, date));
     // Not a change the user made, but not logged either: leaving still asks.
@@ -148,7 +188,7 @@ export function FoodDay() {
   }
 
   /** One write at a time, so a second tap cannot log a meal twice. */
-  async function write(action: () => Promise<unknown>, then: () => void = close) {
+  async function write(action: () => Promise<unknown>, then: () => void = close, failed = "Could not save this meal. Check the name and amounts, then try again.") {
     if (working.current) return;
     working.current = true;
     setBusy(true);
@@ -157,7 +197,7 @@ export function FoodDay() {
       await action();
       then();
     } catch {
-      setError("Could not save this meal. Check the name and amounts, then try again.");
+      setError(failed);
     } finally {
       working.current = false;
       setBusy(false);
@@ -187,17 +227,92 @@ export function FoodDay() {
     write(() => deleteMeal(id));
   }
 
+  /** The ingredients being built: the dish's, else the meal's. */
+  const building = dish?.ingredients ?? draft?.ingredients ?? [];
+  const setBuilding = (ingredients: MealIngredient[]) => (dish ? setDish({ ...dish, ingredients }) : setDraft(withIngredients(draft!, ingredients)));
+
   const editIngredient = (index: number) => {
-    const ing = draft!.ingredients[index];
+    const ing = building[index];
     const known = own.find((f) => f.id === ing.food_id) ?? file?.foods.find((f) => f.id === ing.food_id);
     setEditor({ index, food: editableFood(ing, { units: known?.units ?? undefined }), start: ing });
   };
 
   const finishIngredient = (made: MealIngredient) => {
     if (editor?.index === null) return add([made], own.some((f) => f.id === made.food_id) ? "saved" : "search");
-    setDraft(withIngredients(draft!, draft!.ingredients.map((x, i) => (i === editor!.index ? made : x))));
+    setBuilding(building.map((x, i) => (i === editor!.index ? made : x)));
     setEditor(null);
   };
+
+  const logServe = (f: UserFoodRow) =>
+    write(
+      () => saveMeal({ date, eaten_at: newDraft(date).eaten_at, name: f.name, serves: 1, source: "saved", ingredients: oneServe(f) }),
+      close,
+      "Could not save this meal. Try again.",
+    );
+
+  async function removeFood(f: UserFoodRow) {
+    const list = f.kind === "manual" ? "My foods" : "Saved foods";
+    if (!(await confirmDialog({ title: `Remove from ${list}?`, body: "Meals already logged stay.", confirmLabel: "Remove", destructive: true }))) return;
+    write(() => deleteUserFood(f.id), () => {}, "Could not remove this food. Try again.");
+  }
+
+  const saveManual = (input: Parameters<React.ComponentProps<typeof ManualAdd>["onSave"]>[0]) => {
+    const adding = !!(draft || dish);
+    let made: MealIngredient | undefined;
+    write(
+      async () => {
+        const saved = await saveUserFood(input);
+        made = ingredientOf({ id: saved.id, name: saved.name, per100: saved.per100!, units: saved.units! }, 1, "serve")!;
+        if (!adding) await saveMeal({ date, eaten_at: newDraft(date).eaten_at, name: saved.name, serves: 1, source: "manual", ingredients: [made] });
+      },
+      () => (adding ? add([made!], "manual") : close()),
+      "Could not save this food. Check the name and amounts, then try again.",
+    );
+  };
+
+  const savedFood = draft ? savedAs(own, draft) : undefined;
+
+  /** The bookmark: saves this meal to Saved foods, or takes it off again. */
+  async function bookmark() {
+    if (!draft) return;
+    if (!savedFood) return write(() => saveUserFood({ kind: "saved", name: draft.name, serves: 1, ingredients: draft.ingredients, per100: null, units: null }), () => {});
+    // A dish was built by hand, so it asks first.
+    if (savedFood.kind === "dish") return removeFood(savedFood);
+    write(() => deleteUserFood(savedFood.id), () => {});
+  }
+
+  async function leaveDish() {
+    if (dish && (dish.ingredients.length || dish.name.trim())) {
+      if (!(await confirmDialog({ title: "Discard this dish?", body: "It has not been saved.", confirmLabel: "Discard", destructive: true }))) return;
+    }
+    setDish(null);
+    setError("");
+    setSearching(true);
+  }
+
+  const saveDish = (serves: number) =>
+    dish &&
+    write(
+      () => saveUserFood({ kind: "dish", name: dish.name, serves, ingredients: dish.ingredients, per100: null, units: null }),
+      () => {
+        setDish(null);
+        setTab("saved");
+        setQuery("");
+        setSearching(true);
+      },
+      "Could not save this dish. Check the name and amounts, then try again.",
+    );
+
+  const closeSetup = () => {
+    db.meta.put({ key: FOOD_SETUP_CLOSED_KEY, value: true }).catch(() => {});
+  };
+
+  /** Shown instead of a settings screen until the account's settings are here. */
+  const waiting = (title: string, onBack: () => void) => (
+    <Screen title={title} onBack={onBack}>
+      <p className="text-sm text-muted">Your food settings have not loaded yet. Connect to the internet, then try again.</p>
+    </Screen>
+  );
 
   const overlay = editor ? (
     <IngredientEditor
@@ -209,11 +324,13 @@ export function FoodDay() {
         editor.index === null
           ? undefined
           : () => {
-              setDraft(withIngredients(draft!, draft!.ingredients.filter((_, i) => i !== editor.index)));
+              setBuilding(building.filter((_, i) => i !== editor.index));
               setEditor(null);
             }
       }
     />
+  ) : manual ? (
+    <ManualAdd action={draft || dish ? "Save and add" : "Save and log"} busy={busy} error={error} onBack={() => setManual(false)} onSave={saveManual} />
   ) : searching ? (
     <FoodSearch
       query={query}
@@ -222,10 +339,30 @@ export function FoodDay() {
       onRetry={retry}
       recent={recentMeals(history ?? [])}
       onBack={() => setSearching(false)}
-      onFood={(food) => setEditor({ index: null, food, start: { amount: 100, unit: "g" } })}
-      onDish={(f) => add(oneServe(f), "saved")}
+      onFood={(f) => setEditor({ index: null, food: f, start: f.units?.serve && own.some((o) => o.id === f.id) ? { amount: 1, unit: "serve" } : { amount: 100, unit: "g" } })}
+      onDish={pickDish}
+      error={error}
       onMeal={pickMeal}
+      tab={tab}
+      onTab={setTab}
+      onManual={() => {
+        setError("");
+        setManual(true);
+      }}
+      onNewDish={
+        draft || dish
+          ? undefined
+          : () => {
+              setError("");
+              setSearching(false);
+              setDish({ name: "", serves: "", ingredients: [] });
+            }
+      }
+      onLog={draft || dish ? undefined : logServe}
+      onRemove={removeFood}
     />
+  ) : dish ? (
+    <NewDish dish={dish} busy={busy} error={error} onChange={setDish} onBack={leaveDish} onAdd={openSearch} onIngredient={editIngredient} onSave={saveDish} />
   ) : draft ? (
     <CheckMeal
       draft={draft}
@@ -240,9 +377,19 @@ export function FoodDay() {
       onSave={save}
       onDelete={remove}
       onAgain={logAgain}
+      saved={!!savedFood}
+      onBookmark={bookmark}
     />
+  ) : editingGoal ? (
+    food?.loaded ? (
+      <GoalScreen setup={false} settings={settings} state={body} goalType={goalType} today={today} onClose={() => setEditingGoal(false)} onSupplements={() => setSupplements(true)} />
+    ) : (
+      waiting("Edit goal", () => setEditingGoal(false))
+    )
   ) : vitamins ? (
-    <Vitamins totals={totals} foods={foods} tracked={tracked} targets={targets} isToday={date === today} onBack={() => setVitamins(false)} />
+    <Vitamins totals={totals} foods={foods} tracked={tracked} targets={targets} isToday={date === today} onBack={() => setVitamins(false)} onSupplements={() => setSupplements(true)} />
+  ) : setup ? (
+    <GoalScreen setup settings={settings} state={body} goalType={goalType} today={today} onClose={closeSetup} />
   ) : null;
 
   const vitaminsLink = (
@@ -254,7 +401,12 @@ export function FoodDay() {
 
   return (
     <>
-      <h1 className="py-3 text-2xl font-bold tracking-tight">Food</h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="py-3 text-2xl font-bold tracking-tight">Food</h1>
+        <button type="button" className="min-h-11 text-sm font-semibold" onClick={() => setEditingGoal(true)}>
+          Edit goal
+        </button>
+      </div>
       <div role="group" aria-label="Days" className="mb-3 flex justify-between">
         {days.map((day) => {
           const d = new Date(`${day}T12:00:00`);
@@ -270,8 +422,8 @@ export function FoodDay() {
               onClick={() => setPicked(day === today ? null : day)}
             >
               <span className="text-xs text-muted">{d.toLocaleDateString("en-AU", { weekday: "short" })}</span>
-              {settings.kcal_goal ? (
-                <Ring fraction={kcal / settings.kcal_goal} size={40} stroke={3}>
+              {goals.kcal ? (
+                <Ring fraction={kcal / goals.kcal} size={40} stroke={3}>
                   <span className={`text-sm ${on ? "font-bold" : ""}`}>{d.getDate()}</span>
                 </Ring>
               ) : (
@@ -284,7 +436,7 @@ export function FoodDay() {
 
       {history !== undefined && (
         <div className="space-y-3">
-          <CaloriesCard total={shownTotal(totals, "kcal", foods)} goal={settings.kcal_goal} note={missingNote(totals, "kcal")} />
+          <CaloriesCard total={shownTotal(totals, "kcal", foods)} goal={goals.kcal} note={missingNote(totals, "kcal")} />
 
           {meals.length === 0 ? (
             <>
@@ -314,8 +466,8 @@ export function FoodDay() {
                 right={vitaminsLink}
                 pages={[
                   (["protein", "carbs", "fat"] as const).map((k) =>
-                    k === "protein" && settings.protein_goal ? (
-                      <ProteinLeft key={k} total={shownTotal(totals, k, foods)} goal={settings.protein_goal} note={missingNote(totals, k)} />
+                    k === "protein" && goals.protein ? (
+                      <ProteinLeft key={k} total={shownTotal(totals, k, foods)} goal={goals.protein} note={missingNote(totals, k)} />
                     ) : (
                       <NutrientCard key={k} totals={totals} k={k} foods={foods} />
                     ),
@@ -362,6 +514,8 @@ export function FoodDay() {
       </div>
 
       {overlay}
+      {/* Over the screen it was opened from, which keeps what was typed there. */}
+      {supplements && (food?.loaded ? <Supplements list={settings.supplements} onBack={() => setSupplements(false)} /> : waiting("Supplements", () => setSupplements(false)))}
     </>
   );
 }
@@ -413,6 +567,7 @@ function Vitamins({
   targets,
   isToday,
   onBack,
+  onSupplements,
 }: {
   totals: Totals;
   foods: number;
@@ -420,6 +575,7 @@ function Vitamins({
   targets: Targets | undefined;
   isToday: boolean;
   onBack: () => void;
+  onSupplements: () => void;
 }) {
   return (
     <Screen title="Vitamins and minerals" onBack={onBack}>
@@ -469,6 +625,9 @@ function Vitamins({
         </p>
       )}
       <p className="text-xs text-muted">Totals are estimates from food, not a test for a deficiency.</p>
+      <button type="button" className="btn-ghost w-full" onClick={onSupplements}>
+        Supplements
+      </button>
     </Screen>
   );
 }

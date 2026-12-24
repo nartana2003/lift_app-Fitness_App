@@ -1,0 +1,60 @@
+// The daily calorie and protein targets: Mifflin-St Jeor resting energy, times an
+// activity factor, adjusted for the training goal, and protein per kilogram. Pure.
+import type { GoalType } from "../goals";
+import type { ActivityLevel } from "../offline/db";
+import type { Gender } from "../profile";
+import { ageOn } from "./targets";
+
+export const ACTIVITY: readonly { key: ActivityLevel; label: string; factor: number }[] = [
+  { key: "sedentary", label: "Mostly sitting", factor: 1.2 },
+  { key: "light", label: "Lightly active", factor: 1.375 },
+  { key: "moderate", label: "Active", factor: 1.55 },
+  { key: "very_active", label: "Very active", factor: 1.725 },
+];
+
+export const PROTEIN_PER_KG = 1.6;
+/** The formula is for adults: younger users type their own calories. */
+export const MIN_AGE = 18;
+
+/** An age from here up is a mistyped birth date (as ageFrom in lib/profile.ts). */
+export const MAX_AGE = 120;
+
+/** The change to calories for a training goal, in percent. */
+export const goalPercent = (goal: GoalType): number => (goal === "build_muscle" ? 10 : goal === "fat_loss" ? -15 : 0);
+
+export type Body = {
+  gender: Gender | "";
+  birth_date: string;
+  /** kg and cm */
+  weight?: number;
+  height?: number;
+};
+
+export const weightOk = (kg: number | undefined): kg is number => kg !== undefined && kg >= 20 && kg <= 400;
+export const heightOk = (cm: number | undefined): cm is number => cm !== undefined && cm >= 100 && cm <= 250;
+
+export type WorkedOut = { resting?: number; kcal?: number; protein?: number };
+
+/**
+ * What can be worked out: protein needs only the weight. Calories need male or female,
+ * an adult age, weight and height; without an activity level only the resting energy.
+ */
+export function workedOut(body: Body, activity: ActivityLevel | null, goal: GoalType, today: string): WorkedOut {
+  const { gender, weight, height } = body;
+  const out: WorkedOut = {};
+  if (weightOk(weight)) out.protein = Math.round(PROTEIN_PER_KG * weight);
+  const age = ageOn(body.birth_date, today);
+  if ((gender !== "male" && gender !== "female") || age === undefined || age < MIN_AGE || age >= MAX_AGE || !weightOk(weight) || !heightOk(height)) return out;
+  const resting = 10 * weight + 6.25 * height - 5 * age + (gender === "male" ? 5 : -161);
+  out.resting = Math.round(resting);
+  const factor = ACTIVITY.find((a) => a.key === activity)?.factor;
+  if (factor) out.kcal = Math.round((resting * factor * (100 + goalPercent(goal))) / 100 / 10) * 10;
+  return out;
+}
+
+/** The user's own goals, else the worked-out ones. Null when there is neither. */
+export function dailyGoals(own: { kcal_goal: number | null; protein_goal: number | null; activity: ActivityLevel | null }, body: Body, goal: GoalType, today: string) {
+  // Nothing is worked out before the user has said how active they are.
+  const made = own.activity ? workedOut(body, own.activity, goal, today) : {};
+  return { kcal: own.kcal_goal ?? made.kcal ?? null, protein: own.protein_goal ?? made.protein ?? null };
+}

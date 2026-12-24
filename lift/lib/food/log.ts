@@ -18,6 +18,9 @@ export type MealInput = Omit<MealRow, "id" | "photo_path" | "updated_at" | "dele
 export type UserFoodInput = Omit<UserFoodRow, "id" | "updated_at" | "deleted_at"> & { id?: string };
 export type FoodSettings = Omit<FoodSettingsRow, "id" | "updated_at">;
 
+/** meta key: the user closed the first-time setup without finishing it. */
+export const FOOD_SETUP_CLOSED_KEY = "food:setup_closed";
+
 /** The settings before the user has saved any. */
 export const DEFAULT_FOOD_SETTINGS: FoodSettings = {
   activity: null,

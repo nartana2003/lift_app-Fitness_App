@@ -19,13 +19,19 @@ const FILE: FoodFile = {
 const loadFoods = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/food/load", () => ({ loadFoods }));
 const loadProfile = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/profile", () => ({ loadProfile, emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }) }));
+vi.mock("@/lib/profile", () => ({
+  loadProfileStatus: async () => ({ profile: await loadProfile(), reliable: true }),
+  saveProfile: vi.fn(async () => true),
+  emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }),
+}));
 
 const today = dayKey(new Date());
 const yesterday = lastDays(today)[5];
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
+  // The first-time setup has its own tests (FoodGoals.test.tsx).
+  await db.meta.put({ key: "food:setup_closed", value: true });
   loadFoods.mockReset();
   loadFoods.mockResolvedValue(FILE);
   loadProfile.mockReset();
@@ -100,6 +106,16 @@ describe("Food day", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value } });
       expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     }
+  });
+
+  it("reads a thousands comma in the amount as thousands", async () => {
+    show();
+    click("Log food");
+    await search("tofu");
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "1,000" } });
+    click("Done");
+    expect(screen.getByText(/1000 g/)).toBeInTheDocument();
   });
 
   it("asks before throwing away an unlogged meal", async () => {
@@ -218,7 +234,7 @@ describe("Food day", () => {
     show();
     click("Log food");
     await search("dal");
-    fireEvent.click(await screen.findByRole("button", { name: /My dal/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^My dal/ }));
     click("Log it");
     await waitFor(async () => expect(await stored()).toHaveLength(1));
     expect((await stored())[0]).toMatchObject({ source: "saved", ingredients: [{ grams: 100 }] });
