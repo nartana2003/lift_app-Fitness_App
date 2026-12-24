@@ -52,6 +52,8 @@ When setting it up:
 # Calorie Counter
 - Like Cal AI with text and voice
 -Great UI probs a tab in Lift app
+- Plan and mockup pictures: `docs/calorie-tracker/plan.md`. Read it first. It covers how the AI works, the food databases, the maths, goals and every screen decision
+- Not approved for building yet
 
 # Some Observability 
 -Add some obseravbility to make this 
