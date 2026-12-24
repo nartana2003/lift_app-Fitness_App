@@ -18,10 +18,18 @@ beforeEach(async () => {
 });
 
 describe("TabBar", () => {
-  it("shows Home, Exercises, Coach, Progress, Profile in that order", () => {
+  it("shows Home, Food, Exercises, Coach, Progress, Profile in that order", () => {
     render(<TabBar />);
-    expect(labels()).toEqual(["Home", "Exercises", "Coach", "Progress", "Profile"]);
+    expect(labels()).toEqual(["Home", "Food", "Exercises", "Coach", "Progress", "Profile"]);
     expect(screen.getByRole("link", { name: "Coach, beta" })).toHaveAttribute("href", "/coach");
+  });
+
+  it("links Food to /food and marks only it active there", () => {
+    path = "/food";
+    render(<TabBar />);
+    expect(screen.getByRole("link", { name: "Food" })).toHaveAttribute("href", "/food");
+    expect(screen.getByRole("link", { name: "Food" })).toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: "Home" })).not.toHaveClass("font-semibold");
   });
 
   it("shows the Beta badge on Coach only, keeping the accessible name Coach, beta", () => {
@@ -55,7 +63,7 @@ describe("TabBar", () => {
     await db.active.put({ key: "active", id: "w1", started_at: new Date().toISOString(), routine_id: null, name: null, exercises: [] });
     render(<TabBar />);
     await new Promise((r) => setTimeout(r, 50));
-    expect(labels()).toEqual(["Home", "Exercises", "Coach", "Progress", "Profile"]);
+    expect(labels()).toEqual(["Home", "Food", "Exercises", "Coach", "Progress", "Profile"]);
   });
 
   it("is fixed to the bottom of the screen on its own layer", () => {

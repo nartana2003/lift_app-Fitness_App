@@ -63,6 +63,12 @@ export async function mealsOn(date: string): Promise<MealRow[]> {
   return rows.filter((m) => !m.deleted_at).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
 }
 
+/** The meals of the days from `from` to `to` (YYYY-MM-DD, both counted), oldest first. */
+export async function mealsBetween(from: string, to: string): Promise<MealRow[]> {
+  const rows = await db.meals.where("date").between(from, to, true, true).toArray();
+  return rows.filter((m) => !m.deleted_at).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+}
+
 /** Saves one of the user's own foods. Saving one that was deleted brings it back (undo). */
 export async function saveUserFood(input: UserFoodInput, now = new Date()): Promise<UserFoodRow> {
   let row!: UserFoodRow;

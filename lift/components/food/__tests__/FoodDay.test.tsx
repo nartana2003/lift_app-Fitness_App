@@ -1,0 +1,272 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
+import { FoodDay } from "@/components/food/FoodDay";
+import { lastDays } from "@/lib/food/day";
+import { saveMeal, saveUserFood } from "@/lib/food/log";
+import type { FoodFile } from "@/lib/food/types";
+import { db, FOOD_SETTINGS_ID, type MealIngredient } from "@/lib/offline/db";
+import { dayKey } from "@/lib/planner";
+
+const FILE: FoodFile = {
+  attribution: ["Contains data from a test source: https://example.org/licence"],
+  foods: [
+    { id: "afcd:tofu", name: "Tofu, firm", per100: { kcal: 144, protein: 15, carbs: 2, fat: 8, iron: 2.66 } },
+    { id: "afcd:rice", name: "Rice, white, boiled", per100: { kcal: 130, protein: 3, carbs: 28, fat: 0 }, units: { cup: 158 } },
+  ],
+};
+const loadFoods = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/food/load", () => ({ loadFoods }));
+const loadProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/profile", () => ({ loadProfile, emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }) }));
+
+const today = dayKey(new Date());
+const yesterday = lastDays(today)[5];
+
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()));
+  loadFoods.mockReset();
+  loadFoods.mockResolvedValue(FILE);
+  loadProfile.mockReset();
+  loadProfile.mockResolvedValue({ gender: "", birth_date: "" });
+});
+
+const show = () =>
+  render(
+    <>
+      <FoodDay />
+      <ConfirmDialogHost />
+    </>,
+  );
+
+const dialog = (name: string) => screen.getByRole("dialog", { name });
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const stored = async () => (await db.meals.toArray()).filter((m) => !m.deleted_at);
+
+const tofu: MealIngredient = { food_id: "afcd:tofu", name: "Tofu, firm", grams: 200, unit: "g", amount: 200, rough: false, per100: FILE.foods[0].per100 };
+const seed = (date = today, name = "Tofu lunch") =>
+  saveMeal({ date, eaten_at: new Date(`${date}T12:00:00`).toISOString(), name, serves: 1, source: "search", ingredients: [tofu] });
+
+async function search(text: string) {
+  fireEvent.change(await screen.findByRole("searchbox", { name: "Search foods" }), { target: { value: text } });
+}
+
+describe("Food day", () => {
+  it("shows the empty day with only the tiles that work, and no targets without goals", async () => {
+    show();
+    expect(await screen.findByText("Log your first meal")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Food database" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Say it|Photo|Barcode/ })).toBeNull();
+    expect(screen.getByText("Calories eaten")).toBeInTheDocument();
+    expect(screen.queryByText("Calories left")).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(7);
+  });
+
+  it("searches, picks a unit, checks and logs, storing nothing before Log it", async () => {
+    show();
+    click("Log food");
+    await search("rice");
+    fireEvent.click(await screen.findByRole("button", { name: /Rice, white, boiled/ }));
+    click("Cup");
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "1.5" } });
+    click("Done");
+    expect(dialog("Check and log")).toBeInTheDocument();
+    expect(screen.getByText(/1.5 cups/)).toBeInTheDocument();
+    click("More serves");
+    expect(await stored()).toHaveLength(0);
+    const log = screen.getByRole("button", { name: "Log it" });
+    fireEvent.click(log);
+    fireEvent.click(log);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const meals = await stored();
+    expect(meals).toHaveLength(1);
+    expect(meals[0]).toMatchObject({ date: today, name: "Rice, white, boiled", serves: 1.5, source: "search" });
+    expect(meals[0].ingredients[0]).toMatchObject({ grams: 237, unit: "cup", amount: 1.5 });
+    // 2.37 x 130 x 1.5
+    expect((await screen.findAllByText("462")).length).toBeGreaterThan(0);
+    // Iron is not listed for rice: never shown as zero.
+    click("Vitamins and minerals");
+    const vitamins = dialog("Vitamins and minerals");
+    expect(within(vitamins).getAllByText("Not listed")).toHaveLength(13);
+  });
+
+  it("refuses an amount that is not above zero", async () => {
+    show();
+    click("Log food");
+    await search("tofu");
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
+    for (const value of ["", "0", "abc"]) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value } });
+      expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    }
+  });
+
+  it("asks before throwing away an unlogged meal", async () => {
+    show();
+    click("Log food");
+    await search("tofu");
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
+    click("Done");
+    click("Back");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    expect(dialog("Check and log")).toBeInTheDocument();
+    click("Back");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await stored()).toHaveLength(0);
+  });
+
+  it("edits a logged meal: change an amount, add a food, remove it and save over the same meal", async () => {
+    const meal = await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "300" } });
+    click("Done");
+    click("Add more");
+    await search("rice");
+    fireEvent.click(await screen.findByRole("button", { name: /Rice, white, boiled/ }));
+    click("Done");
+    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Rice, white/ }));
+    click("Remove ingredient");
+    click("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const meals = await stored();
+    expect(meals).toHaveLength(1);
+    expect(meals[0]).toMatchObject({ id: meal.id, name: "Tofu lunch" });
+    expect(meals[0].ingredients.map((i) => i.grams)).toEqual([300]);
+  });
+
+  it("cannot save a meal with no ingredients", async () => {
+    await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
+    click("Remove ingredient");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Log again" })).toBeDisabled();
+  });
+
+  it("deletes only after confirming, keeping the row marked for sync", async () => {
+    const meal = await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    click("Delete");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await db.meals.get(meal.id))?.deleted_at).toBeTruthy();
+    // It was the only meal, so this is the first-meal state again.
+    expect(await screen.findByText("Log your first meal")).toBeInTheDocument();
+  });
+
+  it("Log again from a past day adds a new meal today and leaves the old one", async () => {
+    const meal = await seed(yesterday);
+    show();
+    const days = within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
+    fireEvent.click(days[5]);
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    click("Log again");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const meals = await stored();
+    expect(meals.map((m) => m.date).sort()).toEqual([yesterday, today]);
+    expect(meals.find((m) => m.id === meal.id)?.date).toBe(yesterday);
+    expect(days[6]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("logs to a past day, and offers the usual meal there", async () => {
+    await seed(lastDays(today)[3]);
+    await seed(lastDays(today)[4]);
+    show();
+    fireEvent.click(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")[5]);
+    fireEvent.click(await screen.findByRole("button", { name: "Add usual meal" }));
+    expect(await stored()).toHaveLength(2);
+    click("Log it");
+    await waitFor(async () => expect((await stored()).filter((m) => m.date === yesterday)).toHaveLength(1));
+  });
+
+  it("shows calories and protein left from stored goals, counts supplements and saves no settings", async () => {
+    await db.food_settings.put({
+      id: FOOD_SETTINGS_ID,
+      activity: null,
+      kcal_goal: 2000,
+      protein_goal: 120,
+      tracked: ["iron"],
+      supplements: [],
+      supplement_log: [{ id: "s", name: "Iron tablet", nutrients: { iron: 5 }, from: "2000-01-01", until: null }],
+      diet: "anything",
+      never_suggest: [],
+      updated_at: new Date().toISOString(),
+    });
+    await seed();
+    show();
+    expect(await screen.findByText("1,712")).toBeInTheDocument();
+    expect(screen.getByText("Calories left")).toBeInTheDocument();
+    expect(screen.getByText("Protein left")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Calories left"));
+    expect(screen.getByText("Calories eaten")).toBeInTheDocument();
+    click("Vitamins and minerals");
+    // 200 g of tofu (5.32 mg) and the 5 mg tablet; only the tracked one is listed.
+    const vitamins = dialog("Vitamins and minerals");
+    expect(within(vitamins).getByText("10")).toBeInTheDocument();
+    expect(within(vitamins).getAllByRole("listitem")).toHaveLength(1);
+    expect(await db.outbox.toArray()).toHaveLength(1);
+  });
+
+  it("searches the user's own foods and logs one serve of a saved dish", async () => {
+    await saveUserFood({ kind: "dish", name: "My dal", serves: 2, ingredients: [tofu], per100: null, units: null });
+    show();
+    click("Log food");
+    await search("dal");
+    fireEvent.click(await screen.findByRole("button", { name: /My dal/ }));
+    click("Log it");
+    await waitFor(async () => expect(await stored()).toHaveLength(1));
+    expect((await stored())[0]).toMatchObject({ source: "saved", ingredients: [{ grams: 100 }] });
+  });
+
+  it("credits the food data", async () => {
+    show();
+    click("Log food");
+    await screen.findByRole("searchbox");
+    await waitFor(() => expect(loadFoods).toHaveBeenCalled());
+    click("About the food data");
+    expect(await screen.findByRole("link", { name: "https://example.org/licence" })).toBeInTheDocument();
+    click("Back");
+    expect(dialog("Food database")).toBeInTheDocument();
+  });
+
+  it("says when the database cannot load and tries again", async () => {
+    loadFoods.mockResolvedValueOnce(null);
+    show();
+    click("Log food");
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
+    click("Try again");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await search("tofu");
+    expect(await screen.findByRole("button", { name: /Tofu, firm/ })).toBeInTheDocument();
+  });
+});
+
+describe("vitamin targets", () => {
+  it("shows each against the target for the profile's age and sex", async () => {
+    loadProfile.mockResolvedValue({ gender: "female", birth_date: "2000-01-01" });
+    await seed();
+    show();
+    await screen.findByRole("button", { name: /Tofu lunch/ });
+    click("Vitamins and minerals");
+    const vitamins = dialog("Vitamins and minerals");
+    // 200 g of tofu at 2.66 mg per 100 g, against 18 mg.
+    await waitFor(() => expect(vitamins).toHaveTextContent("Iron5.3 / 18 mg"));
+    expect(within(vitamins).queryByRole("link")).toBeNull();
+  });
+
+  it("asks for sex and birth date instead of guessing", async () => {
+    await seed();
+    show();
+    await screen.findByRole("button", { name: /Tofu lunch/ });
+    click("Vitamins and minerals");
+    const vitamins = dialog("Vitamins and minerals");
+    expect(within(vitamins).getByRole("link", { name: "Add your sex and birth date in Profile" })).toHaveAttribute("href", "/profile");
+    expect(vitamins).not.toHaveTextContent("/ 18 mg");
+  });
+});

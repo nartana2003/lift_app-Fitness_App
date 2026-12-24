@@ -43,6 +43,16 @@ const DumbbellIcon = ({ active }: IconProps) =>
     active,
   );
 
+/** Food: an apple, filled when selected. */
+const AppleIcon = ({ active }: IconProps) =>
+  svg(
+    <>
+      <path d="M12 7.5c-1.2-.9-2.6-1.2-4-.9-2.6.5-4 2.8-3.5 6.2.5 3.6 2.8 7.7 5 7.7.9 0 1.6-.6 2.5-.6s1.6.6 2.5.6c2.2 0 4.5-4.1 5-7.7.5-3.4-.9-5.7-3.5-6.2-1.4-.3-2.8 0-4 .9Z" fill={active ? "currentColor" : "none"} />
+      <path d="M12 7.5c0-2.3 1.2-3.8 3-4.3" />
+    </>,
+    active,
+  );
+
 const TrendIcon = ({ active }: IconProps) =>
   svg(
     <>
@@ -75,6 +85,7 @@ const ProfileIcon = ({ active }: IconProps) =>
 
 const TABS: { href: string; label: string; Icon: (p: IconProps) => React.ReactElement; beta?: boolean }[] = [
   { href: "/", label: "Home", Icon: HomeIcon },
+  { href: "/food", label: "Food", Icon: AppleIcon },
   { href: "/exercises", label: "Exercises", Icon: DumbbellIcon },
   { href: "/coach", label: "Coach", Icon: CoachIcon, beta: true },
   { href: "/progress", label: "Progress", Icon: TrendIcon },
