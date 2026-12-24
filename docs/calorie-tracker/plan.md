@@ -5,6 +5,23 @@ Status: mockup being reviewed, not approved for building. Do not write app code 
 - Pictures of every screen: `screens-1.png` and `screens-2.png` in this folder
 - Tap-through version: https://claude.ai/artifact/CX9TktCk67PwN1K8zoKME2 (private to its owner)
 
+## Decided on 2026-12-24
+
+These win over anything else in this file or in the pictures.
+
+- **Users:** the owner and a few friends. Each account has its own goals, diet and supplements. AI use is limited per account.
+- **Meal photos:** kept and synced. Shrink before upload and keep private to the account.
+- **Voice:** "Say it" opens a text box and the user taps the iPhone keyboard's mic. No transcription service and no Listening screen for now.
+- **Supplements:** daily supplements are set once and count every day. Vitamin D is not added to the 13.
+- **Common gaps from USDA:** store a small set of USDA foods on the phone with the Australian file, so they work offline. A name search of Release 3 on 2026-12-24 found no roti or chapati, black beans, refried beans, paneer, toor or urad dal, or cooked dal or burrito dishes. USDA has roti and a generic dal. The others have not been checked there.
+- **Home-cooked dishes:** describe the ingredients and number of serves once, save it, then log a serve in one tap.
+- **Targets:** Mifflin-St Jeor, activity factor 1.2 to 1.725, protein 1.6 g per kg, calories +10% to build muscle or -15% to lose fat. The user can override.
+- **Caloric intake measurement:** stays manual. Food logs do not fill it.
+- **Tab bar:** six tabs, as in the pictures.
+- **Diet:** a preference (anything, vegetarian, vegan, pescatarian) and a "never suggest" list. It affects targets and suggestions, never what can be logged. The owner eats everything.
+- **Reminders and "what can I eat now":** built after basic logging. At most one message a day, about protein and two or three chosen nutrients. Check that dinner is logged before calling something low. Suggest from the user's own foods first, then a short list per nutrient.
+- **New screens:** mock up and approve before building screen code: first-time setup, Edit goal, editing a logged meal, supplements, diet, photo errors and an empty day.
+
 ## What it is
 
 Food logging inside Lift, mainly by voice and photo, so nothing has to be typed by hand. It covers calories, macros, and vitamins and minerals such as iron, B12, copper and zinc.
@@ -79,14 +96,12 @@ A missing value is stored as missing, never as zero. Packaged foods often have n
 ## Suggested order
 
 1. Food database import and lookup, the maths, and the data tables, with unit tests.
-2. Food tab, Food database, edit ingredient, manual add, goals.
-3. Photo and voice, Check and log, Fix it.
-4. Vitamins and minerals, choosing what to track, Progress.
+2. Food tab, typed logging, Food database, edit ingredient, manual add, saved dishes, goals, supplements, vitamins and minerals.
+3. Photo, Check and log, Fix it.
+4. Progress and choosing what to track.
 5. Barcode.
+6. Diet preferences, reminders and food suggestions.
 
 ## Still to decide
 
-- Track supplements? If so, should vitamin D be added? It was left out of the 13.
-- Which transcription service to use for voice.
-- Activity factors and the protein target.
-- The tab bar now has six tabs, which is snug on a small iPhone. If it feels crowded, move Profile to an icon at the top of Home.
+- Confirm the Australian database licence terms for Release 3, and what Open Food Facts' licence requires, before importing.
