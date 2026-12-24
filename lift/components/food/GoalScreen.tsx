@@ -5,12 +5,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { fmtValue, typedNumber } from "@/lib/food/day";
-import { ACTIVITY, goalPercent, heightOk, MAX_AGE, MIN_AGE, weightOk, workedOut, type Body } from "@/lib/food/goals";
+import { ACTIVITY, ACTIVITY_DAYS, activityFromWorkouts, goalPercent, heightOk, MAX_AGE, MIN_AGE, weightOk, workedOut, type Body } from "@/lib/food/goals";
 import { saveFoodSettings, type FoodSettings } from "@/lib/food/log";
 import { ageOn } from "@/lib/food/targets";
 import { GOAL_LABELS, type GoalType } from "@/lib/goals";
 import { latestMeasurement, saveMeasurement } from "@/lib/measurements";
-import type { ActivityLevel } from "@/lib/offline/db";
+import { db, type ActivityLevel } from "@/lib/offline/db";
 import { emptyProfile, loadProfileStatus, saveProfile, type Gender, type Profile } from "@/lib/profile";
 import { useSettings } from "@/lib/settings";
 import { fromDisplay } from "@/lib/units";
@@ -86,7 +86,13 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
   const { unit } = useSettings();
   // Null: not picked here, so the stored one stands.
   const [picked, setActivity] = useState<ActivityLevel | null>(null);
-  const activity = picked ?? settings.activity ?? "light";
+  const suggested = useLiveQuery(async () => {
+    const since = new Date(Date.now() - ACTIVITY_DAYS * 864e5).toISOString();
+    const recent = await db.workouts.where("started_at").above(since).toArray();
+    const first = await db.workouts.orderBy("started_at").first();
+    return activityFromWorkouts(recent.filter((w) => w.ended_at).map((w) => w.started_at), first?.started_at);
+  });
+  const activity = picked ?? settings.activity ?? suggested?.level ?? "light";
   const [choosing, setChoosing] = useState(false);
   const [weight, setWeight] = useState("");
   const [height, setHeight] = useState("");
@@ -177,7 +183,7 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
   }
 
   const chips = (
-    <div role="group" aria-label="Activity outside the gym" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Activity level" className="flex flex-wrap gap-2">
       {ACTIVITY.map((a) => (
         <button
           key={a.key}
@@ -233,6 +239,17 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
     </div>
   );
 
+  const suggestion = suggested && (
+    <p className="text-sm text-muted">
+      {suggested.level === activity ? "From your workouts" : `Your workouts suggest ${ACTIVITY.find((a) => a.key === suggested.level)!.label}`}: about {suggested.perWeek} a week.
+      {suggested.level !== activity && (
+        <button type="button" className="ml-2 min-h-11 font-semibold text-text underline" onClick={() => setActivity(suggested.level)}>
+          Use this
+        </button>
+      )}
+    </p>
+  );
+
   const row = "flex items-center justify-between gap-3 py-3";
 
   return (
@@ -247,8 +264,9 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
     >
       {setup && (
         <>
-          <h3 className="font-bold">How active are you outside the gym?</h3>
+          <h3 className="font-bold">How active are you?</h3>
           {chips}
+          {suggestion}
         </>
       )}
       {asks}
@@ -273,6 +291,7 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
               <b>x {chosen.factor}</b>
             </button>
             {choosing && <div className="pb-3">{chips}</div>}
+            {suggestion && <div className="pb-2">{suggestion}</div>}
           </div>
           <div className={row}>
             <span>

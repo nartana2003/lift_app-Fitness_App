@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, UserFoodRow } from "../../offline/db";
 import { describeAmount, manualFood, savedAs, typedNumber } from "../day";
-import { dailyGoals, goalPercent, workedOut, type Body } from "../goals";
+import { activityFromWorkouts, dailyGoals, goalPercent, workedOut, type Body } from "../goals";
 
 const TODAY = "2026-12-24";
 const man: Body = { gender: "male", birth_date: "1996-01-01", weight: 70, height: 175 };
@@ -79,5 +79,25 @@ describe("finding a meal in Saved foods", () => {
     expect(savedAs([dish], { name: "Fried rice", ingredients: [{ ...rice, grams: 150 }] })).toBeUndefined();
     expect(savedAs([dish], { name: "Rice", ingredients: [rice] })).toBeUndefined();
     expect(savedAs([{ ...dish, ingredients: null }], { name: "Fried rice", ingredients: [rice] })).toBeUndefined();
+  });
+});
+
+describe("activity level from logged workouts", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * 864e5).toISOString();
+  const every = (count: number) => Array.from({ length: count }, (_, i) => ago((i * 28) / count + 0.5));
+
+  it("follows the weekly average over four weeks", () => {
+    const old = ago(200);
+    expect(activityFromWorkouts(every(2), old, now)).toEqual({ level: "sedentary", perWeek: 1 });
+    expect(activityFromWorkouts(every(8), old, now)).toEqual({ level: "light", perWeek: 2 });
+    expect(activityFromWorkouts(every(16), old, now)).toEqual({ level: "moderate", perWeek: 4 });
+    expect(activityFromWorkouts(every(24), old, now)).toEqual({ level: "very_active", perWeek: 6 });
+  });
+
+  it("averages a new user over the weeks they have, and says nothing without recent workouts", () => {
+    expect(activityFromWorkouts([ago(1), ago(3), ago(5), ago(6)], ago(6), now)).toEqual({ level: "moderate", perWeek: 4 });
+    expect(activityFromWorkouts([], ago(200), now)).toBeUndefined();
+    expect(activityFromWorkouts([ago(40)], ago(200), now)).toBeUndefined();
   });
 });

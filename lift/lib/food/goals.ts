@@ -12,6 +12,23 @@ export const ACTIVITY: readonly { key: ActivityLevel; label: string; factor: num
   { key: "very_active", label: "Very active", factor: 1.725 },
 ];
 
+/** How far back workouts count towards the activity level. */
+export const ACTIVITY_DAYS = 28;
+
+/**
+ * The activity level the logged workouts suggest, from the average a week over the
+ * last four weeks (fewer for a newer user). Undefined with no recent workout.
+ */
+export function activityFromWorkouts(startedAt: readonly string[], firstStartedAt: string | undefined, now = new Date()): { level: ActivityLevel; perWeek: number } | undefined {
+  const day = 864e5;
+  const recent = startedAt.filter((s) => Date.parse(s) > now.getTime() - ACTIVITY_DAYS * day).length;
+  if (!recent) return undefined;
+  const age = firstStartedAt ? (now.getTime() - Date.parse(firstStartedAt)) / day : ACTIVITY_DAYS;
+  const perWeek = recent / (Math.min(ACTIVITY_DAYS, Math.max(7, age)) / 7);
+  const level: ActivityLevel = perWeek < 1 ? "sedentary" : perWeek < 3 ? "light" : perWeek < 5.5 ? "moderate" : "very_active";
+  return { level, perWeek: Math.max(1, Math.round(perWeek)) };
+}
+
 export const PROTEIN_PER_KG = 1.6;
 /** The formula is for adults: younger users type their own calories. */
 export const MIN_AGE = 18;

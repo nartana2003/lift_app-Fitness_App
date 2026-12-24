@@ -141,6 +141,21 @@ describe("first-time setup", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
+  it("picks the activity level from recent workouts and lets it be changed", async () => {
+    await measure();
+    await db.workouts.bulkPut(
+      [1, 3, 5, 6].map((d) => ({ id: `wk${d}`, started_at: new Date(Date.now() - d * 864e5).toISOString(), ended_at: new Date().toISOString(), notes: null, routine_id: null })),
+    );
+    show();
+    await screen.findByText(/From your workouts: about 4 a week/);
+    expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute("aria-pressed", "true");
+    click("Lightly active");
+    click("Use this");
+    click("Start logging");
+    await gone();
+    expect(await settings()).toMatchObject({ activity: "moderate" });
+  });
+
   it("does not come back once closed, and writes no settings", async () => {
     const first = show();
     await screen.findByRole("dialog", { name: "Set up Food" });
