@@ -9,7 +9,7 @@ import { applySet, cardioSetPrs, e1rm, isVolumePr, setPrs, type AnyPrType, type 
 import { cardioMinutes, elapsedSec, isCardio, minutesText, MAX_DISTANCE_KM, MAX_DURATION_SEC, pace } from "./cardio";
 import { repRangeFrom } from "./routines";
 import { getSettings } from "./settings";
-import { NEXT_TARGETS_KEY, clearNextTargets, nextTargetFor } from "./nextTarget";
+import { clearNextTargets, nextTargetFor, nextTargetMap } from "./nextTarget";
 
 const KEY = "active";
 
@@ -47,10 +47,10 @@ async function exerciseFromHistory(exerciseId: string, targetSets?: number, targ
   // time would make the stopwatch carry on from it.
   // A routine's target is minutes, shown as the time box's placeholder, never pre-logged.
   if (await cardioExercise(exerciseId)) return { id: uuid(), exercise_id: exerciseId, sets: [blankSet()], ...(targetReps ? { target_reps: minutesText(cardioMinutes(targetReps)) } : {}) };
-  const [last, stored, { suggestions }] = await Promise.all([lastSession(exerciseId), db.meta.get(NEXT_TARGETS_KEY), getSettings()]);
+  const [last, stored, { suggestions }] = await Promise.all([lastSession(exerciseId), nextTargetMap(), getSettings()]);
   const work = last?.sets.filter((s) => !s.is_warmup) ?? [];
   // With workout suggestions off, a target set earlier does not fill the workout either.
-  const next = !suggestions ? null : nextTargetFor(stored?.value, exerciseId, last?.workout.ended_at ?? last?.workout.started_at);
+  const next = !suggestions ? null : nextTargetFor(stored, exerciseId, last?.workout.ended_at ?? last?.workout.started_at);
   // A routine's set count still wins: the target only gives the weight and reps.
   const n = targetSets ?? next?.sets ?? (work.length || 3);
   const sets: ActiveSet[] = Array.from({ length: n }, (_, i) => {
@@ -330,7 +330,7 @@ export async function finishWorkout(notes?: string): Promise<string | null> {
 
   // The workout and its outbox entries commit together, so a pull running at
   // the same time can never delete a finished workout that is not queued yet.
-  await db.transaction("rw", [db.workouts, db.workout_exercises, db.sets, db.active, db.outbox, db.meta], async () => {
+  await db.transaction("rw", [db.workouts, db.workout_exercises, db.sets, db.active, db.outbox, db.meta, db.next_targets], async () => {
     if (wes.length) {
       await db.workouts.put(workout);
       await db.workout_exercises.bulkPut(wes);

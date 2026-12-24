@@ -1,14 +1,16 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db } from "../offline/db";
+import { db, LEGACY_NEXT_TARGETS_KEY } from "../offline/db";
 import { ACCOUNT_META_KEYS } from "../offline/owner";
-import { NEXT_TARGETS_KEY, clearNextTargets, nextTargetFor, setNextTarget, undoNextTarget } from "../nextTarget";
+import { clearNextTargets, nextTargetFor, nextTargetMap, setNextTarget, undoNextTarget } from "../nextTarget";
 import { addExercises, finishWorkout, getActive, startWorkout, toggleSetDone, updateSet } from "../workout";
 
 const SQUAT = "Barbell_Squat";
 const DL = "Deadlift";
 const T = { sets: 3, reps: 8, weight: 55, reason: "r" };
-const stored = async () => (await db.meta.get(NEXT_TARGETS_KEY))?.value as Record<string, { set_at: string }> | undefined;
+const stored = async () => (await nextTargetMap()) as Record<string, { set_at: string }>;
+/** Stores `target` for the lift as-is, as a bad row from an older app or a corrupt store would be. */
+const putRaw = (exerciseId: string, target: unknown) => db.next_targets.put({ exercise_id: exerciseId, target: target as never, updated_at: new Date().toISOString() });
 const prefill = async () => (await getActive())!.exercises.map((e) => [e.exercise_id, e.sets.map((s) => [s.weight, s.reps])]);
 const later = () => new Date(Date.now() + 5000);
 
@@ -173,32 +175,39 @@ describe("bad stored values", () => {
       [],
     ];
     for (const bad of bads) {
-      await db.meta.put({ key: NEXT_TARGETS_KEY, value: { [SQUAT]: bad } });
+      await putRaw(SQUAT, bad);
       await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
       const sets = ((await prefill())[0] as [string, unknown[]])[1];
       expect(sets, JSON.stringify(bad)).toEqual([[60, 10]]);
     }
   });
 
-  it("a map that is an array, a string or null is ignored by the workout and by Use", async () => {
+  it("a stored target that is an array, a string, null (cleared) or a number is ignored by the workout and replaced by Use", async () => {
     for (const v of [[], "x", null, 5]) {
-      await db.meta.put({ key: NEXT_TARGETS_KEY, value: v });
+      await putRaw(SQUAT, v);
       await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
       expect(((await prefill())[0] as [string, unknown[]])[1]).toHaveLength(3);
       await setNextTarget(SQUAT, T);
       expect(Object.keys((await stored())!)).toEqual([SQUAT]);
+      expect(nextTargetFor(await stored(), SQUAT, undefined)).toMatchObject(T);
     }
   });
 
+  it("a meta value left by an older app is never read", async () => {
+    await db.meta.put({ key: LEGACY_NEXT_TARGETS_KEY, value: { [SQUAT]: { ...T, set_at: new Date().toISOString() } } });
+    await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
+    expect(((await prefill())[0] as [string, unknown[]])[1]).toEqual([["", ""], ["", ""], ["", ""]]);
+  });
+
   it("a target with fractional sets still gives a whole number of rows", async () => {
-    await db.meta.put({ key: NEXT_TARGETS_KEY, value: { [SQUAT]: { ...T, sets: 2.5, set_at: new Date().toISOString() } } });
+    await putRaw(SQUAT, { ...T, sets: 2.5, set_at: new Date().toISOString() });
     await startWorkout({ exercises: [{ exercise_id: SQUAT }] });
     const n = ((await prefill())[0] as [string, unknown[]])[1].length;
     expect(Number.isInteger(n)).toBe(true);
   });
 
   it("an absurd set count does not break starting the workout", async () => {
-    await db.meta.put({ key: NEXT_TARGETS_KEY, value: { [SQUAT]: { ...T, sets: 2 ** 32, set_at: new Date().toISOString() } } });
+    await putRaw(SQUAT, { ...T, sets: 2 ** 32, set_at: new Date().toISOString() });
     await expect(startWorkout({ exercises: [{ exercise_id: SQUAT }] })).resolves.toBeTruthy();
   });
 
@@ -213,7 +222,8 @@ describe("bad stored values", () => {
     }
     await setNextTarget("__proto__", T);
     expect(Object.getPrototypeOf(await stored())).toBe(Object.prototype);
-    await db.transaction("rw", db.meta, () => clearNextTargets(["__proto__"]));
+    expect(nextTargetFor(await stored(), "__proto__", undefined)).toMatchObject(T);
+    await clearNextTargets(["__proto__"]);
     expect(Object.keys((await stored())!)).toEqual([]);
   });
 });
@@ -240,6 +250,15 @@ describe("a routine whose set count differs", () => {
 
 describe("account data", () => {
   it("next_targets is wiped with the account's other meta", () => {
-    expect(ACCOUNT_META_KEYS).toContain(NEXT_TARGETS_KEY);
+    expect(ACCOUNT_META_KEYS).toContain(LEGACY_NEXT_TARGETS_KEY);
+  });
+
+  it("offline with no Supabase: Use, Undo and a logged workout all work and stay queued", async () => {
+    const a = await setNextTarget(SQUAT, T);
+    await undoNextTarget(SQUAT, a.set_at);
+    await setNextTarget(SQUAT, T, later());
+    await log([SQUAT]);
+    expect(await stored()).toEqual({});
+    expect((await db.outbox.toArray()).filter((o) => o.table === "next_targets")).toHaveLength(4);
   });
 });

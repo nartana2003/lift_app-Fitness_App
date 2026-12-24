@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { db } from "../offline/db";
+import { db, LEGACY_NEXT_TARGETS_KEY } from "../offline/db";
 import { deleteWorkout } from "../offline/sync";
 import { addExercises, addPlannedSets, discardWorkout, finishWorkout, getActive, isAdded, removeExercise, removeSet, startWorkout, swapExercise, toggleSetDone, updateSet } from "../workout";
 import { lastSession } from "../history";
 import { lastRepsTarget } from "../routines";
-import { NEXT_TARGETS_KEY, setNextTarget } from "../nextTarget";
+import { nextTargetMap, setNextTarget } from "../nextTarget";
 
 const SQUAT = "Barbell_Squat";
 
@@ -326,11 +326,25 @@ describe("a target set with Use on a summary", () => {
     await setNextTarget(SQUAT, { sets: 3, reps: 8, weight: 55, reason: "r" });
     await setNextTarget("Deadlift", { sets: 3, reps: 5, weight: 100, reason: "r" });
     await logSets([[55, 8]]);
-    expect(Object.keys((await db.meta.get(NEXT_TARGETS_KEY))!.value as object)).toEqual(["Deadlift"]);
+    expect(Object.keys(await nextTargetMap())).toEqual(["Deadlift"]);
     // A workout with nothing ticked logs nothing and keeps it.
     await startWorkout();
     await addExercises(["Deadlift"]);
     expect(await finishWorkout()).toBeNull();
-    expect(Object.keys((await db.meta.get(NEXT_TARGETS_KEY))!.value as object)).toEqual(["Deadlift"]);
+    expect(Object.keys(await nextTargetMap())).toEqual(["Deadlift"]);
+  });
+
+  it("the clear is queued with the workout, so the other devices stop using the target too", async () => {
+    await setNextTarget(SQUAT, { sets: 3, reps: 8, weight: 55, reason: "r" });
+    await db.outbox.clear();
+    await logSets([[55, 8]]);
+    const cleared = (await db.next_targets.get(SQUAT))!;
+    expect(cleared.target).toBeNull();
+    const queued = (await db.outbox.orderBy("seq").toArray()).map((o) => o.table);
+    expect(queued[0]).toBe("workouts");
+    expect(queued.filter((t) => t === "next_targets")).toHaveLength(1);
+    expect((await db.outbox.filter((o) => o.table === "next_targets").first())!.row).toEqual(cleared);
+    // The old meta key is never written again.
+    expect(await db.meta.get(LEGACY_NEXT_TARGETS_KEY)).toBeUndefined();
   });
 });

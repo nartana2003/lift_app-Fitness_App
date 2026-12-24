@@ -76,6 +76,7 @@ export const ACCOUNT_META_KEYS = [
   "plateau_dismissed",
   // Undo of the summaries' old "Use in routine"; no longer written, but older devices still have it.
   "stall_undo",
+  // Next workout targets before db version 9; now the next_targets table (cleared with the other tables).
   "next_targets",
   "summary_seen",
   "split",
@@ -117,6 +118,7 @@ async function clearPreviousAccount() {
     db.exercise_renames.clear(),
     db.exercise_media.clear(),
     db.catch_up_weeks.clear(),
+    db.next_targets.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -169,6 +171,7 @@ async function takeOver(uid: string): Promise<boolean> {
     db.exercise_renames,
     db.exercise_media,
     db.catch_up_weeks,
+    db.next_targets,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;

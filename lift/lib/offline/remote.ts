@@ -14,6 +14,7 @@ import type {
   ExerciseMediaRow,
   ExerciseRenameRow,
   MeasurementRow,
+  NextTargetRow,
   PlannedDayRow,
   RoutineExerciseRow,
   RoutineRow,
@@ -31,9 +32,13 @@ type Row = Record<string, unknown>;
  * - routines: `split_day_id` always explicit (absent = unassigned);
  * - exercise_renames: only its own columns, owned by the user, `name` null for a reset;
  * - exercise_media: only its own columns, owned by the user, unsafe fields sent as null;
- * - catch_up_weeks: only its own columns, owned by the user, the plan cleaned (cleanCatchUpData).
+ * - catch_up_weeks: only its own columns, owned by the user, the plan cleaned (cleanCatchUpData);
+ * - next_targets: only its own columns, owned by the user, `target` null for a clear (cleanNextTarget).
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
+  if (table === "next_targets") {
+    return { user_id: uid, exercise_id: row.exercise_id, target: cleanNextTarget(row.target), updated_at: row.updated_at };
+  }
   if (table === "catch_up_weeks") {
     return { user_id: uid, week: row.week, data: cleanCatchUpData(row.data), updated_at: row.updated_at };
   }
@@ -294,10 +299,10 @@ export function renameMap(rows: readonly ExerciseRenameRow[]): Record<string, st
 
 /**
  * Tables with one row per key (no `id` column), merged by change time and
- * never deleted: exercise_renames (0006) and exercise_media (0007), keyed by
- * exercise id, and catch_up_weeks (0009), keyed by week.
+ * never deleted: exercise_renames (0006), exercise_media (0007) and
+ * next_targets (0012), keyed by exercise id, and catch_up_weeks (0009), keyed by week.
  */
-export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media", "catch_up_weeks"];
+export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media", "catch_up_weeks", "next_targets"];
 export const isPerExercise = (table: unknown): boolean => (PER_EXERCISE_TABLES as readonly unknown[]).includes(table);
 /** The key column of a per-key table (isPerExercise). */
 export const perKeyColumn = (table: unknown): "week" | "exercise_id" => (table === "catch_up_weeks" ? "week" : "exercise_id");
@@ -472,6 +477,64 @@ export function catchUpWeekFromRemote(r: Row): CatchUpWeekRow | null {
   const updated_at = isoTime(r.updated_at);
   if (!week || !updated_at) return null;
   return { week, data: cleanCatchUpData(r.data), updated_at };
+}
+
+// ---------- Next workout targets ----------
+
+/** A stored set count above this is not a real target. */
+const MAX_TARGET_SETS = 20;
+const atLeast = (v: unknown, min: number) => typeof v === "number" && Number.isFinite(v) && v >= min;
+
+/**
+ * A next workout target (lib/nextTarget.ts) with only the fields the app uses, or
+ * null when it is malformed: whole sets from 1 to 20, reps of at least 1, a weight
+ * of at least 0, a reason, and the time Use was tapped (kept exactly as stored).
+ */
+export function cleanNextTarget(v: unknown): NonNullable<NextTargetRow["target"]> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const t = v as Row;
+  const sets = t.sets as number;
+  if (!(Number.isInteger(sets) && sets >= 1 && sets <= MAX_TARGET_SETS) || !atLeast(t.reps, 1) || !atLeast(t.weight, 0) || typeof t.reason !== "string" || typeof t.set_at !== "string") return null;
+  return {
+    sets,
+    reps: t.reps as number,
+    weight: t.weight as number,
+    // The app writes short reasons; the cap keeps an odd stored one under the table's 8192 byte limit.
+    reason: t.reason.slice(0, 500),
+    ...(t.held === true ? { held: true } : {}),
+    ...(t.timeOff === true ? { timeOff: true } : {}),
+    set_at: t.set_at,
+  };
+}
+
+/**
+ * Server next_targets row to the local shape (target null = cleared), or null when
+ * unusable. A malformed target, or one whose Use time is not a time, is ignored,
+ * never taken as a clear.
+ */
+export function nextTargetFromRemote(r: Row): NextTargetRow | null {
+  const exercise_id = str(r.exercise_id);
+  const updated_at = isoTime(r.updated_at);
+  if (!exercise_id || !updated_at) return null;
+  if (r.target === null || r.target === undefined) return { exercise_id, target: null, updated_at };
+  const target = cleanNextTarget(r.target);
+  return target && isoTime(target.set_at) ? { exercise_id, target, updated_at } : null;
+}
+
+/**
+ * Rows for the targets the app kept in meta ("next_targets": exercise id -> target)
+ * before db version 9, read once by the Dexie upgrade. Each keeps the time Use was
+ * tapped as its change time; malformed entries are dropped.
+ */
+export function legacyNextTargets(value: unknown): NextTargetRow[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const out: NextTargetRow[] = [];
+  for (const [exercise_id, v] of Object.entries(value as Row)) {
+    const target = cleanNextTarget(v);
+    const updated_at = target ? isoTime(target.set_at) : null;
+    if (exercise_id && target && updated_at) out.push({ exercise_id, target, updated_at });
+  }
+  return out;
 }
 
 // ---------- Progress photos ----------
