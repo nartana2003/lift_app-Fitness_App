@@ -3,6 +3,7 @@
 import Dexie, { type Table, type Transaction } from "dexie";
 import { LEGACY_RENAME_TIME, legacyNextTargets, legacyRenames } from "./remote";
 import { markCustomCardio, resetCustomCardio } from "../cardio";
+import type { Nutrients, VitaminOrMineral } from "../food/types";
 import type { Suggestion } from "../overload";
 
 export type WorkoutRow = {
@@ -52,7 +53,10 @@ export type SyncTable =
   | "exercise_renames"
   | "exercise_media"
   | "catch_up_weeks"
-  | "next_targets";
+  | "next_targets"
+  | "meals"
+  | "foods"
+  | "food_settings";
 
 /**
  * The user's own name for an exercise (catalogue or custom), one row per
@@ -123,6 +127,95 @@ export type CatchUpWeekRow = { week: string; data: CatchUpWeekData; updated_at: 
  * renames. `updated_at` is when it last changed; the later change wins (sync.ts).
  */
 export type NextTargetRow = { exercise_id: string; target: (Suggestion & { set_at: string }) | null; updated_at: string };
+
+/**
+ * One food in a meal or a dish, as it was logged. `per100` is a copy of the food's
+ * values per 100 g, so a later food database never changes it (a nutrient that was
+ * not listed is absent, never zero). `rough`: the amount is a guess.
+ */
+export type MealIngredient = {
+  /** "afcd:..." or "usda:..." (lib/food/types.ts), or the id of one of the user's own foods. */
+  food_id: string;
+  name: string;
+  grams: number;
+  /** What the user chose: "g", "oz" or a household measure, and how many. */
+  unit: string;
+  amount: number;
+  rough: boolean;
+  per100: Nutrients;
+};
+
+/** How a meal was logged: from the food database, a saved food, typed in by hand, a sentence, a photo or a barcode. */
+export type MealSource = "search" | "saved" | "manual" | "text" | "photo" | "barcode";
+
+/**
+ * A logged meal (lib/food/log.ts). `deleted_at` set means deleted: the row is kept so
+ * the delete syncs and an older copy cannot return. `updated_at` is when it last
+ * changed; the later change wins (sync.ts). The same goes for UserFoodRow.
+ */
+export type MealRow = {
+  id: string;
+  /** Local date it counts for, YYYY-MM-DD */
+  date: string;
+  eaten_at: string;
+  name: string;
+  /** The ingredients are one serve; this is how many were eaten. */
+  serves: number;
+  source: MealSource;
+  /** Storage path of its photo, or null. */
+  photo_path: string | null;
+  ingredients: MealIngredient[];
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+/**
+ * One of the user's own foods. It has either `ingredients` (a home-cooked dish, or a
+ * saved food or meal) or its own values `per100`, never both.
+ */
+export type UserFoodRow = {
+  id: string;
+  kind: "manual" | "saved" | "dish";
+  name: string;
+  /** How many serves the ingredients make. Always set on a dish. */
+  serves: number | null;
+  ingredients: MealIngredient[] | null;
+  per100: Nutrients | null;
+  /** Grams in one of a household measure, e.g. { cup: 158 }. */
+  units: Record<string, number> | null;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type ActivityLevel = "sedentary" | "light" | "moderate" | "very_active";
+export type Diet = "anything" | "vegetarian" | "vegan" | "pescatarian";
+/** A supplement counted every day while it is switched on, with what one day's dose holds. */
+export type Supplement = { id: string; name: string; on: boolean; nutrients: Nutrients };
+
+/**
+ * A supplement that was on from day `from` until day `until` (the first day it no
+ * longer counts, null while it is still on), with its name and dose at the time.
+ */
+export type SupplementPeriod = { id: string; name: string; nutrients: Nutrients; from: string; until: string | null };
+
+/** The food settings: one row, under FOOD_SETTINGS_ID. Synced as a whole, the later change wins. */
+export type FoodSettingsRow = {
+  id: typeof FOOD_SETTINGS_ID;
+  /** null: not asked yet. */
+  activity: ActivityLevel | null;
+  /** The user's own daily goals. null: worked out by the app. */
+  kcal_goal: number | null;
+  protein_goal: number | null;
+  tracked: VitaminOrMineral[];
+  /** The user's list as it is now. */
+  supplements: Supplement[];
+  /** What counted on which days (supplementsOn in lib/food/log.ts): a change never alters past days. */
+  supplement_log: SupplementPeriod[];
+  diet: Diet;
+  /** Foods never to suggest. They can still be logged. */
+  never_suggest: string[];
+  updated_at: string;
+};
 
 export type SkipReason = "busy" | "tired" | "sore" | "sick" | "injury" | "travel" | "rest" | "other";
 
@@ -254,6 +347,9 @@ export const LEGACY_RENAMES_KEY = "renames";
 /** meta key that held the next workout targets before db version 9 ({ [exerciseId]: target }). */
 export const LEGACY_NEXT_TARGETS_KEY = "next_targets";
 
+/** The key of the one food_settings row. */
+export const FOOD_SETTINGS_ID = "food";
+
 class LiftDB extends Dexie {
   workouts!: Table<WorkoutRow, string>;
   workout_exercises!: Table<WorkoutExerciseRow, string>;
@@ -271,6 +367,9 @@ class LiftDB extends Dexie {
   exercise_media!: Table<ExerciseMediaRow, string>;
   catch_up_weeks!: Table<CatchUpWeekRow, string>;
   next_targets!: Table<NextTargetRow, string>;
+  meals!: Table<MealRow, string>;
+  foods!: Table<UserFoodRow, string>;
+  food_settings!: Table<FoodSettingsRow, string>;
 
   constructor() {
     super("lift");
@@ -342,6 +441,12 @@ class LiftDB extends Dexie {
         }
         await tx.table("meta").delete(LEGACY_NEXT_TARGETS_KEY);
       });
+    // The food log (synced, later change wins, deletes are marked).
+    this.version(10).stores({
+      meals: "id, date",
+      foods: "id",
+      food_settings: "id",
+    });
   }
 }
 

@@ -2,8 +2,8 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow } from "./remote";
-import { db, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, foodSettingsFromRemote, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mealFromRemote, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow, userFoodFromRemote } from "./remote";
+import { db, FOOD_SETTINGS_ID, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
 import { claimOwner, OWNER_KEY } from "./owner";
@@ -58,6 +58,10 @@ import { claimOwner, OWNER_KEY } from "./owner";
  * - Next workout targets (next_targets, migration 0012, one row per exercise)
  *   follow the same rules: later change wins, a clear is a row with no target,
  *   and a server without 0012 leaves them queued without holding back anything.
+ * - The food log (meals, foods and food_settings, migration 0013) follows the
+ *   same rules: later change wins, a deleted meal or food is a row with
+ *   deleted_at set, and a server without 0013 leaves them queued without holding
+ *   back anything. pullFood brings them down on its own, after the rest.
  */
 
 const now = () => new Date().toISOString();
@@ -393,7 +397,8 @@ export async function dismissDeadLetters(keys?: readonly string[]): Promise<numb
     if (chosen.length || junk) await db.meta.put({ key: DEAD_LETTER_KEY, value: rest });
     // A rename or picture protects no workout and has no id to match a later write: keeping
     // it would count as unsent forever and block an account takeover, so it is just dropped.
-    const keep = chosen.filter((d) => d.op === "upsert" && !isPerExercise(d.table)).map((d) => ({ table: d.table, op: "upsert" as const, row: idsOnly(d.row) }));
+    // A meal or a food has an id and is the only copy of what was logged, so it stays protected.
+    const keep = chosen.filter((d) => d.op === "upsert" && (!isPerExercise(d.table) || d.table === "meals" || d.table === "foods")).map((d) => ({ table: d.table, op: "upsert" as const, row: idsOnly(d.row) }));
     if (keep.length) await db.meta.put({ key: DISMISSED_KEY, value: [...(await dismissedRows()), ...keep] });
     return chosen.length;
   });
@@ -648,6 +653,8 @@ export async function pull(days = 365) {
   if ((await pullTables()) && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     window.dispatchEvent(new CustomEvent(PULLED_EVENT));
   }
+  // Last, and never the reason a pull fails: the first download of a long food log can be slow.
+  await pullFood().catch((e: unknown) => console.warn("food pull failed, will retry", e instanceof Error ? e.message : ""));
 }
 
 /** Fired on window after pull() has applied the server's rows (lib/catchUpWeek.ts tidies then). */
@@ -825,6 +832,83 @@ export async function pullTables(): Promise<boolean> {
   if (queuedLoserDeletes) void flush();
   // Up to date only when the days and the routines they name all loaded.
   return !!(days && rs && res);
+}
+
+/** meta key: set once the server has said what food settings the account has, none included (pullFood). */
+export const FOOD_SETTINGS_LOADED_KEY = "food:settings_loaded";
+/** Rows per request when listing the food log: well under the 1000 rows a Supabase request returns at most. */
+export const FOOD_PAGE = 500;
+/** Ids per `.in()` request when downloading meals and foods. */
+export const FOOD_BATCH = 100;
+
+/**
+ * The meals or foods that are missing here or changed later on the server than
+ * here. A food log grows by thousands of rows a year, so it is listed page by
+ * page and only the rows that differ are downloaded. After a failed request it
+ * returns what it has: rows merge one by one, so the next pull gets the rest.
+ */
+async function pullChanged(supabase: Client, table: "meals" | "foods", columns: string) {
+  const ids: string[] = [];
+  for (let last = ""; ; ) {
+    const page = await selectAll(supabase, table, "id, updated_at", (q) => (last ? q.gt("id", last) : q).order("id").limit(FOOD_PAGE));
+    if (!page) break;
+    const heads = page as { id: string; updated_at: string }[];
+    const local = await db.table<{ updated_at: string }, string>(table).bulkGet(heads.map((r) => r.id));
+    ids.push(...heads.filter((r, i) => !local[i] || !isNewerRename(local[i], r)).map((r) => r.id));
+    if (heads.length < FOOD_PAGE) break;
+    last = heads[heads.length - 1].id;
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < ids.length; i += FOOD_BATCH) {
+    const batch = ids.slice(i, i + FOOD_BATCH);
+    const got = await selectAll(supabase, table, columns, (q) => q.in("id", batch));
+    if (!got) break;
+    rows.push(...got);
+  }
+  return rows;
+}
+
+/**
+ * Pull the food log (meals, the user's own foods, food settings). Merged row by
+ * row like renames: the later change wins, deletes included, so it needs no empty
+ * outbox. A table that fails to load, or a server without migration 0013, changes nothing.
+ * The settings come first, on their own, and mark that this device now knows what the
+ * account has (foodSettingsLoaded in lib/food/log.ts), none included.
+ */
+export async function pullFood(): Promise<void> {
+  if (!supabaseConfigured || !navigator.onLine) return;
+  const supabase = supabaseBrowser();
+  const { data: auth } = await supabase.auth.getSession();
+  const uid = auth.session?.user.id;
+  if (!uid || !(await claimOwner(uid))) return;
+
+  const settingsRows = await selectAll(supabase, "food_settings", "activity, kcal_goal, protein_goal, tracked, supplements, supplement_log, diet, never_suggest, updated_at");
+  const settings = clean(settingsRows, foodSettingsFromRemote)?.[0];
+  // A row this version cannot read is not "none": the settings then stay unloaded.
+  if (settings || settingsRows?.length === 0) {
+    await db.transaction("rw", [db.food_settings, db.meta], async () => {
+      if ((await db.meta.get(OWNER_KEY))?.value !== uid) return;
+      if (settings && isNewerRename(settings, await db.food_settings.get(FOOD_SETTINGS_ID))) await db.food_settings.put(settings);
+      await db.meta.put({ key: FOOD_SETTINGS_LOADED_KEY, value: true });
+    });
+  }
+
+  const [mealRows, foodRows] = await Promise.all([
+    pullChanged(supabase, "meals", "id, date, eaten_at, name, serves, source, photo_path, ingredients, updated_at, deleted_at"),
+    pullChanged(supabase, "foods", "id, kind, name, serves, ingredients, per100, units, updated_at, deleted_at"),
+  ]);
+  const meals = clean(mealRows, mealFromRemote) ?? [];
+  const foods = clean(foodRows, userFoodFromRemote) ?? [];
+
+  await db.transaction("rw", [db.meals, db.foods, db.meta], async () => {
+    // Another account took the device over while the requests were in flight.
+    if ((await db.meta.get(OWNER_KEY))?.value !== uid) return;
+    // Compared with the local rows as they are now: an edit made during the download still wins.
+    const localMeals = await db.meals.bulkGet(meals.map((r) => r.id));
+    await db.meals.bulkPut(meals.filter((r, i) => isNewerRename(r, localMeals[i])));
+    const localFoods = await db.foods.bulkGet(foods.map((r) => r.id));
+    await db.foods.bulkPut(foods.filter((r, i) => isNewerRename(r, localFoods[i])));
+  });
 }
 
 async function deleteWorkoutsLocal(ids: string[]) {

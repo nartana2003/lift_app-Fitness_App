@@ -30,6 +30,25 @@ export const NUTRIENTS = {
 
 export type NutrientKey = keyof typeof NUTRIENTS;
 
+/** The 13 the user picks from to track. The other nutrients are the macros. */
+export const VITAMINS_AND_MINERALS = [
+  "iron",
+  "b12",
+  "copper",
+  "zinc",
+  "calcium",
+  "magnesium",
+  "folate",
+  "vitaminC",
+  "iodine",
+  "selenium",
+  "vitaminA",
+  "potassium",
+  "omega3",
+] as const satisfies readonly NutrientKey[];
+
+export type VitaminOrMineral = (typeof VITAMINS_AND_MINERALS)[number];
+
 /** A missing key means "not listed", never zero. */
 export type Nutrients = Partial<Record<NutrientKey, number>>;
 

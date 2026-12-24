@@ -85,6 +85,8 @@ export const ACCOUNT_META_KEYS = [
   "favorites",
   // Catch up additions before db version 8; now the catch_up_weeks table (cleared with the other tables).
   "catchUpAdded",
+  // FOOD_SETTINGS_LOADED_KEY in sync.ts: the next account has not loaded its own yet.
+  "food:settings_loaded",
 ] as const;
 
 /** meta key prefixes cleared on takeover: monthly photo analyses, evidence-picks cache (built from the goals). */
@@ -119,6 +121,9 @@ async function clearPreviousAccount() {
     db.exercise_media.clear(),
     db.catch_up_weeks.clear(),
     db.next_targets.clear(),
+    db.meals.clear(),
+    db.foods.clear(),
+    db.food_settings.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -172,6 +177,9 @@ async function takeOver(uid: string): Promise<boolean> {
     db.exercise_media,
     db.catch_up_weeks,
     db.next_targets,
+    db.meals,
+    db.foods,
+    db.food_settings,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;

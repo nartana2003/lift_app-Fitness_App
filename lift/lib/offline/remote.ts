@@ -5,21 +5,31 @@
  */
 import { cleanThumbnail, MAX_URL } from "../social/oembed";
 import { MUSCLE_GROUPS } from "../muscles";
+import { NUTRIENTS, VITAMINS_AND_MINERALS, type NutrientKey, type Nutrients } from "../food/types";
 import type {
+  ActivityLevel,
   CatchUpAddedDay,
   CatchUpPlanItem,
   CatchUpWeekData,
   CatchUpWeekRow,
   CustomExerciseRow,
+  Diet,
   ExerciseMediaRow,
   ExerciseRenameRow,
+  FoodSettingsRow,
+  MealIngredient,
+  MealRow,
+  MealSource,
   MeasurementRow,
   NextTargetRow,
   PlannedDayRow,
   RoutineExerciseRow,
   RoutineRow,
   SkipReason,
+  Supplement,
+  SupplementPeriod,
   SyncTable,
+  UserFoodRow,
 } from "./db";
 
 type Row = Record<string, unknown>;
@@ -33,11 +43,24 @@ type Row = Record<string, unknown>;
  * - exercise_renames: only its own columns, owned by the user, `name` null for a reset;
  * - exercise_media: only its own columns, owned by the user, unsafe fields sent as null;
  * - catch_up_weeks: only its own columns, owned by the user, the plan cleaned (cleanCatchUpData);
- * - next_targets: only its own columns, owned by the user, `target` null for a clear (cleanNextTarget).
+ * - next_targets: only its own columns, owned by the user, `target` null for a clear (cleanNextTarget);
+ * - meals, foods, food_settings: cleaned, owned by the user, a photo path only inside the user's own folder.
+ *   They are checked when written, so a row that does not clean is sent as it is: the server refuses it and
+ *   it is listed under Profile > Sync, never changed quietly.
  */
 export function toRemoteRow(table: SyncTable, row: Row, uid: string): Row {
   if (table === "next_targets") {
     return { user_id: uid, exercise_id: row.exercise_id, target: cleanNextTarget(row.target), updated_at: row.updated_at };
+  }
+  if (table === "meals") {
+    const meal = mealFromRemote(row) ?? row;
+    return { ...meal, photo_path: isOwnPhotoPath(uid, meal.photo_path) ? meal.photo_path : null, user_id: uid };
+  }
+  if (table === "foods") return { ...(userFoodFromRemote(row) ?? row), user_id: uid };
+  if (table === "food_settings") {
+    const out: Row = { ...(foodSettingsFromRemote(row) ?? row), user_id: uid };
+    delete out.id;
+    return out;
   }
   if (table === "catch_up_weeks") {
     return { user_id: uid, week: row.week, data: cleanCatchUpData(row.data), updated_at: row.updated_at };
@@ -298,14 +321,17 @@ export function renameMap(rows: readonly ExerciseRenameRow[]): Record<string, st
 // ---------- Exercise pictures and video links ----------
 
 /**
- * Tables with one row per key (no `id` column), merged by change time and
+ * Tables with one row per key, merged by change time and
  * never deleted: exercise_renames (0006), exercise_media (0007) and
- * next_targets (0012), keyed by exercise id, and catch_up_weeks (0009), keyed by week.
+ * next_targets (0012), keyed by exercise id, and catch_up_weeks (0009), keyed by
+ * week. The food tables (0013) follow the same rules but do have an `id`.
  */
-export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media", "catch_up_weeks", "next_targets"];
+export const PER_EXERCISE_TABLES: readonly SyncTable[] = ["exercise_renames", "exercise_media", "catch_up_weeks", "next_targets", "meals", "foods", "food_settings"];
+/** The food log's tables (0013): isPerExercise too, but keyed by id. */
+const FOOD_TABLES: readonly unknown[] = ["meals", "foods", "food_settings"];
 export const isPerExercise = (table: unknown): boolean => (PER_EXERCISE_TABLES as readonly unknown[]).includes(table);
 /** The key column of a per-key table (isPerExercise). */
-export const perKeyColumn = (table: unknown): "week" | "exercise_id" => (table === "catch_up_weeks" ? "week" : "exercise_id");
+export const perKeyColumn = (table: unknown): "id" | "week" | "exercise_id" => (FOOD_TABLES.includes(table) ? "id" : table === "catch_up_weeks" ? "week" : "exercise_id");
 
 /** Largest stored picture as a data URL, in characters: the same cap as downloaded covers. */
 export const MAX_MEDIA_IMAGE = 300_000;
@@ -535,6 +561,160 @@ export function legacyNextTargets(value: unknown): NextTargetRow[] {
     if (exercise_id && target && updated_at) out.push({ exercise_id, target, updated_at });
   }
   return out;
+}
+
+// ---------- Food log ----------
+
+/** Same as FOOD_SETTINGS_ID in db.ts (that file imports this one). */
+const SETTINGS_ID: FoodSettingsRow["id"] = "food";
+/** Caps that keep a row under the size checks of 0013 whatever is typed in. */
+export const MAX_INGREDIENTS = 100;
+const MAX_FOOD_NAME = 200;
+const MAX_FOOD_ID = 100;
+const MAX_UNIT_NAME = 40;
+const MAX_UNITS = 20;
+const MAX_SUPPLEMENTS = 30;
+export const MAX_SUPPLEMENT_PERIODS = 500;
+const MAX_NEVER_SUGGEST = 100;
+const MAX_NEVER_SUGGEST_NAME = 100;
+const MAX_SERVES = 100;
+const MAX_GRAMS = 100_000;
+const MAX_NUTRIENT = 1_000_000;
+
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const SOURCES: readonly MealSource[] = ["search", "saved", "manual", "text", "photo", "barcode"];
+const FOOD_KINDS: readonly UserFoodRow["kind"][] = ["manual", "saved", "dish"];
+const ACTIVITIES: readonly ActivityLevel[] = ["sedentary", "light", "moderate", "very_active"];
+const DIETS: readonly Diet[] = ["anything", "vegetarian", "vegan", "pescatarian"];
+
+const isRow = (v: unknown): v is Row => !!v && typeof v === "object" && !Array.isArray(v);
+const oneOf = <T extends string>(list: readonly T[], v: unknown): T | null => (list as readonly unknown[]).includes(v) ? (v as T) : null;
+const uuidOf = (v: unknown): string | null => (typeof v === "string" && UUID_RE.test(v.toLowerCase()) ? v.toLowerCase() : null);
+/** A number above 0 (or at least 0 with `zero`) and at most `max`. */
+const amountOk = (v: unknown, max: number, zero = false): v is number => typeof v === "number" && v <= max && (zero ? v >= 0 : v > 0);
+/** Trimmed text of at most `max` characters, without what Postgres cannot store (control characters, half a surrogate pair). Null when empty. */
+const foodText = (v: unknown, max: number): string | null => {
+  if (typeof v !== "string") return null;
+  return [...v.replace(/\p{Cc}/gu, " ").replace(/\p{Cs}/gu, "").trim()].slice(0, max).join("").trim() || null;
+};
+/** A list with every entry cleaned, or null when it is not a list, is too long or has an entry that is not usable. */
+const cleanAll = <T>(v: unknown, max: number, each: (x: unknown) => T | null): T[] | null => {
+  if (!Array.isArray(v) || v.length > max) return null;
+  const out = v.map(each);
+  return out.some((x) => x === null) ? null : (out as T[]);
+};
+
+/** The known nutrients with a usable value. Anything else is left out: missing, never zero. */
+function cleanNutrients(v: unknown): Nutrients | null {
+  if (!isRow(v)) return null;
+  const out: Nutrients = {};
+  for (const key of Object.keys(NUTRIENTS) as NutrientKey[]) {
+    const value = v[key];
+    if (amountOk(value, MAX_NUTRIENT, true)) out[key] = value;
+  }
+  return out;
+}
+
+function cleanIngredient(v: unknown): MealIngredient | null {
+  if (!isRow(v)) return null;
+  const food_id = foodText(v.food_id, MAX_FOOD_ID);
+  const name = foodText(v.name, MAX_FOOD_NAME);
+  const unit = foodText(v.unit, MAX_UNIT_NAME);
+  const per100 = cleanNutrients(v.per100);
+  const { grams, amount } = v;
+  if (!food_id || !name || !unit || !per100 || !amountOk(grams, MAX_GRAMS, true) || !amountOk(amount, MAX_GRAMS, true)) return null;
+  return { food_id, name, grams, unit, amount, rough: v.rough === true, per100 };
+}
+const cleanIngredients = (v: unknown) => cleanAll(v, MAX_INGREDIENTS, cleanIngredient);
+
+/** The change time and delete mark, or null when either is not a time. */
+function cleanTimes(r: Row): { updated_at: string; deleted_at: string | null } | null {
+  const updated_at = isoTime(r.updated_at);
+  const deleted_at = r.deleted_at == null ? null : isoTime(r.deleted_at);
+  return updated_at && (r.deleted_at == null || deleted_at) ? { updated_at, deleted_at } : null;
+}
+
+/**
+ * A meal from the server, a backup or a screen in the local shape, or null when any
+ * part of it is unusable: dropping one ingredient would quietly change the day's totals.
+ */
+export function mealFromRemote(r: Row): MealRow | null {
+  const id = uuidOf(r.id);
+  const d = date(r.date);
+  const eaten_at = isoTime(r.eaten_at);
+  const name = foodText(r.name, MAX_FOOD_NAME);
+  const source = oneOf(SOURCES, r.source);
+  const ingredients = cleanIngredients(r.ingredients);
+  const times = cleanTimes(r);
+  // The round trip refuses days that do not exist, such as 31 February.
+  if (!id || !d || isoTime(`${d}T00:00:00Z`)?.slice(0, 10) !== d || !eaten_at || !name || !source || !ingredients || !times || !amountOk(r.serves, MAX_SERVES)) return null;
+  const photo_path = typeof r.photo_path === "string" && r.photo_path ? r.photo_path : null;
+  return { id, date: d, eaten_at, name, serves: r.serves, source, photo_path, ingredients, ...times };
+}
+
+/** One of the user's own foods in the local shape, or null when unusable (as mealFromRemote). */
+export function userFoodFromRemote(r: Row): UserFoodRow | null {
+  const id = uuidOf(r.id);
+  const kind = oneOf(FOOD_KINDS, r.kind);
+  const name = foodText(r.name, MAX_FOOD_NAME);
+  const times = cleanTimes(r);
+  if (!id || !kind || !name || !times) return null;
+
+  const serves = r.serves ?? null;
+  if (serves !== null && !amountOk(serves, MAX_SERVES)) return null;
+  const ingredients = r.ingredients == null ? null : cleanIngredients(r.ingredients);
+  const per100 = r.per100 == null ? null : cleanNutrients(r.per100);
+  // Either its ingredients or its own values, and a dish always has ingredients and serves.
+  if ((r.ingredients != null && !ingredients) || (r.per100 != null && !per100) || !ingredients === !per100) return null;
+  if (kind === "dish" && (!ingredients || serves === null)) return null;
+
+  let units: UserFoodRow["units"] = null;
+  if (r.units != null) {
+    if (!isRow(r.units)) return null;
+    const list = cleanAll(Object.entries(r.units), MAX_UNITS, (e) => {
+      const [unit, grams] = e as [string, unknown];
+      const key = foodText(unit, MAX_UNIT_NAME);
+      return key && amountOk(grams, MAX_GRAMS) ? ([key, grams] as const) : null;
+    });
+    if (!list) return null;
+    if (list.length) units = Object.fromEntries(list);
+  }
+  return { id, kind, name, serves, ingredients, per100, units, ...times };
+}
+
+function cleanSupplement(v: unknown): Supplement | null {
+  if (!isRow(v)) return null;
+  const id = uuidOf(v.id);
+  const name = foodText(v.name, MAX_FOOD_NAME);
+  const nutrients = cleanNutrients(v.nutrients);
+  return id && name && nutrients ? { id, name, on: v.on !== false, nutrients } : null;
+}
+
+/** A supplement's days, or null when unusable. */
+function cleanSupplementPeriod(v: unknown): SupplementPeriod | null {
+  const s = cleanSupplement(v);
+  if (!s) return null;
+  const r = v as Row;
+  const from = date(r.from);
+  const until = r.until == null ? null : date(r.until);
+  return from && (r.until == null || until) ? { id: s.id, name: s.name, nutrients: s.nutrients, from, until } : null;
+}
+
+/** The food settings in the local shape, or null when unusable. */
+export function foodSettingsFromRemote(r: Row): FoodSettingsRow | null {
+  const updated_at = isoTime(r.updated_at);
+  const activity = r.activity == null ? null : oneOf(ACTIVITIES, r.activity);
+  const kcal_goal = r.kcal_goal ?? null;
+  const protein_goal = r.protein_goal ?? null;
+  const diet = oneOf(DIETS, r.diet);
+  const supplements = cleanAll(r.supplements, MAX_SUPPLEMENTS, cleanSupplement);
+  const supplement_log = cleanAll(r.supplement_log ?? [], MAX_SUPPLEMENT_PERIODS, cleanSupplementPeriod);
+  const never = cleanAll(r.never_suggest, MAX_NEVER_SUGGEST, (x) => foodText(x, MAX_NEVER_SUGGEST_NAME));
+  if (!updated_at || (r.activity != null && !activity) || !diet || !supplements || !supplement_log || !never || !Array.isArray(r.tracked)) return null;
+  if ((kcal_goal !== null && !amountOk(kcal_goal, 20_000)) || (protein_goal !== null && !amountOk(protein_goal, 1000))) return null;
+  const picked = r.tracked as unknown[];
+  const tracked = VITAMINS_AND_MINERALS.filter((k) => picked.includes(k));
+  return { id: SETTINGS_ID, activity, kcal_goal, protein_goal, tracked, supplements, supplement_log, diet, never_suggest: [...new Set(never)], updated_at };
 }
 
 // ---------- Progress photos ----------

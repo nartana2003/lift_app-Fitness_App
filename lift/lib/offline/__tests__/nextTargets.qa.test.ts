@@ -295,7 +295,7 @@ describe("upgrade from v8 with malformed meta", () => {
     expect(await db.next_targets.count()).toBe(0);
     expect(await db.outbox.count()).toBe(0);
     expect(await db.meta.get(LEGACY_NEXT_TARGETS_KEY)).toBeUndefined();
-    expect(db.verno).toBe(9);
+    expect(db.verno).toBe(10);
   });
 
   it("keeps the good entries and drops each kind of bad one", async () => {
