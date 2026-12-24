@@ -190,6 +190,7 @@ describe("export", () => {
       meals: 0,
       foods: 0,
       food_settings: 0,
+      meal_photos: 0,
       meta: 2,
     });
     expect(b.tables.meta.map((m) => m.key).sort()).toEqual(["favorites", "settings"]);
@@ -809,6 +810,23 @@ describe("food log", () => {
     expect(await db.meta.get("food:settings_loaded")).toBeUndefined();
     expect((await db.outbox.toArray()).map((o) => [o.table, o.row.updated_at])).toEqual([["meals", AT], ["foods", AT], ["food_settings", AT]]);
     expect((await importBackup(parsed(text))).added).toMatchObject({ meals: 0, foods: 0, food_settings: 0 });
+  });
+
+  it("round-trips meal photos, to be uploaded again, and never brings back a deleted meal's", async () => {
+    const pic = () => new Blob([PNG], { type: "image/png" });
+    await db.meals.bulkPut([meal(1, { photo_path: "someone/old.jpg" }), meal(2)] as never[]);
+    await db.meal_photos.bulkPut([{ id: id(1), blob: pic() }, { id: id(2), blob: pic() }]);
+    const text = await exportedText();
+    await clearAll();
+    await db.meals.put(meal(2, { deleted_at: AT }) as never);
+    const { added, skipped } = await importBackup(parsed(text));
+    expect([added.meal_photos, skipped.meal_photos]).toEqual([1, 1]);
+    expect((await db.meals.get(id(1)))?.photo_path).toBeNull();
+    const photo = (await db.meal_photos.get(id(1)))!;
+    expect(new Uint8Array(await photo.blob.arrayBuffer())).toEqual(new Uint8Array(PNG));
+    expect(await db.meal_photos.count()).toBe(1);
+    const bad = parseBackup(file({ meal_photos: [{ id: id(1), image: "data:text/html;base64,PGI+" }] }));
+    expect(bad.ok ? "" : bad.error).toMatch(/meal_photos row 1.*embedded image/);
   });
 
   it("what is on this device wins: a changed meal, a deleted one and the settings stay", async () => {

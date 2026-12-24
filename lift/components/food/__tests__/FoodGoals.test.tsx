@@ -54,6 +54,11 @@ const show = () =>
     </>,
   );
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** The plus button, then Food database in its menu. */
+const openDatabase = () => {
+  click("Log food");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Log food" })).getByRole("button", { name: "Food database" }));
+};
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 const dialog = (name: string) => screen.getByRole("dialog", { name });
 const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -267,7 +272,7 @@ describe("own foods and dishes", () => {
   it("adds a food by hand, logs it and lists it in My foods", async () => {
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     click("Manual add");
     const save = screen.getByRole("button", { name: "Save and log" });
     expect(save).toBeDisabled();
@@ -282,7 +287,7 @@ describe("own foods and dishes", () => {
     expect(await meals()).toMatchObject([{ name: "Roti", source: "manual", ingredients: [{ grams: 40, unit: "serve", amount: 1 }] }]);
     expect(await screen.findByText(/106 kcal, 3 g protein/)).toBeInTheDocument();
 
-    click("Log food");
+    openDatabase();
     fireEvent.click(screen.getByRole("tab", { name: "My foods" }));
     // The logged meal behind the screen is also called Roti.
     await waitFor(() => fireEvent.click(within(dialog("Food database")).getByRole("button", { name: /^Roti/ })));
@@ -297,7 +302,7 @@ describe("own foods and dishes", () => {
   it("builds a dish with serves and logs one serve in one tap", async () => {
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     click("New dish");
     type("Dish name", "Tofu curry");
     type("Serves it makes", "4");
@@ -320,7 +325,7 @@ describe("own foods and dishes", () => {
   it("asks before throwing a dish away", async () => {
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     click("New dish");
     type("Dish name", "Soup");
     click("Back");
@@ -332,7 +337,7 @@ describe("own foods and dishes", () => {
   it("saves a meal with the bookmark without logging it, and takes it off again", async () => {
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tofu" } });
     fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
     click("Done");
@@ -367,7 +372,7 @@ describe("saved rows, units and failures", () => {
     await db.foods.put(porridge);
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     fireEvent.click(screen.getByRole("tab", { name: "Saved foods" }));
   };
 
@@ -405,7 +410,7 @@ describe("saved rows, units and failures", () => {
     await skipSetup();
     show();
     await screen.findByText("Log your first meal");
-    click("Log food");
+    openDatabase();
     click("New dish");
     click("Add ingredient");
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tofu" } });

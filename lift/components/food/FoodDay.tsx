@@ -1,12 +1,13 @@
 "use client";
 
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
-// check and log, manual add, dish, goal, supplements, vitamins). No meal is stored until
+// check and log, photo, say it, manual add, dish, goal, supplements, vitamins). No meal is stored until
 // a button says so: Log it, Save, Log again, Delete, Save and log or a saved food's plus.
 import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { confirmDialog } from "@/components/ConfirmDialog";
+import { findFoods, type Found } from "@/lib/food/ask";
 import {
   dayTotals,
   draftOf,
@@ -49,8 +50,10 @@ import { dailyTargets, type Targets } from "@/lib/food/targets";
 import { VITAMINS_AND_MINERALS } from "@/lib/food/types";
 import { useGoals } from "@/lib/goals";
 import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
+import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
+import { FixIt, LoggedPhoto, LogMenu, LogTiles, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
 import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
 import { GoalScreen, useBody } from "./GoalScreen";
@@ -118,6 +121,15 @@ export function FoodDay() {
   const [dish, setDish] = useState<DishDraft | null>(null);
   const [editingGoal, setEditingGoal] = useState(false);
   const [supplements, setSupplements] = useState(false);
+  const [menu, setMenu] = useState(false);
+  /** The photo being looked at, before there is a meal to check. */
+  const [shot, setShot] = useState<File | null>(null);
+  const [saying, setSaying] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  /** The photo of the meal being checked, stored with it on Log it. */
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  /** Foods the photo or the words held that matched nothing. */
+  const [missing, setMissing] = useState<{ name: string; grams: number }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const working = useRef(false);
@@ -138,6 +150,9 @@ export function FoodDay() {
   };
 
   const openSearch = () => {
+    setMenu(false);
+    setShot(null);
+    setSaying(false);
     setQuery("");
     setTab("all");
     setError("");
@@ -150,7 +165,20 @@ export function FoodDay() {
     setEditor(null);
     setManual(false);
     setDish(null);
+    setPhoto(null);
+    setMissing([]);
     setError("");
+  };
+
+  const openPhoto = (file: File) => {
+    setMenu(false);
+    setShot(file);
+  };
+
+  const openSay = () => {
+    setMenu(false);
+    setShot(null);
+    setSaying(true);
   };
 
   /** Adds to the dish being built or the meal being checked, or starts one for the day on screen. */
@@ -165,6 +193,36 @@ export function FoodDay() {
     setOpened("");
     setError("");
   };
+
+  /** Starts a meal from what a photo or the user's words held. */
+  const check = (found: Found & { ok: true }, source: "photo" | "text", blob: Blob | null = null) => {
+    setShot(null);
+    setSaying(false);
+    setPhoto(blob);
+    setMissing(found.missing);
+    add(found.ingredients, source);
+  };
+
+  /** Those the user has not added by hand since. */
+  const uncounted = missing.filter((m) => !draft?.ingredients.some((i) => i.name.toLowerCase() === m.name.toLowerCase()));
+
+  /** Applies a correction to the meal being checked. Returns why it could not, or null. */
+  async function fix(text: string, signal: AbortSignal): Promise<string | null> {
+    const found = await findFoods({ text }, draft!.ingredients, signal, uncounted);
+    if (!found.ok) return found.message;
+    if (signal.aborted) return null;
+    setDraft(withIngredients(draft!, found.ingredients));
+    setMissing(found.missing);
+    setFixing(false);
+    return null;
+  }
+
+  async function say(text: string, signal: AbortSignal): Promise<string | null> {
+    const found = await findFoods({ text }, [], signal);
+    if (!found.ok) return found.message;
+    if (!signal.aborted) check(found, "text");
+    return null;
+  }
 
   /** A saved food or dish opened from its row keeps its own name as a new meal. */
   const pickDish = (f: UserFoodRow) => {
@@ -216,7 +274,12 @@ export function FoodDay() {
 
   const stored = ({ id, date: day, eaten_at, name, serves, source, ingredients }: MealDraft) => ({ id, date: day, eaten_at, name, serves, source, ingredients });
 
-  const save = () => draft && write(() => saveMeal(stored(draft)));
+  const save = () =>
+    draft &&
+    write(async () => {
+      await saveMeal(stored(draft), new Date(), photo ?? undefined);
+      if (photo) void syncMealPhotos();
+    });
 
   const logAgain = () => {
     if (!draft) return;
@@ -389,7 +452,14 @@ export function FoodDay() {
       onAgain={logAgain}
       saved={!!savedFood}
       onBookmark={bookmark}
+      photo={photo ? <MealPhoto blob={photo} /> : draft.id && <LoggedPhoto id={draft.id} />}
+      missing={uncounted.map((m) => m.name)}
+      onFix={() => setFixing(true)}
     />
+  ) : shot ? (
+    <PhotoScreen file={shot} onRetake={setShot} onFound={(found, blob) => check(found, "photo", blob)} onSay={openSay} onSearch={openSearch} onBack={() => setShot(null)} />
+  ) : saying ? (
+    <SayIt onSend={say} onSearch={openSearch} onBack={() => setSaying(false)} />
   ) : editingGoal ? (
     food?.loaded ? (
       <GoalScreen setup={false} settings={settings} state={body} goalType={goalType} today={today} onClose={() => setEditingGoal(false)} onSupplements={() => setSupplements(true)} />
@@ -451,10 +521,7 @@ export function FoodDay() {
           {meals.length === 0 ? (
             <>
               <h2 className="pt-1 font-bold">{date === today && !history.length ? "Log your first meal" : "Nothing logged"}</h2>
-              <button type="button" className="card flex w-full flex-col items-center gap-2 p-5 text-sm font-semibold" onClick={openSearch}>
-                <Icon name="search" className="size-6" />
-                Food database
-              </button>
+              <LogTiles onSay={openSay} onPhoto={openPhoto} onSearch={openSearch} />
               {usual && (
                 <div className="flex items-center gap-3 border-b border-border py-2">
                   <div className="min-w-0 flex-1">
@@ -518,12 +585,14 @@ export function FoodDay() {
       <div
         className={`pointer-events-none fixed left-1/2 z-30 flex w-full max-w-lg -translate-x-1/2 justify-end px-4 ${resting ? "bottom-[calc(10rem+env(safe-area-inset-bottom))]" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"}`}
       >
-        <button type="button" aria-label="Log food" className="pointer-events-auto grid size-14 place-items-center rounded-full bg-accent text-accent-ink shadow-lg" onClick={openSearch}>
+        <button type="button" aria-label="Log food" className="pointer-events-auto grid size-14 place-items-center rounded-full bg-accent text-accent-ink shadow-lg" onClick={() => setMenu(true)}>
           <Icon name="plus" className="size-6" />
         </button>
       </div>
 
+      {menu && <LogMenu onSay={openSay} onPhoto={openPhoto} onSearch={openSearch} onClose={() => setMenu(false)} />}
       {overlay}
+      {fixing && draft && <FixIt onSend={fix} onClose={() => setFixing(false)} />}
       {/* Over the screen it was opened from, which keeps what was typed there. */}
       {supplements && (food?.loaded ? <Supplements list={settings.supplements} onBack={() => setSupplements(false)} /> : waiting("Supplements", () => setSupplements(false)))}
     </>

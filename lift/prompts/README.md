@@ -20,6 +20,7 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 | `optimise-split.md` | Order and word the Coach's proposed split changes | Coach: Optimise |
 | `classify-exercise.md` | Auto-fill a new exercise's type, muscles and equipment from its name | Exercises, New exercise: `components/NewExerciseForm.tsx` |
 | `target-recheck.md` | Monthly re-check of weekly set targets | None yet: `GET /api/cron/target-recheck` stores suggestions in `target_suggestions` |
+| `log-food.md` | Food log from a photo or a sentence, and Fix it | Food: `components/food/AskFood.tsx` |
 
 ## goal-gaps
 
@@ -92,6 +93,12 @@ Prompts without an `.md` file (inline arrays in `lib/ai/`): `suggest-split` (Coa
 - Interaction: the user types a name the catalogue does not know on the New exercise form; when they leave the name field, the type, muscles and equipment are filled in for them to check.
 - How the prompt helps: it names the movement's type, main and assisting muscles and equipment, using only the app's values, and answers "unrecognised" rather than guessing.
 - Why a prompt: the keyword rules only know a fixed list of words. The model recognises many more movements. Only the name is sent, the app clamps every value to its own lists, and the keyword rules answer when the AI cannot.
+
+## log-food
+
+- Interaction: the user photographs a meal or describes it, then checks the foods and amounts before logging; Fix it corrects them in words.
+- How the prompt helps: it names each food, estimates grams and picks the closest entry from the food database, or none.
+- Why a prompt: photos and spoken descriptions need a model. It never gives calories or nutrients: the app takes those from the database.
 
 ## Editing a prompt
 

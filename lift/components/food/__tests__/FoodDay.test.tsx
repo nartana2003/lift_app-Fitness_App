@@ -48,6 +48,11 @@ const show = () =>
 
 const dialog = (name: string) => screen.getByRole("dialog", { name });
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** The plus button, then Food database in its menu. */
+const openDatabase = () => {
+  click("Log food");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Log food" })).getByRole("button", { name: "Food database" }));
+};
 const stored = async () => (await db.meals.toArray()).filter((m) => !m.deleted_at);
 
 const tofu: MealIngredient = { food_id: "afcd:tofu", name: "Tofu, firm", grams: 200, unit: "g", amount: 200, rough: false, per100: FILE.foods[0].per100 };
@@ -59,11 +64,13 @@ async function search(text: string) {
 }
 
 describe("Food day", () => {
-  it("shows the empty day with only the tiles that work, and no targets without goals", async () => {
+  it("shows the empty day with every way to log, and no targets without goals", async () => {
     show();
     expect(await screen.findByText("Log your first meal")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Food database" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Say it|Photo|Barcode/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Say it" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Photo")).toHaveAttribute("accept", "image/*");
+    expect(screen.queryByRole("button", { name: /Barcode/ })).toBeNull();
     expect(screen.getByText("Calories eaten")).toBeInTheDocument();
     expect(screen.queryByText("Calories left")).toBeNull();
     expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(30);
@@ -81,7 +88,7 @@ describe("Food day", () => {
 
   it("searches, picks a unit, checks and logs, storing nothing before Log it", async () => {
     show();
-    click("Log food");
+    openDatabase();
     await search("rice");
     fireEvent.click(await screen.findByRole("button", { name: /Rice, white, boiled/ }));
     click("Cup");
@@ -109,7 +116,7 @@ describe("Food day", () => {
 
   it("refuses an amount that is not above zero", async () => {
     show();
-    click("Log food");
+    openDatabase();
     await search("tofu");
     fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
     for (const value of ["", "0", "abc"]) {
@@ -120,7 +127,7 @@ describe("Food day", () => {
 
   it("reads a thousands comma in the amount as thousands", async () => {
     show();
-    click("Log food");
+    openDatabase();
     await search("tofu");
     fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "1,000" } });
@@ -130,7 +137,7 @@ describe("Food day", () => {
 
   it("asks before throwing away an unlogged meal", async () => {
     show();
-    click("Log food");
+    openDatabase();
     await search("tofu");
     fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
     click("Done");
@@ -242,7 +249,7 @@ describe("Food day", () => {
   it("searches the user's own foods and logs one serve of a saved dish", async () => {
     await saveUserFood({ kind: "dish", name: "My dal", serves: 2, ingredients: [tofu], per100: null, units: null });
     show();
-    click("Log food");
+    openDatabase();
     await search("dal");
     fireEvent.click(await screen.findByRole("button", { name: /^My dal/ }));
     click("Log it");
@@ -252,7 +259,7 @@ describe("Food day", () => {
 
   it("credits the food data", async () => {
     show();
-    click("Log food");
+    openDatabase();
     await screen.findByRole("searchbox");
     await waitFor(() => expect(loadFoods).toHaveBeenCalled());
     click("About the food data");
@@ -264,7 +271,7 @@ describe("Food day", () => {
   it("says when the database cannot load and tries again", async () => {
     loadFoods.mockResolvedValueOnce(null);
     show();
-    click("Log food");
+    openDatabase();
     expect(await screen.findByRole("alert")).toHaveTextContent("could not be loaded");
     click("Try again");
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
