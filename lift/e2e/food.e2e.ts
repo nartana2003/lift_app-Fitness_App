@@ -1,14 +1,22 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Food tab: search the food database, check and log, edit, log again and delete.
+// Food tab: search the food database, check and log, edit, log again and delete; the
+// first-time setup and Edit goal, supplements, manual add and saved dishes.
 
-async function openFood(page: Page) {
+async function openSetup(page: Page) {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await page.getByRole("navigation").getByRole("link", { name: "Food" }).click();
   await expect(page).toHaveURL(/\/food$/);
-  await expect(page.getByText("Log your first meal")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Set up Food" })).toBeVisible();
   await page.waitForLoadState("networkidle");
+}
+
+async function openFood(page: Page) {
+  await openSetup(page);
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Log your first meal")).toBeVisible();
 }
 
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -43,7 +51,7 @@ test("log a searched food, edit it, log it again and delete it", async ({ page }
   await edit.getByRole("button", { name: /tofu.*200 g/i }).click();
   await page.getByRole("textbox", { name: "Amount" }).fill("300");
   await page.getByRole("button", { name: "Done" }).click();
-  await edit.getByRole("button", { name: "Save" }).click();
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
   await logged.click();
   await expect(edit.getByRole("button", { name: /tofu.*300 g/i })).toBeVisible();
   await edit.getByRole("button", { name: "Log again" }).click();
@@ -59,10 +67,10 @@ test("logs offline once the app has loaded, to a past day too", async ({ page, c
   await openFood(page);
   await context.setOffline(true);
   const days = page.getByRole("group", { name: "Days" }).getByRole("button");
-  await days.nth(5).click();
+  await days.nth(-2).click();
   await logTofu(page);
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(1);
-  await days.nth(6).click();
+  await days.last().click();
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Food database" })).toBeVisible();
   await context.setOffline(false);
@@ -75,4 +83,74 @@ test("the food data credit is reachable, and the screens fit a desktop window", 
   await page.getByRole("button", { name: "About the food data" }).click();
   await expect(page.getByText(/Australian Food Composition Database/)).toBeVisible();
   expect(await noSidewaysScroll(page)).toBe(true);
+});
+
+test("set up, change the goal and count a supplement", async ({ page }) => {
+  await openSetup(page);
+  await page.getByRole("textbox", { name: "Weight" }).fill("70");
+  await page.getByRole("textbox", { name: "Height" }).fill("175");
+  await page.getByRole("combobox", { name: "Sex" }).selectOption("male");
+  await page.getByLabel("Birth date").fill("1996-01-01");
+  await expect(page.getByRole("textbox", { name: "Protein a day" })).toHaveValue("112");
+  await expect(page.getByRole("textbox", { name: "Calories a day" })).not.toHaveValue("");
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Start logging" }).click();
+  await expect(page.getByText("Calories left")).toBeVisible();
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Calories left")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await expect(page.getByText("Resting energy")).toBeVisible();
+  await page.getByRole("textbox", { name: "Calories a day" }).fill("2000");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("2,000", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit goal" }).click();
+  await page.getByRole("button", { name: "Supplements" }).click();
+  await page.getByRole("button", { name: "Add supplement" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Iron tablet");
+  await page.getByRole("textbox", { name: "Iron, mg" }).fill("5");
+  await page.getByRole("dialog", { name: "Add supplement" }).getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("switch", { name: "Iron tablet" })).toBeChecked();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Vitamins and minerals" }).click();
+  await expect(page.getByRole("dialog", { name: "Vitamins and minerals" }).getByRole("listitem").first()).toContainText("5 / 8 mg");
+});
+
+test("add a food by hand, build a dish and log a serve in one tap", async ({ page }) => {
+  await openFood(page);
+  await page.getByRole("button", { name: "Log food" }).click();
+  await page.getByRole("button", { name: "Manual add" }).click();
+  await page.getByRole("textbox", { name: "Food name" }).fill("Roti");
+  await page.getByRole("textbox", { name: "Calories" }).fill("106");
+  await page.getByRole("textbox", { name: "Weight, g" }).fill("40");
+  await page.getByRole("button", { name: "Save and log" }).click();
+  await expect(page.getByRole("button", { name: /Roti/ })).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Log food" }).click();
+  await page.getByRole("button", { name: "New dish" }).click();
+  await page.getByRole("textbox", { name: "Dish name" }).fill("Tofu curry");
+  await page.getByRole("textbox", { name: "Serves it makes" }).fill("4");
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByRole("searchbox", { name: "Search foods" }).fill("tofu");
+  await page.getByRole("button", { name: /tofu/i }).first().click();
+  await page.getByRole("textbox", { name: "Amount" }).fill("400");
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Save dish" }).click();
+  await expect(page.getByRole("tab", { name: "Saved foods" })).toHaveAttribute("aria-selected", "true");
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Log 1 serve of Tofu curry" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /Tofu curry/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Log food" }).click();
+  await page.getByRole("tab", { name: "My foods" }).click();
+  // The logged meal behind the screen is also called Roti.
+  await expect(page.getByRole("dialog", { name: "Food database" }).getByRole("button", { name: /^Roti/ })).toBeVisible();
 });

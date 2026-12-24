@@ -19,13 +19,19 @@ const FILE: FoodFile = {
 const loadFoods = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/food/load", () => ({ loadFoods }));
 const loadProfile = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/profile", () => ({ loadProfile, emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }) }));
+vi.mock("@/lib/profile", () => ({
+  loadProfileStatus: async () => ({ profile: await loadProfile(), reliable: true }),
+  saveProfile: vi.fn(async () => true),
+  emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }),
+}));
 
 const today = dayKey(new Date());
 const yesterday = lastDays(today)[5];
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
+  // The first-time setup has its own tests (FoodGoals.test.tsx).
+  await db.meta.put({ key: "food:setup_closed", value: true });
   loadFoods.mockReset();
   loadFoods.mockResolvedValue(FILE);
   loadProfile.mockReset();
@@ -60,7 +66,17 @@ describe("Food day", () => {
     expect(screen.queryByRole("button", { name: /Say it|Photo|Barcode/ })).toBeNull();
     expect(screen.getByText("Calories eaten")).toBeInTheDocument();
     expect(screen.queryByText("Calories left")).toBeNull();
-    expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(7);
+    expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(30);
+  });
+
+  it("scrolls back past 30 days to the oldest logged meal", async () => {
+    const old = lastDays(today, 45)[0];
+    await seed(old);
+    show();
+    const strip = () => within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
+    await waitFor(() => expect(strip()).toHaveLength(45));
+    fireEvent.click(strip()[0]);
+    expect(await screen.findByRole("button", { name: /Tofu lunch/ })).toBeInTheDocument();
   });
 
   it("searches, picks a unit, checks and logs, storing nothing before Log it", async () => {
@@ -100,6 +116,16 @@ describe("Food day", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value } });
       expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     }
+  });
+
+  it("reads a thousands comma in the amount as thousands", async () => {
+    show();
+    click("Log food");
+    await search("tofu");
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount" }), { target: { value: "1,000" } });
+    click("Done");
+    expect(screen.getByText(/1000 g/)).toBeInTheDocument();
   });
 
   it("asks before throwing away an unlogged meal", async () => {
@@ -164,21 +190,21 @@ describe("Food day", () => {
     const meal = await seed(yesterday);
     show();
     const days = within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
-    fireEvent.click(days[5]);
+    fireEvent.click(days.at(-2)!);
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
     click("Log again");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const meals = await stored();
     expect(meals.map((m) => m.date).sort()).toEqual([yesterday, today]);
     expect(meals.find((m) => m.id === meal.id)?.date).toBe(yesterday);
-    expect(days[6]).toHaveAttribute("aria-pressed", "true");
+    expect(days.at(-1)).toHaveAttribute("aria-pressed", "true");
   });
 
   it("logs to a past day, and offers the usual meal there", async () => {
     await seed(lastDays(today)[3]);
     await seed(lastDays(today)[4]);
     show();
-    fireEvent.click(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")[5]);
+    fireEvent.click(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button").at(-2)!);
     fireEvent.click(await screen.findByRole("button", { name: "Add usual meal" }));
     expect(await stored()).toHaveLength(2);
     click("Log it");
@@ -218,7 +244,7 @@ describe("Food day", () => {
     show();
     click("Log food");
     await search("dal");
-    fireEvent.click(await screen.findByRole("button", { name: /My dal/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^My dal/ }));
     click("Log it");
     await waitFor(async () => expect(await stored()).toHaveLength(1));
     expect((await stored())[0]).toMatchObject({ source: "saved", ingredients: [{ grams: 100 }] });

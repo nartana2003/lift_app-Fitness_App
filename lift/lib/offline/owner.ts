@@ -87,6 +87,8 @@ export const ACCOUNT_META_KEYS = [
   "catchUpAdded",
   // FOOD_SETTINGS_LOADED_KEY in sync.ts: the next account has not loaded its own yet.
   "food:settings_loaded",
+  // FOOD_SETUP_CLOSED_KEY in lib/food/log.ts: the next account gets its own first-time setup.
+  "food:setup_closed",
 ] as const;
 
 /** meta key prefixes cleared on takeover: monthly photo analyses, evidence-picks cache (built from the goals). */

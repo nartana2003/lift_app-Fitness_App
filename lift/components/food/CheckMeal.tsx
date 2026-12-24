@@ -27,6 +27,8 @@ export function CheckMeal({
   onSave,
   onDelete,
   onAgain,
+  saved,
+  onBookmark,
 }: {
   draft: MealDraft;
   today: string;
@@ -40,6 +42,9 @@ export function CheckMeal({
   onSave: () => void;
   onDelete: () => void;
   onAgain: () => void;
+  /** This meal as it is now is in Saved foods. */
+  saved: boolean;
+  onBookmark: () => void;
 }) {
   const totals = mealTotals(draft);
   const foods = foodCount([draft]);
@@ -72,7 +77,12 @@ export function CheckMeal({
         )
       }
     >
-      <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className="grid size-11 shrink-0 place-items-center disabled:opacity-50" disabled={off} onClick={onBookmark}>
+          <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
+        </button>
+        <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
+      </div>
       <textarea
         aria-label="Meal name"
         rows={2}
