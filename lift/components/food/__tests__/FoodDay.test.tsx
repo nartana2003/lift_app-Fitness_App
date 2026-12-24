@@ -66,7 +66,17 @@ describe("Food day", () => {
     expect(screen.queryByRole("button", { name: /Say it|Photo|Barcode/ })).toBeNull();
     expect(screen.getByText("Calories eaten")).toBeInTheDocument();
     expect(screen.queryByText("Calories left")).toBeNull();
-    expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(7);
+    expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(30);
+  });
+
+  it("scrolls back past 30 days to the oldest logged meal", async () => {
+    const old = lastDays(today, 45)[0];
+    await seed(old);
+    show();
+    const strip = () => within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
+    await waitFor(() => expect(strip()).toHaveLength(45));
+    fireEvent.click(strip()[0]);
+    expect(await screen.findByRole("button", { name: /Tofu lunch/ })).toBeInTheDocument();
   });
 
   it("searches, picks a unit, checks and logs, storing nothing before Log it", async () => {
@@ -180,21 +190,21 @@ describe("Food day", () => {
     const meal = await seed(yesterday);
     show();
     const days = within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
-    fireEvent.click(days[5]);
+    fireEvent.click(days.at(-2)!);
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
     click("Log again");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const meals = await stored();
     expect(meals.map((m) => m.date).sort()).toEqual([yesterday, today]);
     expect(meals.find((m) => m.id === meal.id)?.date).toBe(yesterday);
-    expect(days[6]).toHaveAttribute("aria-pressed", "true");
+    expect(days.at(-1)).toHaveAttribute("aria-pressed", "true");
   });
 
   it("logs to a past day, and offers the usual meal there", async () => {
     await seed(lastDays(today)[3]);
     await seed(lastDays(today)[4]);
     show();
-    fireEvent.click(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")[5]);
+    fireEvent.click(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button").at(-2)!);
     fireEvent.click(await screen.findByRole("button", { name: "Add usual meal" }));
     expect(await stored()).toHaveLength(2);
     click("Log it");

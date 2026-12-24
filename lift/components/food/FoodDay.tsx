@@ -3,7 +3,7 @@
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
 // check and log, manual add, dish, goal, supplements, vitamins). No meal is stored until
 // a button says so: Log it, Save, Log again, Delete, Save and log or a saved food's plus.
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { confirmDialog } from "@/components/ConfirmDialog";
@@ -70,7 +70,9 @@ const SOURCE_ICON: Record<MealSource, "search" | "bookmark" | "pencil" | "mic" |
 };
 
 /** How far back recently logged and usual meals are looked for. */
-const HISTORY_DAYS = 60;
+const HISTORY_DAYS = 365;
+/** The day strip always reaches back this far, and further to the oldest logged meal. */
+const MIN_STRIP_DAYS = 30;
 
 type Editor = { index: number | null; food: PickedFood; start: Pick<MealIngredient, "amount" | "unit"> & { rough?: boolean } };
 
@@ -79,9 +81,16 @@ export function FoodDay() {
   const resting = useRestActive();
   // null follows today, over midnight too.
   const [picked, setPicked] = useState<string | null>(null);
-  const days = lastDays(today);
-  const date = picked && days.includes(picked) ? picked : today;
   const history = useLiveQuery(() => mealsBetween(lastDays(today, HISTORY_DAYS)[0], today), [today]);
+  const year = lastDays(today, HISTORY_DAYS);
+  const oldest = (history ?? []).reduce((min, m) => (m.date < min ? m.date : min), today);
+  const days = year.slice(Math.max(0, Math.min(year.indexOf(oldest), year.length - MIN_STRIP_DAYS)));
+  const date = picked && days.includes(picked) ? picked : today;
+  // Opens on today, at the right-hand end; older days are a swipe away.
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth;
+  }, [days.length]);
   const food = useLiveQuery(async () => ({
     settings: await foodSettings(),
     // Until this is true nothing may write the settings: the account may have some already.
@@ -408,7 +417,7 @@ export function FoodDay() {
           Edit goal
         </button>
       </div>
-      <div role="group" aria-label="Days" className="mb-3 flex justify-between">
+      <div ref={strip} role="group" aria-label="Days" className="mb-3 flex snap-x overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {days.map((day) => {
           const d = new Date(`${day}T12:00:00`);
           const on = day === date;
@@ -419,10 +428,10 @@ export function FoodDay() {
               type="button"
               aria-pressed={on}
               aria-label={d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" })}
-              className={`flex min-w-11 flex-col items-center gap-1 rounded-2xl py-1.5 ${on ? "bg-surface-2" : ""}`}
+              className={`flex w-[calc(100%/7)] min-w-11 shrink-0 snap-start flex-col items-center gap-1 rounded-2xl py-1.5 ${on ? "bg-surface-2" : ""}`}
               onClick={() => setPicked(day === today ? null : day)}
             >
-              <span className="text-xs text-muted">{d.toLocaleDateString("en-AU", { weekday: "short" })}</span>
+              <span className="text-xs text-muted">{d.toLocaleDateString("en-AU", d.getDate() === 1 ? { month: "short" } : { weekday: "short" })}</span>
               {goals.kcal ? (
                 <Ring fraction={kcal / goals.kcal} size={40} stroke={3}>
                   <span className={`text-sm ${on ? "font-bold" : ""}`}>{d.getDate()}</span>

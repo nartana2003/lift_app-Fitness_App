@@ -67,10 +67,10 @@ test("logs offline once the app has loaded, to a past day too", async ({ page, c
   await openFood(page);
   await context.setOffline(true);
   const days = page.getByRole("group", { name: "Days" }).getByRole("button");
-  await days.nth(5).click();
+  await days.nth(-2).click();
   await logTofu(page);
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(1);
-  await days.nth(6).click();
+  await days.last().click();
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Food database" })).toBeVisible();
   await context.setOffline(false);
