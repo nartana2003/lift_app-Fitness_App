@@ -1,7 +1,11 @@
 name: Daily issue
 
-# Once a day, Claude fixes every open issue not labeled "wontfix", "not planned" or "needs-human",
-# in batches of 3 in parallel, oldest first. See solve-issue.yml: a fix reaches main only after the full tests pass.
+# Once a day, Claude fixes approved open issues, in batches of 3 in parallel, oldest first.
+# See solve-issue.yml: a fix reaches main only after the full tests pass.
+# The repository is public, so anyone can open an issue. Only two kinds are approved:
+#   - opened by the repository owner and labeled "auto-fix"
+#   - opened by the Tests workflow and labeled "test-failure"
+# Issues labeled "wontfix", "not planned" or "needs-human" are always skipped.
 # Repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Cron times are UTC.
 on:
   schedule:
@@ -24,9 +28,14 @@ jobs:
       - id: list
         env:
           GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           issues=$(gh issue list --repo "${{ github.repository }}" --state open \
-            --search 'sort:created-asc -label:wontfix -label:"not planned" -label:needs-human' --limit 100 --json number --jq '[.[].number]')
+            --search 'sort:created-asc -label:wontfix -label:"not planned" -label:needs-human' --limit 100 --json number,author,labels \
+            --jq '[.[] | [.labels[].name] as $labels | select(
+              (.author.login == env.OWNER and ($labels | index("auto-fix"))) or
+              (.author.login == "app/github-actions" and ($labels | index("test-failure")))
+            ) | .number]')
           echo "issues=$issues" >> "$GITHUB_OUTPUT"
       # Claude reorders the issues so those likely to touch the same screens or files are not next to each other,
       # because three at a time run in parallel. Any problem here keeps the oldest-first order from the step above.
@@ -59,6 +68,7 @@ jobs:
       matrix:
         issue: ${{ fromJSON(needs.list.outputs.issues) }}
     permissions:
+      actions: write
       contents: write
       issues: write
       pull-requests: write
