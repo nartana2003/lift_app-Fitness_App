@@ -2,9 +2,10 @@ name: Daily issue
 
 # Once a day, Claude fixes approved open issues, in batches of 3 in parallel, oldest first.
 # See solve-issue.yml: a fix reaches main only after the full tests pass.
-# The repository is public, so anyone can open an issue. Only two kinds are approved:
+# The repository is public, so anyone can open an issue. Only three kinds are approved:
 #   - opened by the repository owner and labeled "auto-fix"
 #   - opened by the Tests workflow and labeled "test-failure"
+#   - opened from a Sentry error (sentry-issues.yml), then labeled "auto-fix" by a person
 # Issues labeled "wontfix", "not planned" or "needs-human" are always skipped.
 # Repository secret: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Cron times are UTC.
 on:
@@ -34,7 +35,8 @@ jobs:
             --search 'sort:created-asc -label:wontfix -label:"not planned" -label:needs-human' --limit 100 --json number,author,labels \
             --jq '[.[] | [.labels[].name] as $labels | select(
               (.author.login == env.OWNER and ($labels | index("auto-fix"))) or
-              (.author.login == "app/github-actions" and ($labels | index("test-failure")))
+              (.author.login == "app/github-actions" and ($labels | index("test-failure"))) or
+              (.author.login == "app/github-actions" and ($labels | index("sentry")) and ($labels | index("auto-fix")))
             ) | .number]')
           echo "issues=$issues" >> "$GITHUB_OUTPUT"
       # Claude reorders the issues so those likely to touch the same screens or files are not next to each other,
