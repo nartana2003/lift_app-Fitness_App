@@ -26,7 +26,7 @@ export async function POST(req: Request): Promise<Response> {
     const checked = validateInput(body.value);
     if (!checked.ok) return invalidRequest();
 
-    const result = await runAi(client, buildPrompt(checked.input, catalogue));
+    const result = await runAi(client, buildPrompt(checked.input, catalogue), "social-import");
     if (!result.ok) return aiFailure(result.reason);
 
     const workout = parseResponseText(result.text, checked.input, index);

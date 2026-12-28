@@ -9,6 +9,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { aiConfiguredFrom, type AiEnv } from "./configured";
+import { reportFailure } from "../monitoring/report";
 
 /** Model for every Lift AI feature. */
 export const AI_MODEL = "claude-sonnet-5-5";
@@ -101,20 +102,25 @@ export type AiResult =
 /**
  * One call to Claude. Never throws: SDK errors are mapped to a reason code and
  * their messages are dropped, so nothing from the request (including the key)
- * can leak into a response.
+ * can leak into a response. A failed call is reported to monitoring with the
+ * reason and `feature` only; having no key (no client) is not a failure.
  */
-export async function runAi(client: AiClient | null, req: AiRequest): Promise<AiResult> {
+export async function runAi(client: AiClient | null, req: AiRequest, feature = "unknown"): Promise<AiResult> {
   if (!client) return { ok: false, reason: "unavailable" };
+  const fail = (reason: AiFailureReason, reported: string = reason): AiResult => {
+    reportFailure("ai", { feature, reason: reported });
+    return { ok: false, reason };
+  };
   let message: AiMessage;
   try {
     message = await client.createMessage(buildParams(req));
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) return { ok: false, reason: "rate_limited" };
-    if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: "unavailable" };
-    if (err instanceof Anthropic.APIConnectionError) return { ok: false, reason: "unavailable" };
-    return { ok: false, reason: "error" };
+    if (err instanceof Anthropic.RateLimitError) return fail("rate_limited");
+    if (err instanceof Anthropic.AuthenticationError) return fail("unavailable", "key_rejected");
+    if (err instanceof Anthropic.APIConnectionError) return fail("unavailable", "no_connection");
+    return fail("error");
   }
-  if (message.stop_reason === "refusal") return { ok: false, reason: "refused" };
-  if (message.stop_reason === "max_tokens") return { ok: false, reason: "truncated" };
+  if (message.stop_reason === "refusal") return fail("refused");
+  if (message.stop_reason === "max_tokens") return fail("truncated");
   return { ok: true, text: messageText(message), message };
 }

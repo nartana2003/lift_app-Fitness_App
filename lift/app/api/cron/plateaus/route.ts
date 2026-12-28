@@ -14,6 +14,7 @@ const catalogue = catalogueJson as unknown as Exercise[];
 
 export async function GET(req: Request) {
   return handleCronJob(req, {
+    job: "plateaus",
     env: process.env,
     run: (ai) => runPlateauJob(supabasePlateauStore(supabaseAdmin()), ai, catalogue),
   });

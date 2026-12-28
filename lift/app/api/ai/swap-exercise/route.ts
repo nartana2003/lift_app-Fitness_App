@@ -30,7 +30,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!ctx) return invalidRequest();
     // Nothing to rank: answer without spending a model call.
     if (ctx.candidates.length === 0) return aiOk(ruleSwap(ctx));
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "swap-exercise");
     if (!result.ok) return aiFailure(result.reason);
 
     const swap = parseResponseText(result.text, ctx);

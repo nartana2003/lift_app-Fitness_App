@@ -16,6 +16,8 @@ import { isCronAuthorized } from "../cronAuth";
 import { adminConfiguredFrom } from "../push/endpoint";
 import { isMuscle } from "../ai/validate";
 import type { MuscleGroup } from "../muscles";
+import { reportFailure } from "../monitoring/report";
+import { flushReports } from "../monitoring/server";
 
 /** Model calls per run; every user past the budget gets the rule-based answer. */
 export const MAX_AI_CALLS_PER_RUN = 25;
@@ -27,6 +29,8 @@ export const PAGE_ROWS = 1000;
 export const MAX_ROWS = 20_000;
 
 export type CronJobDeps<T> = {
+  /** Name shown in monitoring. */
+  job: string;
   env: AiEnv;
   /** Runs the job; gets null when there is no AI key (rule-based only). */
   run: (ai: AiClient | null) => Promise<T>;
@@ -39,9 +43,15 @@ export async function handleCronJob<T>(req: Request, deps: CronJobDeps<T>): Prom
   }
   if (!adminConfiguredFrom(deps.env)) return Response.json({ unavailable: true }, { status: 503 });
   try {
-    return Response.json(await deps.run(getAiClient(deps.env)));
-  } catch {
+    const result = await deps.run(getAiClient(deps.env));
+    const failed = (result as Partial<CronJobResult> | null)?.failed;
+    if (failed) reportFailure("cron", { job: deps.job, reason: "some users failed", failed });
+    return Response.json(result);
+  } catch (e) {
+    reportFailure("cron", { job: deps.job }, e);
     return Response.json({ error: "failed" }, { status: 500 });
+  } finally {
+    await flushReports();
   }
 }
 

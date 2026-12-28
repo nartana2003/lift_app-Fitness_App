@@ -25,7 +25,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!checked.ok) return invalidRequest();
 
     const ctx = buildContext(checked.input, catalogue);
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "goal-gaps");
     if (!result.ok) return aiFailure(result.reason);
 
     const gaps = parseResponseText(result.text, ctx);

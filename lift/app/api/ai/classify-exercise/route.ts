@@ -22,7 +22,7 @@ export async function POST(req: Request): Promise<Response> {
     const checked = validateInput(body.value);
     if (!checked.ok) return invalidRequest();
 
-    const result = await runAi(client, buildPrompt(checked.input));
+    const result = await runAi(client, buildPrompt(checked.input), "classify-exercise");
     // 503 {unavailable:true} from this route means only "no key" (the client
     // then stops asking for the session); Claude being unreachable is a 502.
     if (!result.ok) return aiFailure(result.reason === "unavailable" ? "error" : result.reason);

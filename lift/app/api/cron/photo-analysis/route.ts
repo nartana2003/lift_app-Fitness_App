@@ -12,6 +12,7 @@ export const maxDuration = 300;
 
 export async function GET(req: Request) {
   return handleCronJob(req, {
+    job: "photo-analysis",
     env: process.env,
     run: (ai) => runPhotoJob(supabasePhotoStore(supabaseAdmin()), ai),
   });

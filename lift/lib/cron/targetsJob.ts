@@ -60,7 +60,7 @@ export function weeklySets(facts: SetFact[], starts: Date[]): WeekSets[] {
 
 async function recheck(input: RecheckInput, ai: AiClient | null): Promise<RecheckResult> {
   if (!ai) return ruleRecheck(input);
-  const res = await runAi(ai, buildPrompt(input));
+  const res = await runAi(ai, buildPrompt(input), "target-recheck cron");
   return (res.ok && parseResponseText(res.text, input)) || ruleRecheck(input);
 }
 
