@@ -58,7 +58,7 @@ export const fmtNutrient = (key: NutrientKey, value: number | undefined) =>
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-const PLURAL: Record<string, string> = { cup: "cups", piece: "pieces", bowl: "bowls", slice: "slices" };
+const PLURAL: Record<string, string> = { cup: "cups", piece: "pieces", bowl: "bowls", slice: "slices", serve: "serves" };
 
 /** "150 g", "1.5 cups", "2 pieces". */
 export function describeAmount({ amount, unit }: Pick<MealIngredient, "amount" | "unit">): string {
@@ -166,6 +166,42 @@ export function editableFood(ingredient: MealIngredient, known?: Pick<PickedFood
 export function oneServe(food: Pick<UserFoodRow, "ingredients" | "serves">): MealIngredient[] {
   const serves = food.serves ?? 1;
   return (food.ingredients ?? []).map((i) => ({ ...i, grams: i.grams / serves, amount: i.amount / serves }));
+}
+
+/**
+ * A typed number, or undefined when blank or not a number of zero or more. A comma
+ * before exactly three digits groups thousands ("1,000"), else it is a decimal point ("2,5").
+ */
+export function typedNumber(text: string): number | undefined {
+  const t = text.trim();
+  const n = t ? Number(/^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(t) ? t.replace(/,/g, "") : t.replace(",", ".")) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/**
+ * A food typed in by hand, from what one serve of `weight` grams holds. A value left
+ * out stays "not listed". Undefined without a name, a weight or the calories, or when
+ * a value given is not a number.
+ */
+export function manualFood(input: { name: string; weight: string; kcal: string; protein: string; carbs: string; fat: string }) {
+  const name = input.name.trim();
+  const weight = typedNumber(input.weight);
+  if (!name || !weight || weight < 1 || weight > 10_000 || typedNumber(input.kcal) === undefined) return undefined;
+  const per100: Food["per100"] = {};
+  for (const key of ["kcal", "protein", "carbs", "fat"] as const) {
+    if (!input[key].trim()) continue;
+    const value = typedNumber(input[key]);
+    if (value === undefined || value > 20_000) return undefined;
+    per100[key] = (value * 100) / weight;
+  }
+  return { kind: "manual" as const, name, serves: null, ingredients: null, per100, units: { serve: weight } };
+}
+
+/** The saved food or dish that is this meal: the same name and one serve of the same foods. */
+export function savedAs(foods: readonly UserFoodRow[], meal: Pick<MealDraft, "name" | "ingredients">): UserFoodRow | undefined {
+  const name = meal.name.trim().toLowerCase();
+  const key = (list: readonly MealIngredient[]) => JSON.stringify(list.map((i) => [i.food_id, round2(i.grams)]));
+  return foods.find((f) => f.ingredients && f.name.toLowerCase() === name && key(oneServe(f)) === key(meal.ingredients));
 }
 
 /** Logged meals, latest first, one per name. */

@@ -27,6 +27,11 @@ export function CheckMeal({
   onSave,
   onDelete,
   onAgain,
+  saved,
+  onBookmark,
+  photo,
+  missing,
+  onFix,
 }: {
   draft: MealDraft;
   today: string;
@@ -40,6 +45,13 @@ export function CheckMeal({
   onSave: () => void;
   onDelete: () => void;
   onAgain: () => void;
+  /** This meal as it is now is in Saved foods. */
+  saved: boolean;
+  onBookmark: () => void;
+  photo?: React.ReactNode;
+  /** Foods the photo or the words held that matched nothing in the database. */
+  missing: string[];
+  onFix: () => void;
 }) {
   const totals = mealTotals(draft);
   const foods = foodCount([draft]);
@@ -66,13 +78,24 @@ export function CheckMeal({
             </button>
           </>
         ) : (
-          <button type="button" className="btn-primary flex-1" disabled={off} onClick={onSave}>
-            Log it
-          </button>
+          <>
+            <button type="button" className="btn-ghost flex-1" disabled={busy || empty} onClick={onFix}>
+              Fix it
+            </button>
+            <button type="button" className="btn-primary flex-1" disabled={off} onClick={onSave}>
+              Log it
+            </button>
+          </>
         )
       }
     >
-      <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
+      {photo}
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className="grid size-11 shrink-0 place-items-center disabled:opacity-50" disabled={off} onClick={onBookmark}>
+          <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
+        </button>
+        <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
+      </div>
       <textarea
         aria-label="Meal name"
         rows={2}
@@ -107,6 +130,11 @@ export function CheckMeal({
         </button>
       </div>
       {empty && <p className="text-sm text-muted">Add at least one food to {draft.id ? "save" : "log"} this meal.</p>}
+      {missing.length > 0 && (
+        <p role="status" className="text-sm text-warn">
+          Not in the food database, so not counted: {missing.join(", ")}. Use Add more, then Manual add.
+        </p>
+      )}
       <ul className="divide-y divide-border">
         {draft.ingredients.map((ing, i) => (
           <li key={i}>

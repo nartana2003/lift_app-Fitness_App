@@ -19,13 +19,14 @@ vi.mock("@/components/progress/PeriodCard", () => ({ PeriodCard: () => <div>peri
 vi.mock("@/components/goals/WeeklyGoalsCard", () => ({ WeeklyGoalsCard: () => <div>weekly-goals</div> }));
 vi.mock("@/components/goals/CardioGoalCard", () => ({ CardioGoalCard: () => <div>cardio-goal</div> }));
 vi.mock("@/components/progress/PlateauCard", () => ({ PlateauCard: () => <div>plateau-card</div> }));
+vi.mock("@/components/progress/FoodTab", () => ({ FoodTab: () => <div>food-tab</div> }));
 vi.mock("@/components/progress/ExercisesTab", () => ({ ExercisesTab: () => <div>exercises-tab</div> }));
 vi.mock("@/components/progress/MeasurementsTab", () => ({ MeasurementsTab: () => <div>measurements-tab</div> }));
 vi.mock("@/components/progress/PhotosTab", () => ({ PhotosTab: () => <div>photos-tab</div> }));
 
 import ProgressPage from "@/app/(tabs)/progress/page";
 
-const TAB_LABELS = ["Progress", "Exercises", "Measurements", "Photos"];
+const TAB_LABELS = ["Progress", "Food", "Exercises", "Measurements", "Photos"];
 const tabButtons = () => screen.getAllByRole("button").filter((b) => TAB_LABELS.includes(b.textContent ?? ""));
 const isActive = (name: string) => screen.getByRole("button", { name }).className.includes("border-accent");
 
@@ -40,7 +41,7 @@ beforeEach(async () => {
 });
 
 describe("Progress sub-tabs", () => {
-  it("shows the four sub-tabs in order", async () => {
+  it("shows the five sub-tabs in order", async () => {
     renderAt();
     expect(await screen.findByRole("heading", { name: "Progress" })).toBeInTheDocument();
     expect(tabButtons().map((b) => b.textContent)).toEqual(TAB_LABELS);
@@ -63,6 +64,7 @@ describe("Progress sub-tabs", () => {
   });
 
   it.each([
+    ["food", "Food", "food-tab"],
     ["exercises", "Exercises", "exercises-tab"],
     ["measurements", "Measurements", "measurements-tab"],
     ["photos", "Photos", "photos-tab"],
@@ -89,6 +91,8 @@ describe("Progress sub-tabs", () => {
     expect(replace).toHaveBeenLastCalledWith("/progress?tab=exercises", { scroll: false });
     fireEvent.click(screen.getByRole("button", { name: "Photos" }));
     expect(replace).toHaveBeenLastCalledWith("/progress?tab=photos", { scroll: false });
+    fireEvent.click(screen.getByRole("button", { name: "Food" }));
+    expect(replace).toHaveBeenLastCalledWith("/progress?tab=food", { scroll: false });
   });
 
   it("tapping Progress goes back to the bare /progress URL", async () => {

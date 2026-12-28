@@ -61,7 +61,7 @@ describe("upgrade to db version 9", () => {
     // Nothing else is touched.
     expect((await db.meta.get("settings"))?.value).toEqual({ unit: "kg" });
     expect(await db.workouts.get("w1")).toBeTruthy();
-    expect(db.verno).toBe(10);
+    expect(db.verno).toBe(11);
   });
 
   it("queues the targets after what was already waiting, which is kept", async () => {

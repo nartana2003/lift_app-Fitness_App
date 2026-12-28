@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { describeAmount, fmtNutrient, ingredientOf, round2, type PickedFood } from "@/lib/food/day";
+import { describeAmount, fmtNutrient, ingredientOf, round2, typedNumber, type PickedFood } from "@/lib/food/day";
 import { GRAMS_PER_OZ, nutrientsFor, sumNutrients } from "@/lib/food/maths";
 import type { MealIngredient } from "@/lib/offline/db";
 import { Icon, NutrientCard, roundButton, Screen } from "./parts";
 
-const UNIT_LABEL: Record<string, string> = { g: "g", oz: "Oz", cup: "Cup", piece: "Piece", tbsp: "Tbsp", tsp: "Tsp", slice: "Slice", bowl: "Bowl" };
+const UNIT_LABEL: Record<string, string> = { g: "g", oz: "Oz", cup: "Cup", piece: "Piece", tbsp: "Tbsp", tsp: "Tsp", slice: "Slice", bowl: "Bowl", serve: "Serve" };
 
 /** The most one ingredient may weigh; the sync rules refuse more. */
 const MAX_GRAMS = 100_000;
@@ -31,7 +31,7 @@ export function IngredientEditor({
   const [touched, setTouched] = useState(false);
 
   // Untouched, the ingredient keeps its unrounded amount.
-  const amount = touched ? Number(text.replace(",", ".")) : start.amount;
+  const amount = touched ? (typedNumber(text) ?? NaN) : start.amount;
   const made = text.trim() ? ingredientOf(food, amount, unit) : undefined;
   const ok = !!made && made.grams > 0 && made.grams <= MAX_GRAMS && made.amount <= MAX_GRAMS;
   const totals = sumNutrients(ok ? [nutrientsFor(food.per100, made.grams)] : []);
