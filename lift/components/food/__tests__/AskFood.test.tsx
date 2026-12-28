@@ -67,6 +67,15 @@ async function say(text: string) {
 }
 
 describe("photo", () => {
+  it("shows no image when the photo address is not a blob address", async () => {
+    URL.createObjectURL = vi.fn(() => "https://example.com/x.jpg");
+    answer([item("dal", "afcd:dal")]);
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    const check = await screen.findByRole("dialog", { name: "Check and log" });
+    expect(within(check).queryByRole("img", { name: "Your meal" })).toBeNull();
+  });
+
   it("shows the foods to check, stores nothing before Log it, then keeps the photo with the meal", async () => {
     answer([item("dal", "afcd:dal"), item("poi", null)]);
     await show();

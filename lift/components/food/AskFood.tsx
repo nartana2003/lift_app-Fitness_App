@@ -97,6 +97,8 @@ export function MealPhoto({ blob }: { blob: Blob }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const u = URL.createObjectURL(blob);
+    // Only a blob: address of this page ever reaches the image.
+    if (!u.startsWith("blob:")) return;
     setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [blob]);
