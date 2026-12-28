@@ -11,6 +11,7 @@ import { PeriodCard } from "@/components/progress/PeriodCard";
 import { WeeklyGoalsCard } from "@/components/goals/WeeklyGoalsCard";
 import { CardioGoalCard } from "@/components/goals/CardioGoalCard";
 import { PlateauCard } from "@/components/progress/PlateauCard";
+import { FoodTab } from "@/components/progress/FoodTab";
 import { ExercisesTab } from "@/components/progress/ExercisesTab";
 import { MeasurementsTab } from "@/components/progress/MeasurementsTab";
 import { PhotosTab } from "@/components/progress/PhotosTab";
@@ -19,6 +20,7 @@ import { useSettings } from "@/lib/settings";
 
 const TABS = [
   { key: "progress", label: "Progress" },
+  { key: "food", label: "Food" },
   { key: "exercises", label: "Exercises" },
   { key: "measurements", label: "Measurements" },
   { key: "photos", label: "Photos" },
@@ -62,6 +64,7 @@ function ProgressInner() {
           <PlateauCard />
         </div>
       )}
+      {tab === "food" && <FoodTab />}
       {tab === "exercises" && <ExercisesTab />}
       {tab === "measurements" && <MeasurementsTab />}
       {tab === "photos" && <PhotosTab />}

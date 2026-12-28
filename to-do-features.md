@@ -41,19 +41,3 @@ When setting it up:
 -There should be a way to refine and existing split also
 -The logic for this seems hard to mock-up ngl
 
-# Progress Tab
--The bar chart for weekly progress looks weird I wanna change back to OG
--The Inivisual charts of exercises also fix UI looks weird ass
--I wanna add that Weekly and Monthly Progfress views when you tap them like Lyfta has
-
-# Catch-Up
--Should catch-up shpw projected in the Progeress chart if user has not added the suggested exercise?
-
-# Calorie Counter
-- Like Cal AI with text and voice
--Great UI probs a tab in Lift app
-- Plan and mockup pictures: `docs/calorie-tracker/plan.md`. Read it first. It covers how the AI works, the food databases, the maths, goals and every screen decision
-- Not approved for building yet
-
-# Some Observability 
--Add some obseravbility to make this 
