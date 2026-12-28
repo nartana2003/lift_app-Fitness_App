@@ -5,7 +5,8 @@ name: Tests
 # Branches named wip/... are tested but never open an issue, so unfinished work is not auto-fixed.
 on:
   push:
-    branches-ignore: ["auto-fix/**"]
+    # Dependabot branches are tested through their pull request instead, so a bad update never opens an issue.
+    branches-ignore: ["auto-fix/**", "dependabot/**"]
   # Pull requests into main get the same checks, so auto-merge can wait for them.
   pull_request:
     branches: [main]
