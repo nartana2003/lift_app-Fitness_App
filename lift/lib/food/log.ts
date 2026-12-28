@@ -7,6 +7,7 @@
 import { supabaseConfigured } from "@/lib/supabase/configured";
 import { after } from "../nextTarget";
 import { db, FOOD_SETTINGS_ID, uuid, type FoodSettingsRow, type MealRow, type Supplement, type SupplementPeriod, type UserFoodRow } from "../offline/db";
+import { queueMealPhotoDelete } from "../offline/mealPhotoSync";
 import { foodSettingsFromRemote, MAX_SUPPLEMENT_PERIODS, mealFromRemote, userFoodFromRemote } from "../offline/remote";
 import { FOOD_SETTINGS_LOADED_KEY, writeAndQueue } from "../offline/sync";
 import { dayKey } from "../planner";
@@ -34,10 +35,10 @@ export const DEFAULT_FOOD_SETTINGS: FoodSettings = {
   never_suggest: [],
 };
 
-/** Saves a meal. Saving one that was deleted brings it back (undo). */
-export async function saveMeal(input: MealInput, now = new Date()): Promise<MealRow> {
+/** Saves a meal, with its photo if it has a new one. Saving one that was deleted brings it back (undo). */
+export async function saveMeal(input: MealInput, now = new Date(), photo?: Blob): Promise<MealRow> {
   let row!: MealRow;
-  await writeAndQueue([db.meals], async () => {
+  await writeAndQueue([db.meals, db.meal_photos], async () => {
     const id = input.id ?? uuid();
     const prev = await db.meals.get(id);
     const photo_path = input.photo_path === undefined ? (prev?.photo_path ?? null) : input.photo_path;
@@ -45,18 +46,21 @@ export async function saveMeal(input: MealInput, now = new Date()): Promise<Meal
     if (!clean) throw new Error("Not a usable meal");
     row = clean;
     await db.meals.put(row);
+    if (photo) await db.meal_photos.put({ id, blob: photo });
     return [{ table: "meals", op: "upsert", row }];
   });
   return row;
 }
 
+/** Deletes a meal, and its photo here and on the server. */
 export async function deleteMeal(id: string, now = new Date()): Promise<void> {
-  await writeAndQueue([db.meals], async () => {
+  await writeAndQueue([db.meals, db.meal_photos, db.meta], async () => {
     const prev = await db.meals.get(id);
     if (!prev || prev.deleted_at) return [];
     const at = after(prev.updated_at, now);
-    const row: MealRow = { ...prev, updated_at: at, deleted_at: at };
+    const row: MealRow = { ...prev, photo_path: null, updated_at: at, deleted_at: at };
     await db.meals.put(row);
+    if (prev.photo_path || (await db.meal_photos.get(id))) await queueMealPhotoDelete(id);
     return [{ table: "meals", op: "upsert", row }];
   });
 }

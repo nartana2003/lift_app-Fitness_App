@@ -51,6 +51,11 @@ const show = () =>
     </>,
   );
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** The plus button, then Food database in its menu. */
+const openDatabase = () => {
+  click("Log food");
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Log food" })).getByRole("button", { name: "Food database" }));
+};
 const type = (name: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
 /** Two clicks before React can draw again. */
 const doubleTap = (el: HTMLElement) =>
@@ -64,7 +69,7 @@ const foods = async () => (await db.foods.toArray()).filter((f) => !f.deleted_at
 const settings = () => db.food_settings.get(FOOD_SETTINGS_ID);
 const openSearch = async () => {
   await screen.findByText("Log your first meal");
-  click("Log food");
+  openDatabase();
 };
 const addByHand = () => {
   click("Manual add");

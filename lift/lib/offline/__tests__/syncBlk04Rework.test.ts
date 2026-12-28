@@ -371,6 +371,7 @@ describe("every meta key the app writes is classified", () => {
     "cacheKey(goals.goalType": ["evidence-picks:*"],
     "analysisKey(month)": ["photo_analysis:*"],
     PLATEAU_DISMISSED_KEY: ["plateau_dismissed"],
+    DELETED_KEY: ["meal_photos:deleted"],
   };
 
   it("finds the writes and classifies each key as account data or device preference", () => {

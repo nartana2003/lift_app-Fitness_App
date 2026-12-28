@@ -54,6 +54,8 @@ const photoWorkoutId = (p: object): string | undefined => {
   const w = (p as { workout_id?: unknown }).workout_id;
   return typeof w === "string" && w.length > 0 ? w : undefined;
 };
+/** A meal's photo, by the meal's id. */
+export type ExportedMealPhoto = { id: string; image: string };
 export type MetaEntry = { key: string; value: unknown };
 
 export type BackupTables = {
@@ -80,6 +82,8 @@ export type BackupTables = {
   meals: MealRow[];
   foods: UserFoodRow[];
   food_settings: FoodSettingsRow[];
+  /** Photos of those meals that are on this device. Left out of older files. */
+  meal_photos: ExportedMealPhoto[];
 };
 /**
  * The tables counted on the restore screen. Renames are counted under meta
@@ -105,6 +109,7 @@ export const BACKUP_TABLES: BackupTable[] = [
   "meals",
   "foods",
   "food_settings",
+  "meal_photos",
   "meta",
 ];
 
@@ -123,6 +128,7 @@ export const TABLE_LABELS: Record<BackupTable, string> = {
   meals: "Meals",
   foods: "My foods",
   food_settings: "Food settings",
+  meal_photos: "Meal photos",
   meta: "Settings and goals",
 };
 
@@ -150,6 +156,8 @@ export function dataUrlToBlob(url: string): Blob {
 /** Snapshot of all local data. Leaves out the sync outbox, the in-progress workout and secrets. */
 export async function exportBackup(now: Date = new Date()): Promise<Backup> {
   const photos = await db.photos.toArray();
+  const meals = (await db.meals.toArray()).filter((r) => !r.deleted_at);
+  const mealPhotos = (await db.meal_photos.bulkGet(meals.map((m) => m.id))).filter((p) => p !== undefined);
   const meta = (await db.meta.toArray()).filter((m) => !EXCLUDED_META_KEYS.includes(m.key) && m.key !== LEGACY_RENAMES_KEY && m.key !== LEGACY_NEXT_TARGETS_KEY);
   return {
     format: BACKUP_FORMAT,
@@ -176,9 +184,10 @@ export async function exportBackup(now: Date = new Date()): Promise<Backup> {
       exercise_media: (await db.exercise_media.toArray()).filter((r) => hasMedia(r)),
       exercise_renames: (await db.exercise_renames.toArray()).filter((r) => !!r.name),
       catch_up_weeks: await db.catch_up_weeks.toArray(),
-      meals: (await db.meals.toArray()).filter((r) => !r.deleted_at),
+      meals,
       foods: (await db.foods.toArray()).filter((r) => !r.deleted_at),
       food_settings: await db.food_settings.toArray(),
+      meal_photos: await Promise.all(mealPhotos.map(async (p) => ({ id: p.id, image: await blobToDataUrl(p.blob) }))),
     },
   };
 }
@@ -215,7 +224,7 @@ type Kind =
 
 type Schema = Record<string, Kind>;
 
-type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media" | "catch_up_weeks" | "meals" | "foods" | "food_settings">;
+type RowTable = Exclude<BackupTable, "meta" | "photos" | "exercise_media" | "catch_up_weeks" | "meals" | "foods" | "food_settings" | "meal_photos">;
 
 const SCHEMAS: Record<RowTable, Schema> = {
   workouts: { id: "string", started_at: "string", ended_at: "string?", notes: "string?", routine_id: "string?" },
@@ -432,6 +441,11 @@ export function parseBackup(text: string): ParseResult {
       if (!DATA_URL.test(p.image)) throw new Error(`photos row ${i + 1}: "image" is not an embedded image`);
     });
 
+    const meal_photos = checkRows("meal_photos", t.meal_photos, { id: "string", image: "string" }) as ExportedMealPhoto[];
+    meal_photos.forEach((p, i) => {
+      if (!DATA_URL.test(p.image)) throw new Error(`meal_photos row ${i + 1}: "image" is not an embedded image`);
+    });
+
     if (t.meta !== undefined && !Array.isArray(t.meta)) throw new Error(`"meta" must be a list`);
     const meta: MetaEntry[] = ((t.meta as unknown[] | undefined) ?? []).map((m, i) => {
       if (!isObj(m) || typeof m.key !== "string" || m.key.length === 0) throw new Error(`meta row ${i + 1} has no key`);
@@ -467,7 +481,7 @@ export function parseBackup(text: string): ParseResult {
     const foods = checkFood("foods", t.foods, userFoodFromRemote);
     const food_settings = checkFood("food_settings", t.food_settings, foodSettingsFromRemote);
 
-    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media, catch_up_weeks, meals, foods, food_settings } as unknown as BackupTables;
+    const tables = { ...rowTables, photos, meta, exercise_renames, exercise_media, catch_up_weeks, meals, foods, food_settings, meal_photos } as unknown as BackupTables;
     // Mirrors the local store's own rules: one measurement per type per day, one plan per day.
     uniqueBy("measurements", tables.measurements, (m) => `${m.type} ${m.date}`, "type and date");
     uniqueBy("planned_days", tables.planned_days, (d) => d.date, "date");
@@ -519,7 +533,7 @@ async function missing<T extends { id: string }>(table: { bulkGet(keys: string[]
  *   keeping its change time;
  * - meals, the user's own foods and the food settings are added only when this
  *   device has no such row (one deleted here stays deleted), keeping their
- *   change time.
+ *   change time. A meal photo is added to a meal that is here and has none.
  * Everything is written in one transaction. Importing the same file twice adds
  * nothing the second time.
  */
@@ -550,6 +564,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       db.meals,
       db.foods,
       db.food_settings,
+      db.meal_photos,
       db.outbox,
     ],
     async () => {
@@ -619,11 +634,17 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
       const localWeeks = await db.catch_up_weeks.bulkGet(weekRows.map((r) => r.week));
       const weeks = weekRows.filter((_, i) => localWeeks[i] === undefined);
 
-      const meals = await missing(db.meals, (t.meals ?? []).filter((r) => !r.deleted_at));
+      // A meal whose photo is in the file uploads it again: the server's copy may be gone, or be another account's.
+      const withPhoto = new Set((t.meal_photos ?? []).map((p) => p.id));
+      const meals = (await missing(db.meals, (t.meals ?? []).filter((r) => !r.deleted_at))).map((m) => (withPhoto.has(m.id) ? { ...m, photo_path: null } : m));
       const foods = await missing(db.foods, (t.foods ?? []).filter((r) => !r.deleted_at));
       const foodSettings = await missing(db.food_settings, t.food_settings ?? []);
 
       await db.meals.bulkAdd(meals);
+      const freePhotos = await missing(db.meal_photos, t.meal_photos ?? []);
+      const photoMeals = await db.meals.bulkGet(freePhotos.map((p) => p.id));
+      const mealPhotos = freePhotos.filter((_, i) => photoMeals[i] && !photoMeals[i].deleted_at);
+      await db.meal_photos.bulkAdd(mealPhotos.map((p) => ({ id: p.id, blob: dataUrlToBlob(p.image) })));
       await db.foods.bulkAdd(foods);
       await db.food_settings.bulkAdd(foodSettings);
       await db.meta.bulkAdd(meta);
@@ -646,6 +667,7 @@ export async function importBackup(backup: Backup): Promise<ImportSummary> {
         meals,
         foods,
         food_settings: foodSettings,
+        meal_photos: mealPhotos,
         meta,
       };
       for (const name of BACKUP_TABLES) {

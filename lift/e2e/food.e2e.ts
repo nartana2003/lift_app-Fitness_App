@@ -21,8 +21,14 @@ async function openFood(page: Page) {
 
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-async function logTofu(page: Page) {
+/** The plus button, then Food database in its menu. */
+async function openDatabase(page: Page) {
   await page.getByRole("button", { name: "Log food" }).click();
+  await page.getByRole("dialog", { name: "Log food" }).getByRole("button", { name: "Food database" }).click();
+}
+
+async function logTofu(page: Page) {
+  await openDatabase(page);
   await page.getByRole("searchbox", { name: "Search foods" }).fill("tofu");
   await page.getByRole("button", { name: /tofu/i }).first().click();
   await page.getByRole("textbox", { name: "Amount" }).fill("200");
@@ -123,7 +129,7 @@ test("set up, change the goal and count a supplement", async ({ page }) => {
 
 test("add a food by hand, build a dish and log a serve in one tap", async ({ page }) => {
   await openFood(page);
-  await page.getByRole("button", { name: "Log food" }).click();
+  await openDatabase(page);
   await page.getByRole("button", { name: "Manual add" }).click();
   await page.getByRole("textbox", { name: "Food name" }).fill("Roti");
   await page.getByRole("textbox", { name: "Calories" }).fill("106");
@@ -131,7 +137,7 @@ test("add a food by hand, build a dish and log a serve in one tap", async ({ pag
   await page.getByRole("button", { name: "Save and log" }).click();
   await expect(page.getByRole("button", { name: /Roti/ })).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Log food" }).click();
+  await openDatabase(page);
   await page.getByRole("button", { name: "New dish" }).click();
   await page.getByRole("textbox", { name: "Dish name" }).fill("Tofu curry");
   await page.getByRole("textbox", { name: "Serves it makes" }).fill("4");
@@ -149,7 +155,7 @@ test("add a food by hand, build a dish and log a serve in one tap", async ({ pag
   await page.reload();
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("button", { name: /Tofu curry/ })).toHaveCount(1);
-  await page.getByRole("button", { name: "Log food" }).click();
+  await openDatabase(page);
   await page.getByRole("tab", { name: "My foods" }).click();
   // The logged meal behind the screen is also called Roti.
   await expect(page.getByRole("dialog", { name: "Food database" }).getByRole("button", { name: /^Roti/ })).toBeVisible();

@@ -32,6 +32,9 @@ const PATHS = {
     </>
   ),
   pencil: <path d="M4 20h4L19 9l-4-4L4 16Z" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  stop: <path d="M7 7h10v10H7z" />,
   barcode: <path d="M4 6v12M8 6v12M11 6v12M15 6v12M20 6v12" />,
 };
 

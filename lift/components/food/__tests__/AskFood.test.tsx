@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
+import { FoodDay } from "@/components/food/FoodDay";
+import { MSG_NO_FOOD, MSG_UNAVAILABLE } from "@/lib/food/ask";
+import type { FoodFile } from "@/lib/food/types";
+import { db } from "@/lib/offline/db";
+import type { Recognition } from "@/lib/speech";
+
+const FILE: FoodFile = {
+  attribution: [],
+  foods: [
+    { id: "afcd:dal", name: "Dal", per100: { kcal: 100 } },
+    { id: "afcd:rice", name: "Rice, white, boiled", per100: { kcal: 130 } },
+  ],
+};
+vi.mock("@/lib/food/load", () => ({ loadFoods: async () => FILE }));
+vi.mock("@/lib/profile", () => ({
+  loadProfileStatus: async () => ({ profile: { gender: "", birth_date: "" }, reliable: true }),
+  saveProfile: vi.fn(async () => true),
+  emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }),
+}));
+const shrinkPhoto = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/exerciseMedia", async (original) => ({ ...(await original<object>()), shrinkPhoto }));
+
+const syncMealPhotos = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/offline/mealPhotoSync", async (original) => ({ ...(await original<object>()), syncMealPhotos }));
+
+const fetched = vi.fn();
+const item = (name: string, food_id: string | null, o: object = {}) => ({ name, food_id, item: null, grams: 200, rough: true, ...o });
+const answer = (items: unknown[], status = 200) => fetched.mockResolvedValueOnce(new Response(JSON.stringify({ items }), { status }));
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const stored = async () => (await db.meals.toArray()).filter((m) => !m.deleted_at);
+const pick = (el: HTMLElement) => fireEvent.change(el, { target: { files: [new File(["x"], "meal.jpg", { type: "image/jpeg" })] } });
+
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()));
+  await db.meta.put({ key: "food:setup_closed", value: true });
+  fetched.mockReset();
+  syncMealPhotos.mockClear();
+  vi.stubGlobal("fetch", fetched);
+  shrinkPhoto.mockReset().mockResolvedValue("data:image/jpeg;base64,QUJD");
+  URL.createObjectURL = vi.fn(() => "blob:meal");
+  URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (window as { SpeechRecognition?: unknown }).SpeechRecognition;
+});
+
+async function show() {
+  render(
+    <>
+      <FoodDay />
+      <ConfirmDialogHost />
+    </>,
+  );
+  await screen.findByText("Log your first meal");
+}
+async function say(text: string) {
+  click("Say it");
+  const box = screen.getByRole("textbox", { name: "What did you eat?" });
+  fireEvent.change(box, { target: { value: text } });
+  click("Send");
+}
+
+describe("photo", () => {
+  it("shows the foods to check, stores nothing before Log it, then keeps the photo with the meal", async () => {
+    answer([item("dal", "afcd:dal"), item("poi", null)]);
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    expect(screen.getByText("Looking at your photo")).toBeInTheDocument();
+    const check = await screen.findByRole("dialog", { name: "Check and log" });
+    expect(await within(check).findByRole("img", { name: "Your meal" })).toBeInTheDocument();
+    expect(within(check).getByText(/rough guess/)).toBeInTheDocument();
+    expect(within(check).getByText(/not counted: poi/)).toBeInTheDocument();
+    expect(await db.meals.count()).toBe(0);
+    expect(await db.meal_photos.count()).toBe(0);
+    click("Log it");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const [meal] = await stored();
+    expect(meal).toMatchObject({ source: "photo", name: "Dal", photo_path: null, ingredients: [{ grams: 200, per100: { kcal: 100 } }] });
+    expect(await db.meal_photos.get(meal.id)).toBeDefined();
+    expect(syncMealPhotos).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: /^Dal/ }));
+    expect(await screen.findByRole("img", { name: "Your meal" })).toBeInTheDocument();
+  });
+
+  it("a discarded photo is not kept for the next meal", async () => {
+    answer([item("dal", "afcd:dal")]);
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Back");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    answer([item("dal", "afcd:dal")]);
+    await say("dal");
+    await screen.findByRole("dialog", { name: "Check and log" });
+    expect(screen.queryByRole("img", { name: "Your meal" })).toBeNull();
+    click("Log it");
+    await waitFor(async () => expect(await stored()).toHaveLength(1));
+    expect(await db.meal_photos.count()).toBe(0);
+  });
+
+  it("offers Retake, Say it and Food database when no food is found", async () => {
+    answer([]);
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    expect(await screen.findByRole("heading", { name: "No food found" })).toBeInTheDocument();
+    const screenOf = () => within(screen.getByRole("dialog", { name: "Photo" }));
+    expect(screenOf().getByRole("button", { name: "Say it" })).toBeInTheDocument();
+    answer([item("dal", "afcd:dal")]);
+    pick(screenOf().getByLabelText("Retake"));
+    expect(await screen.findByRole("dialog", { name: "Check and log" })).toBeInTheDocument();
+  });
+
+  it("sends the same photo again after a failure, and search still opens without AI", async () => {
+    answer([], 502);
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    await screen.findByRole("heading", { name: "Could not check the photo" });
+    answer([], 503);
+    click("Try again");
+    expect(await screen.findByText(MSG_UNAVAILABLE)).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Photo" })).getByRole("button", { name: "Food database" }));
+    expect(screen.getByRole("searchbox", { name: "Search foods" })).toBeInTheDocument();
+  });
+
+  it("says when the file is not a picture it can read", async () => {
+    shrinkPhoto.mockRejectedValueOnce(new Error("decode"));
+    await show();
+    pick(screen.getByLabelText("Photo"));
+    expect(await screen.findByRole("heading", { name: "Could not read that photo" })).toBeInTheDocument();
+    expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("Say it", () => {
+  it("logs typed words from the plus menu", async () => {
+    answer([item("dal", "afcd:dal"), item("rice", "afcd:rice", { grams: 158, rough: false })]);
+    await show();
+    click("Log food");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Log food" })).getByRole("button", { name: "Say it" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What did you eat?" }), { target: { value: "dal and rice, one bowl" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "What did you eat?" }), { key: "Enter" });
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Log it");
+    await waitFor(async () => expect(await stored()).toMatchObject([{ source: "text", name: "Dal and Rice", ingredients: [{ rough: true }, { rough: false }] }]));
+  });
+
+  it("keeps the words when nothing was found", async () => {
+    answer([]);
+    await show();
+    await say("hello");
+    expect(await screen.findByRole("alert")).toHaveTextContent(MSG_NO_FOOD);
+    expect(screen.getByRole("textbox", { name: "What did you eat?" })).toHaveValue("hello");
+  });
+
+  it("puts spoken words in the box to check before sending", async () => {
+    let mic!: Recognition;
+    class Fake {
+      onend: (() => void) | null = null;
+      constructor() {
+        mic = this as unknown as Recognition;
+      }
+      start() {}
+      stop() {
+        this.onend?.();
+      }
+    }
+    (window as { SpeechRecognition?: unknown }).SpeechRecognition = Fake;
+    await show();
+    click("Say it");
+    click("Speak");
+    act(() => mic.onresult!({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "dal and rice" } }] }));
+    expect(screen.getByRole("textbox", { name: "What did you eat?" })).toHaveValue("dal and rice");
+    click("Stop listening");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("says when the microphone is blocked", async () => {
+    let mic!: Recognition;
+    (window as { SpeechRecognition?: unknown }).SpeechRecognition = class {
+      constructor() {
+        mic = this as unknown as Recognition;
+      }
+      start() {}
+      stop() {}
+    };
+    await show();
+    click("Say it");
+    click("Speak");
+    act(() => {
+      mic.onerror!({ error: "not-allowed" });
+      mic.onend!();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("Microphone access is blocked");
+  });
+});
+
+describe("Fix it", () => {
+  it("corrects the meal being checked, and leaves it alone when that fails", async () => {
+    answer([item("dal", "afcd:dal"), item("rice", "afcd:rice")]);
+    await show();
+    await say("dal and rice");
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Fix it");
+    const fix = async (text: string) => {
+      fireEvent.change(screen.getByRole("textbox", { name: "What needs fixing?" }), { target: { value: text } });
+      click("Send");
+    };
+    answer([], 502);
+    await fix("no rice");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+    expect(screen.getByRole("button", { name: /^Rice, white/ })).toBeInTheDocument();
+    answer([item("dal", null, { item: 0, grams: 300, rough: false })]);
+    await fix("no rice, 300 g dal");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "What needs fixing?" })).toBeNull());
+    expect(JSON.parse(fetched.mock.calls[2][1].body).current).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Rice, white/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Dal300 g, calories 300/ })).toBeInTheDocument();
+    expect(await db.meals.count()).toBe(0);
+  });
+
+  it("keeps the not-counted note through a correction of another food", async () => {
+    answer([item("dal", "afcd:dal"), item("poi", null)]);
+    await show();
+    await say("dal and poi");
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Fix it");
+    answer([item("dal", null, { item: 0, grams: 300 }), item("poi", null, { item: 1 })]);
+    fireEvent.change(screen.getByRole("textbox", { name: "What needs fixing?" }), { target: { value: "300 g dal" } });
+    click("Send");
+    await screen.findByRole("button", { name: /^Dal300 g/ });
+    expect(screen.getByText(/not counted: poi/)).toBeInTheDocument();
+  });
+
+  it("moves focus into the menu and the sheet, and back when Escape closes them", async () => {
+    answer([item("dal", "afcd:dal")]);
+    await show();
+    const plus = screen.getByRole("button", { name: "Log food" });
+    plus.focus();
+    fireEvent.click(plus);
+    expect(screen.getByRole("dialog", { name: "Log food" })).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(plus).toHaveFocus();
+    await say("dal");
+    const fix = await screen.findByRole("button", { name: "Fix it" });
+    fix.focus();
+    fireEvent.click(fix);
+    expect(screen.getByRole("textbox", { name: "What needs fixing?" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(fix).toHaveFocus();
+  });
+});

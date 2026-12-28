@@ -4,19 +4,21 @@
  * it must never upload or merge that data as user B (sign out A, sign in B on
  * the same browser). The first signed-in sync claims the device. A different
  * session user takes the device over automatically when nothing is unsent
- * (empty outbox, no dead letters, every photo backed up, no pending photo
- * deletes); otherwise it is refused and OWNER_MISMATCH_EVENT fires (SyncStatus
+ * (empty outbox, no dead letters, every progress and meal photo backed up, no
+ * pending photo deletes); otherwise it is refused and OWNER_MISMATCH_EVENT fires (SyncStatus
  * shows it). On a takeover the previous account's already-synced rows are
  * cleared from the device (BLK-04, see clearPreviousAccount).
  */
 import { db } from "./db";
-import { photoSignature } from "./remote";
+import { isOwnPhotoPath, photoSignature } from "./remote";
 
 // Same meta keys as sync.ts (DEAD_LETTER_KEY) and photoSync.ts (SYNCED_KEY,
 // DELETED_KEY); literal here to avoid an import cycle. owner.test checks they match.
 export const DEAD_KEY = "outbox:dead";
 export const PHOTOS_SYNCED_KEY = "photos:synced";
 export const PHOTOS_DELETED_KEY = "photos:deleted";
+/** Meal photo deletes not sent yet (mealPhotoSync.ts). */
+export const MEAL_PHOTOS_DELETED_KEY = "meal_photos:deleted";
 /** Same as sync.ts DISMISSED_KEY / RECENT_DELETES_KEY (literal: import cycle). */
 export const DISMISSED_KEY = "outbox:dismissed";
 export const RECENT_DELETES_KEY = "outbox:deleted";
@@ -24,7 +26,7 @@ export const RECENT_DELETES_KEY = "outbox:deleted";
 /** True when nothing on this device still waits for the server (safe to hand to another account). */
 export function nothingUnsent(): Promise<boolean> {
   // One read snapshot (joins the parent transaction in claimOwner and takeOver), so a retry landing mid-check cannot hide an item.
-  return db.transaction("r", [db.meta, db.outbox, db.photos], readNothingUnsent);
+  return db.transaction("r", [db.meta, db.outbox, db.photos, db.meals, db.meal_photos], readNothingUnsent);
 }
 
 async function readNothingUnsent(): Promise<boolean> {
@@ -34,10 +36,16 @@ async function readNothingUnsent(): Promise<boolean> {
   // Dismissed dead letters name rows that were never uploaded: still unsent.
   const dismissed = (await db.meta.get(DISMISSED_KEY))?.value;
   if (Array.isArray(dismissed) && dismissed.length) return false;
-  const tomb = (await db.meta.get(PHOTOS_DELETED_KEY))?.value;
-  if (Array.isArray(tomb) && tomb.length) return false;
+  for (const key of [PHOTOS_DELETED_KEY, MEAL_PHOTOS_DELETED_KEY]) {
+    const tomb = (await db.meta.get(key))?.value;
+    if (Array.isArray(tomb) && tomb.length) return false;
+  }
   const synced = ((await db.meta.get(PHOTOS_SYNCED_KEY))?.value ?? {}) as Record<string, string>;
   for (const p of await db.photos.toArray()) if (synced[p.id] !== photoSignature(p)) return false;
+  // A meal gets its photo_path once its photo is uploaded.
+  const owner = String((await db.meta.get(OWNER_KEY))?.value);
+  const meals = await db.meals.bulkGet((await db.meal_photos.toCollection().primaryKeys()) as string[]);
+  if (meals.some((m) => m && !m.deleted_at && !isOwnPhotoPath(owner, m.photo_path))) return false;
   return true;
 }
 
@@ -65,6 +73,7 @@ export const ACCOUNT_META_KEYS = [
   PHOTOS_SYNCED_KEY,
   PHOTOS_DELETED_KEY,
   "photos:fails",
+  MEAL_PHOTOS_DELETED_KEY,
   "lastPull",
   "profile",
   "avatar",
@@ -126,6 +135,7 @@ async function clearPreviousAccount() {
     db.meals.clear(),
     db.foods.clear(),
     db.food_settings.clear(),
+    db.meal_photos.clear(),
   ]);
   await db.meta.bulkDelete([...ACCOUNT_META_KEYS]);
   for (const p of ACCOUNT_META_PREFIXES) await db.meta.where("key").startsWith(p).delete();
@@ -144,7 +154,7 @@ export async function claimOwner(uid: string): Promise<boolean> {
     return true;
   }
   // No owner yet, or another one: decide in a small transaction.
-  const quick = await db.transaction("rw", [db.meta, db.outbox, db.photos], async () => {
+  const quick = await db.transaction("rw", [db.meta, db.outbox, db.photos, db.meals, db.meal_photos], async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;
     if (typeof cur === "string" && cur === uid) return true;
     if (typeof cur === "string" && cur) return (await nothingUnsent()) ? "takeover" : false;
@@ -182,6 +192,7 @@ async function takeOver(uid: string): Promise<boolean> {
     db.meals,
     db.foods,
     db.food_settings,
+    db.meal_photos,
   ];
   return db.transaction("rw", tables, async () => {
     const cur = (await db.meta.get(OWNER_KEY))?.value;
