@@ -9,6 +9,8 @@ export default defineConfig({
     // Default stays node. Component tests opt in per file with a
     // `// @vitest-environment jsdom` docblock.
     environment: "node",
+    // Tests never send monitoring events.
+    env: { NEXT_PUBLIC_SENTRY_DSN: "" },
     // The suite has ~170 files; on a loaded machine the 5 s default times out tests that pass alone.
     testTimeout: 20000,
     // Each jsdom worker takes a few hundred MB. On the 8 GB dev machine the default (about 7 workers)

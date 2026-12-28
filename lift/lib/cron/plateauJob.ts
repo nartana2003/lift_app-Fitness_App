@@ -71,7 +71,7 @@ export function sessionsFromFacts(facts: SetFact[]): Map<string, Map<string, His
 
 async function fixFor(ctx: ReturnType<typeof buildContext>, ai: AiClient | null): Promise<PlateauFixResult> {
   if (!ai) return ruleFix(ctx);
-  const res = await runAi(ai, buildPrompt(ctx));
+  const res = await runAi(ai, buildPrompt(ctx), "plateaus cron");
   return (res.ok && parseResponseText(res.text, ctx)) || ruleFix(ctx);
 }
 

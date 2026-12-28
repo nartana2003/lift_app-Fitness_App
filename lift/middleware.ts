@@ -14,6 +14,8 @@ const FEEDBACK_PATH = "/api/feedback";
 const FEEDBACK_REPLY = /^\/api\/feedback\/\d+\/reply$/;
 // GitHub calls this with an HMAC signature instead of a session (lib/feedback/webhook.ts checks it).
 const GITHUB_WEBHOOK_PATH = "/api/webhooks/github";
+// Uptime check. The exact path only, answered without asking Supabase for a session.
+const HEALTH_PATH = "/api/health";
 const PUBLIC = ["/login", "/auth", "/manifest.webmanifest", "/sw.js", "/icon", PUSH_ACTION_PATH, GITHUB_WEBHOOK_PATH];
 
 export async function middleware(request: NextRequest) {
@@ -27,6 +29,7 @@ export async function middleware(request: NextRequest) {
   }
 
   let response = NextResponse.next({ request });
+  if (request.nextUrl.pathname === HEALTH_PATH) return response;
   if (!supabaseConfigured) return response; // local-only mode until keys are added
 
   const supabase = createServerClient(

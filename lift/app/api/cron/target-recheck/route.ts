@@ -10,6 +10,7 @@ export const maxDuration = 300;
 
 export async function GET(req: Request) {
   return handleCronJob(req, {
+    job: "target-recheck",
     env: process.env,
     run: (ai) => runTargetsJob(supabaseTargetStore(supabaseAdmin()), ai),
   });

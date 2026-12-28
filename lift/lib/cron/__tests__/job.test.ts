@@ -24,24 +24,24 @@ describe("handleCronJob", () => {
     let ran = 0;
     const run = async () => ++ran;
     for (const auth of [undefined, "Bearer wrong", SECRET, `Bearer ${SECRET}x`, `Basic ${SECRET}`]) {
-      const res = await handleCronJob(req(auth), { env: ENV, run });
+      const res = await handleCronJob(req(auth), { job: "test", env: ENV, run });
       expect(res.status).toBe(401);
       expect(await res.json()).toEqual({ error: "unauthorized" });
     }
-    const noSecret = await handleCronJob(req(`Bearer ${SECRET}`), { env: { ...ENV, CRON_SECRET: "" }, run });
+    const noSecret = await handleCronJob(req(`Bearer ${SECRET}`), { job: "test", env: { ...ENV, CRON_SECRET: "" }, run });
     expect(noSecret.status).toBe(401);
     expect(ran).toBe(0);
   });
 
   it("answers 503 unavailable when the service-role client is not configured", async () => {
-    const res = await handleCronJob(req(`Bearer ${SECRET}`), { env: { ...ENV, SUPABASE_SERVICE_ROLE_KEY: "" }, run: async () => 1 });
+    const res = await handleCronJob(req(`Bearer ${SECRET}`), { job: "test", env: { ...ENV, SUPABASE_SERVICE_ROLE_KEY: "" }, run: async () => 1 });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ unavailable: true });
   });
 
   it("runs rule-based (null client) when there is no AI key", async () => {
     let got: AiClient | null | undefined;
-    const res = await handleCronJob(req(`Bearer ${SECRET}`), { env: ENV, run: async (ai) => ((got = ai), { saved: 2 }) });
+    const res = await handleCronJob(req(`Bearer ${SECRET}`), { job: "test", env: ENV, run: async (ai) => ((got = ai), { saved: 2 }) });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ saved: 2 });
     expect(got).toBeNull();
@@ -50,12 +50,12 @@ describe("handleCronJob", () => {
   it("passes the AI client when a key is set", async () => {
     setAiClientFactory(() => fake);
     let got: AiClient | null = null;
-    await handleCronJob(req(`Bearer ${SECRET}`), { env: { ...ENV, ANTHROPIC_API_KEY: "sk-test" }, run: async (ai) => ((got = ai), {}) });
+    await handleCronJob(req(`Bearer ${SECRET}`), { job: "test", env: { ...ENV, ANTHROPIC_API_KEY: "sk-test" }, run: async (ai) => ((got = ai), {}) });
     expect(got).toBe(fake);
   });
 
   it("answers 500 with a fixed body when the job throws", async () => {
-    const res = await handleCronJob(req(`Bearer ${SECRET}`), { env: ENV, run: async () => { throw new Error("db password leaked"); } });
+    const res = await handleCronJob(req(`Bearer ${SECRET}`), { job: "test", env: ENV, run: async () => { throw new Error("db password leaked"); } });
     expect(res.status).toBe(500);
     expect(await res.text()).toBe(JSON.stringify({ error: "failed" }));
   });

@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(__dirname) } },
   test: {
     environment: "node",
+    env: { NEXT_PUBLIC_SENTRY_DSN: "" },
     include: ["tests/integration/**/*.itest.ts"],
     // All files share one database.
     fileParallelism: false,

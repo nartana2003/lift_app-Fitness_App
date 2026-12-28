@@ -33,7 +33,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!checked.ok) return invalidRequest();
 
     const ctx = buildContext(checked.input, catalogue);
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "generate-routines");
     if (!result.ok) return aiFailure(result.reason);
 
     const plan = parseResponseText(result.text, ctx);

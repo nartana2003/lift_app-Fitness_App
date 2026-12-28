@@ -37,7 +37,7 @@ export async function POST(req: Request): Promise<Response> {
     const ctx = buildContext(checked.input, catalogue);
     // Nothing to pick from: answer without spending a model call.
     if (!hasCandidates(ctx)) return aiOk(ruleEvidence(ctx));
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "evidence-picks");
     if (!result.ok) return aiOk(ruleEvidence(ctx));
     return aiOk(evidenceFromMessage(result.message, ctx));
   });

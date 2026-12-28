@@ -26,6 +26,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCronAuthorized } from "../cronAuth";
+import { reportFailure } from "../monitoring/report";
+import { flushReports, monitorReminders } from "../monitoring/server";
 import { adminConfiguredFrom, toPushSub, vapidConfiguredFrom, type PushEnv, type PushSub } from "./endpoint";
 import { normalizeNudgeReminder, reminderActions } from "./nudges";
 import { signActionToken } from "./reminderAction";
@@ -281,9 +283,17 @@ export async function handleReminderCron(req: Request, deps: ReminderCronDeps): 
     return Response.json({ unavailable: true }, { status: 503 });
   }
   try {
-    const result = await runReminderJob(deps.store(), deps.send(), deps.now?.() ?? new Date(), DEFAULT_WINDOW_MIN, deps.extras?.() ?? {});
+    const result = await monitorReminders(async () =>
+      runReminderJob(deps.store(), deps.send(), deps.now?.() ?? new Date(), DEFAULT_WINDOW_MIN, deps.extras?.() ?? {}),
+    );
+    // A subscription that is gone also counts as failed, but removing it is normal.
+    const failed = result.failed - result.removed;
+    if (failed > 0) reportFailure("push", { job: "reminders", failed });
     return Response.json(result);
-  } catch {
+  } catch (e) {
+    reportFailure("cron", { job: "reminders" }, e);
     return Response.json({ error: "failed" }, { status: 500 });
+  } finally {
+    await flushReports();
   }
 }

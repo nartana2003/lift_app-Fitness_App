@@ -122,7 +122,7 @@ async function analyse(month: string, u: PhotoMonthUser, store: PhotoStore, take
   // Only users whose images reach the model use up the budget.
   const ai = takeAi();
   if (!ai) return rulePhotoAnalysis(checked.input);
-  const res = await runAi(ai, buildPrompt(checked.input));
+  const res = await runAi(ai, buildPrompt(checked.input), "photo-analysis cron");
   return (res.ok && parseResponseText(res.text, checked.input)) || rulePhotoAnalysis(checked.input);
 }
 

@@ -7,6 +7,7 @@ import { db, FOOD_SETTINGS_ID, type OutboxItem, type SetRow, type SyncTable, typ
 
 import Dexie from "dexie";
 import { claimOwner, OWNER_KEY } from "./owner";
+import { reportFailure } from "../monitoring/report";
 
 /*
  * Sync policy (BLK-02):
@@ -258,6 +259,8 @@ let flushing: Promise<number> | null = null;
 let flushAgain = false;
 
 async function deadLetter(items: OutboxItem[], error: { code?: unknown; message?: unknown }) {
+  const code = typeof error.code === "string" ? error.code : "";
+  const tables = new Set<SyncTable>();
   await db.transaction("rw", db.outbox, db.meta, async () => {
     const list = await deadLetters();
     // A newer write of the same row (or a delete of its parent) queued while
@@ -267,12 +270,13 @@ async function deadLetter(items: OutboxItem[], error: { code?: unknown; message?
     const superseded = obsoleteDeadLetters(items, remaining);
     for (const i of items) {
       if (superseded.has(i)) continue;
+      tables.add(i.table);
       list.push({
         id: newLetterId(),
         table: i.table,
         op: i.op,
         row: i.row,
-        code: typeof error.code === "string" ? error.code : "",
+        code,
         message: typeof error.message === "string" ? error.message.slice(0, 300) : "",
         at: now(),
         tries: (i.retries ?? 0) + 1,
@@ -281,6 +285,8 @@ async function deadLetter(items: OutboxItem[], error: { code?: unknown; message?
     await db.meta.put({ key: DEAD_LETTER_KEY, value: list.slice(-MAX_DEAD_LETTERS) });
     await db.outbox.bulkDelete(items.map((i) => i.seq!));
   });
+  // Table and code only: error.message and the row can hold the user's data.
+  for (const table of tables) reportFailure("sync", { table, code: code || "none" });
 }
 
 /**

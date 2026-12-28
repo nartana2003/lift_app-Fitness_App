@@ -26,7 +26,7 @@ export async function POST(req: Request): Promise<Response> {
     if (!checked.ok) return invalidRequest();
 
     const ctx = buildContext(checked.input, catalogue);
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "suggest-split");
     if (!result.ok) return aiFailure(result.reason);
     return aiOk(resolveResponse(result.text, ctx));
   });

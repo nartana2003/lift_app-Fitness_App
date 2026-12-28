@@ -31,7 +31,7 @@ export async function POST(req: Request): Promise<Response> {
 
     const ctx = buildContext(checked.input, catalogue);
     if (ctx.proposals.changes.length === 0) return aiOk(ctx.rule);
-    const result = await runAi(client, buildPrompt(ctx));
+    const result = await runAi(client, buildPrompt(ctx), "optimise-split");
     if (!result.ok) return aiFailure(result.reason);
     return aiOk(resolveResponse(result.text, ctx));
   });

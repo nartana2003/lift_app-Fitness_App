@@ -49,6 +49,18 @@ To check it, wait 5 minutes and run this. `status_code` should be 200.
 select created, status_code, content, error_msg from net._http_response order by created desc limit 5;
 ```
 
+## Monitoring
+
+Errors go to [Sentry](https://sentry.io) when `NEXT_PUBLIC_SENTRY_DSN` is set. Without it, monitoring is off and nothing is sent.
+
+1. Create a Next.js project in Sentry and copy its DSN.
+2. On Vercel, set `NEXT_PUBLIC_SENTRY_DSN`. For readable stack traces, also set `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT`. Redeploy.
+3. Uptime: in Sentry, add an uptime monitor for `https://your-app.vercel.app/api/health` (GET, expects status 200).
+
+The `reminders` cron monitor appears in Sentry after the first reminder run. It alerts after 3 missed or failed runs.
+
+Privacy: `lib/monitoring/scrub.ts` keeps only the error type, stack, page path without ids, and fixed names, codes and counts. Error messages are removed unless they are known fixed texts. Emails, food, body, photo and workout contents, request bodies, headers, cookies and query strings are never sent. There is no session replay. Also turn on "Prevent Storing of IP Addresses" in the Sentry project settings (Security & Privacy).
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
