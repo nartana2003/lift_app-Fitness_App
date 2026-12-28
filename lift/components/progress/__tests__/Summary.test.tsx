@@ -445,7 +445,7 @@ describe("SummaryCard on Progress", () => {
     localStorage.removeItem("lift.summaryKind");
     open("?view=month");
     await screen.findByRole("heading", { name: "December 2026" });
-    expect(localStorage.getItem("lift.summaryKind")).toBe("month");
+    await waitFor(() => expect(localStorage.getItem("lift.summaryKind")).toBe("month"));
     await renderCard();
     const link = screen.getByRole("link", { name: /Summary/ });
     await waitFor(() => expect(link).toHaveAttribute("href", "/progress/summary?view=month"));
