@@ -31,9 +31,9 @@ function PhotoInput({ className, onPhoto, children }: { className: string; onPho
   );
 }
 
-type Ways = { onSay: () => void; onPhoto: (file: File) => void; onSearch: () => void };
+type Ways = { onSay: () => void; onPhoto: (file: File) => void; onScan: () => void; onSearch: () => void };
 
-export function LogTiles({ onSay, onPhoto, onSearch }: Ways) {
+export function LogTiles({ onSay, onPhoto, onScan, onSearch }: Ways) {
   const tile = "card flex flex-col items-center gap-2 p-5 text-sm font-semibold";
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -45,7 +45,11 @@ export function LogTiles({ onSay, onPhoto, onSearch }: Ways) {
         <Icon name="camera" className="size-6" />
         Photo
       </PhotoInput>
-      <button type="button" className={`${tile} col-span-2`} onClick={onSearch}>
+      <button type="button" className={tile} onClick={onScan}>
+        <Icon name="barcode" className="size-6" />
+        Barcode
+      </button>
+      <button type="button" className={tile} onClick={onSearch}>
         <Icon name="search" className="size-6" />
         Food database
       </button>

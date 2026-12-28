@@ -454,3 +454,22 @@ describe("saved rows, units and failures", () => {
     expect(await settings()).toMatchObject({ activity: "light", kcal_goal: 2100, protein_goal: 150 });
   });
 });
+
+describe("what to track", () => {
+  it("opens from the vitamins screen and drops a nutrient from the list when it is switched off", async () => {
+    await skipSetup();
+    await saveMeal({ date: today, eaten_at: new Date().toISOString(), name: "Tofu", serves: 1, source: "search", ingredients: [tofu] });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Vitamins and minerals" }));
+    expect(dialog("Vitamins and minerals")).toHaveTextContent("Iron");
+    click("Choose");
+    const choose = dialog("What to track");
+    expect(choose).toHaveTextContent("13 of 13 on");
+    fireEvent.click(within(choose).getByRole("switch", { name: "Iron" }));
+    await waitFor(async () => expect((await settings())?.tracked).not.toContain("iron"));
+    fireEvent.click(within(choose).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "What to track" })).toBeNull());
+    await waitFor(() => expect(dialog("Vitamins and minerals")).not.toHaveTextContent("Iron"));
+    expect(dialog("Vitamins and minerals")).toHaveTextContent("Zinc");
+  });
+});

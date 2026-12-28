@@ -70,7 +70,7 @@ describe("Food day", () => {
     expect(screen.getByRole("button", { name: "Food database" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Say it" })).toBeInTheDocument();
     expect(screen.getByLabelText("Photo")).toHaveAttribute("accept", "image/*");
-    expect(screen.queryByRole("button", { name: /Barcode/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Barcode" })).toBeInTheDocument();
     expect(screen.getByText("Calories eaten")).toBeInTheDocument();
     expect(screen.queryByText("Calories left")).toBeNull();
     expect(within(screen.getByRole("group", { name: "Days" })).getAllByRole("button")).toHaveLength(30);

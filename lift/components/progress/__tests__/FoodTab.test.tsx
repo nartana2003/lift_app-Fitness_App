@@ -1,0 +1,126 @@
+// @vitest-environment jsdom
+// Progress > Food: the 7-day calories and protein, the nutrient list and its detail sheet,
+// and choosing what to track.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { FoodTab } from "@/components/progress/FoodTab";
+import { lastDays } from "@/lib/food/day";
+import { saveFoodSettings, saveMeal } from "@/lib/food/log";
+import { VITAMINS_AND_MINERALS } from "@/lib/food/types";
+import { db, FOOD_SETTINGS_ID, type MealIngredient } from "@/lib/offline/db";
+import { dayKey } from "@/lib/planner";
+
+vi.mock("@/lib/supabase/configured", () => ({ supabaseConfigured: false }));
+const profile = vi.hoisted(() => ({ load: vi.fn() }));
+vi.mock("@/lib/profile", () => ({
+  loadProfileStatus: profile.load,
+  saveProfile: vi.fn(),
+  emptyProfile: () => ({ name: "", email: "", phone: "", gender: "", birth_date: "" }),
+}));
+
+const today = dayKey(new Date());
+const [yesterday] = lastDays(today, 2);
+const known = { name: "Sam", email: "", phone: "", gender: "male", birth_date: "1996-01-01" };
+const oats = (grams: number): MealIngredient => ({
+  food_id: "afcd:oats",
+  name: "Oats, rolled",
+  grams,
+  unit: "g",
+  amount: grams,
+  rough: false,
+  per100: { kcal: 100, protein: 5, iron: 0.4, zinc: 3 },
+});
+const log = (date: string, grams: number) =>
+  saveMeal({ date, eaten_at: `${date}T08:00:00.000Z`, name: "Oats", serves: 1, source: "search", ingredients: [oats(grams)] });
+
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()));
+  profile.load.mockReset().mockResolvedValue({ profile: known, reliable: true });
+});
+
+/** 2000 kcal and 100 g protein today, 500 kcal and 25 g yesterday, against goals of 2000 and 100. */
+const week = async () => {
+  await saveFoodSettings({ kcal_goal: 2000, protein_goal: 100 });
+  await log(today, 2000);
+  await log(yesterday, 500);
+};
+
+describe("Food sub-tab", () => {
+  it("says so when nothing was logged in the last 7 days", async () => {
+    render(<FoodTab />);
+    expect(await screen.findByText("No food logged in the last 7 days")).toBeInTheDocument();
+  });
+
+  it("shows the average over logged days and how many were near the goal", async () => {
+    await week();
+    render(<FoodTab />);
+    expect(await screen.findByText("1,250")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 days near goal")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Calories a day for the last 7 days/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Protein" }));
+    expect(screen.getByText("63")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 days near goal")).toBeInTheDocument();
+  });
+
+  it("offers to set a goal when there is none", async () => {
+    await log(today, 1000);
+    render(<FoodTab />);
+    expect(await screen.findByRole("button", { name: "Set a goal to see how near you are" })).toBeInTheDocument();
+    expect(screen.queryByText(/days? near goal/)).toBeNull();
+  });
+
+  it("lists the nutrients under 75% of target as running low, and the rest as on track", async () => {
+    await week();
+    render(<FoodTab />);
+    const low = (await screen.findByRole("heading", { name: "Running low" })).parentElement!.parentElement!;
+    expect(within(low).getByRole("button", { name: "Iron, details" })).toHaveTextContent("5 / 8 mg");
+    expect(within(low).queryByRole("button", { name: "Zinc, details" })).toBeNull();
+    const ok = screen.getByRole("heading", { name: "On track" }).parentElement!;
+    expect(within(ok).getByRole("button", { name: "Zinc, details" })).toHaveTextContent("38 / 14 mg");
+    // A nutrient no food listed is not in the list at all.
+    expect(screen.queryByRole("button", { name: "Copper, details" })).toBeNull();
+  });
+
+  it("opens a nutrient's detail with its sources", async () => {
+    await week();
+    render(<FoodTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Iron, details" }));
+    const sheet = screen.getByRole("dialog", { name: "Iron" });
+    expect(sheet).toHaveTextContent("Last 7 days, daily target 8 mg");
+    expect(sheet).toHaveTextContent("5 mg a day, 63% of target");
+    expect(sheet).toHaveTextContent("Most of yours came from");
+    expect(sheet).toHaveTextContent("Oats");
+    expect(sheet).toHaveTextContent("Foods high in it");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks for sex and birth date when there are no targets", async () => {
+    profile.load.mockResolvedValue({ profile: { ...known, gender: "", birth_date: "" }, reliable: true });
+    await week();
+    render(<FoodTab />);
+    expect(await screen.findByRole("link", { name: "Add your sex and birth date in Profile" })).toHaveAttribute("href", "/profile");
+    expect(screen.queryByRole("heading", { name: "Running low" })).toBeNull();
+  });
+
+  it("stops listing a nutrient once it is switched off, and saves the choice", async () => {
+    await week();
+    render(<FoodTab />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose" }));
+    const screenTrack = screen.getByRole("dialog", { name: "What to track" });
+    expect(screenTrack).toHaveTextContent("13 of 13 on");
+    fireEvent.click(within(screenTrack).getByRole("switch", { name: "Iron" }));
+    await waitFor(async () => expect((await db.food_settings.get(FOOD_SETTINGS_ID))!.tracked).toEqual(VITAMINS_AND_MINERALS.filter((k) => k !== "iron")));
+    await waitFor(() => expect(screenTrack).toHaveTextContent("12 of 13 on"));
+    fireEvent.click(within(screenTrack).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Iron, details" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Zinc, details" })).toBeInTheDocument();
+  });
+
+  it("says when nothing is switched on", async () => {
+    await week();
+    await saveFoodSettings({ tracked: [] });
+    render(<FoodTab />);
+    expect(await screen.findByText("Nothing is switched on. Tap Choose to pick what to track.")).toBeInTheDocument();
+  });
+});

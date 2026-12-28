@@ -30,6 +30,7 @@ import {
   type MealDraft,
   type PickedFood,
 } from "@/lib/food/day";
+import type { Product } from "@/lib/food/barcode";
 import { dailyGoals } from "@/lib/food/goals";
 import {
   DEFAULT_FOOD_SETTINGS,
@@ -54,6 +55,7 @@ import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
 import { FixIt, LoggedPhoto, LogMenu, LogTiles, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
+import { BarcodeScreen } from "./BarcodeScreen";
 import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
 import { GoalScreen, useBody } from "./GoalScreen";
@@ -62,6 +64,7 @@ import { ManualAdd } from "./ManualAdd";
 import { NewDish, type DishDraft } from "./NewDish";
 import { Icon, missingNote, NutrientCard, Ring, Screen, shownTotal, SwipePages, threes } from "./parts";
 import { Supplements } from "./Supplements";
+import { TrackNutrients } from "./TrackNutrients";
 
 const SOURCE_ICON: Record<MealSource, "search" | "bookmark" | "pencil" | "mic" | "camera" | "barcode"> = {
   search: "search",
@@ -121,10 +124,12 @@ export function FoodDay() {
   const [dish, setDish] = useState<DishDraft | null>(null);
   const [editingGoal, setEditingGoal] = useState(false);
   const [supplements, setSupplements] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [menu, setMenu] = useState(false);
   /** The photo being looked at, before there is a meal to check. */
   const [shot, setShot] = useState<File | null>(null);
   const [saying, setSaying] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [fixing, setFixing] = useState(false);
   /** The photo of the meal being checked, stored with it on Log it. */
   const [photo, setPhoto] = useState<Blob | null>(null);
@@ -179,6 +184,14 @@ export function FoodDay() {
     setMenu(false);
     setShot(null);
     setSaying(true);
+  };
+
+  const openScan = () => {
+    setMenu(false);
+    setShot(null);
+    setSaying(false);
+    setError("");
+    setScanning(true);
   };
 
   /** Adds to the dish being built or the meal being checked, or starts one for the day on screen. */
@@ -273,6 +286,16 @@ export function FoodDay() {
   }
 
   const stored = ({ id, date: day, eaten_at, name, serves, source, ingredients }: MealDraft) => ({ id, date: day, eaten_at, name, serves, source, ingredients });
+
+  /** A scanned product, as many grams as the user chose, logged at once. */
+  const logProduct = (product: Product, grams: number) => {
+    const ingredient = ingredientOf({ ...product, units: product.serving ? { serve: product.serving } : undefined }, grams, "g");
+    if (!ingredient) return;
+    void write(
+      () => saveMeal(stored({ ...newDraft(date, "barcode"), name: product.name, named: true, ingredients: [ingredient] })),
+      () => setScanning(false),
+    );
+  };
 
   const save = () =>
     draft &&
@@ -456,6 +479,17 @@ export function FoodDay() {
       missing={uncounted.map((m) => m.name)}
       onFix={() => setFixing(true)}
     />
+  ) : scanning ? (
+    <BarcodeScreen
+      busy={busy}
+      error={error}
+      onLog={logProduct}
+      onWrongProduct={(file) => {
+        setScanning(false);
+        setShot(file);
+      }}
+      onBack={() => setScanning(false)}
+    />
   ) : shot ? (
     <PhotoScreen file={shot} onRetake={setShot} onFound={(found, blob) => check(found, "photo", blob)} onSay={openSay} onSearch={openSearch} onBack={() => setShot(null)} />
   ) : saying ? (
@@ -467,7 +501,7 @@ export function FoodDay() {
       waiting("Edit goal", () => setEditingGoal(false))
     )
   ) : vitamins ? (
-    <Vitamins totals={totals} foods={foods} tracked={tracked} targets={targets} isToday={date === today} onBack={() => setVitamins(false)} onSupplements={() => setSupplements(true)} />
+    <Vitamins totals={totals} foods={foods} tracked={tracked} targets={targets} isToday={date === today} onBack={() => setVitamins(false)} onChoose={() => setChoosing(true)} onSupplements={() => setSupplements(true)} />
   ) : setup ? (
     <GoalScreen setup settings={settings} state={body} goalType={goalType} today={today} onClose={closeSetup} />
   ) : null;
@@ -521,7 +555,7 @@ export function FoodDay() {
           {meals.length === 0 ? (
             <>
               <h2 className="pt-1 font-bold">{date === today && !history.length ? "Log your first meal" : "Nothing logged"}</h2>
-              <LogTiles onSay={openSay} onPhoto={openPhoto} onSearch={openSearch} />
+              <LogTiles onSay={openSay} onPhoto={openPhoto} onScan={openScan} onSearch={openSearch} />
               {usual && (
                 <div className="flex items-center gap-3 border-b border-border py-2">
                   <div className="min-w-0 flex-1">
@@ -590,10 +624,11 @@ export function FoodDay() {
         </button>
       </div>
 
-      {menu && <LogMenu onSay={openSay} onPhoto={openPhoto} onSearch={openSearch} onClose={() => setMenu(false)} />}
+      {menu && <LogMenu onSay={openSay} onPhoto={openPhoto} onScan={openScan} onSearch={openSearch} onClose={() => setMenu(false)} />}
       {overlay}
       {fixing && draft && <FixIt onSend={fix} onClose={() => setFixing(false)} />}
       {/* Over the screen it was opened from, which keeps what was typed there. */}
+      {choosing && (food?.loaded ? <TrackNutrients tracked={tracked} targets={targets} onBack={() => setChoosing(false)} /> : waiting("What to track", () => setChoosing(false)))}
       {supplements && (food?.loaded ? <Supplements list={settings.supplements} onBack={() => setSupplements(false)} /> : waiting("Supplements", () => setSupplements(false)))}
     </>
   );
@@ -646,6 +681,7 @@ function Vitamins({
   targets,
   isToday,
   onBack,
+  onChoose,
   onSupplements,
 }: {
   totals: Totals;
@@ -654,10 +690,19 @@ function Vitamins({
   targets: Targets | undefined;
   isToday: boolean;
   onBack: () => void;
+  onChoose: () => void;
   onSupplements: () => void;
 }) {
   return (
-    <Screen title="Vitamins and minerals" onBack={onBack}>
+    <Screen
+      title="Vitamins and minerals"
+      onBack={onBack}
+      right={
+        <button type="button" className="min-h-11 shrink-0 px-1 text-sm font-semibold" onClick={onChoose}>
+          Choose
+        </button>
+      }
+    >
       <div className="card px-4">
         <div className="flex items-center justify-between gap-2 py-3">
           <h3 className="font-bold">{isToday ? "So far today" : "That day"}</h3>
