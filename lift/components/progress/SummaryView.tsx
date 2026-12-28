@@ -286,7 +286,7 @@ function MuscleBars({ title, kind, rows, unit, goals }: { title: "Primary" | "Se
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
-              {short(goals.get(r.muscle)) && <p className="shrink-0 text-[11px] text-muted">Target not met</p>}
+              {short(goals.get(r.muscle)) && <p className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Target not met</p>}
             </div>
             {/* No weight to show for bodyweight work. */}
             {r.volume > 0 && bar(r.volume / mostKg, title === "Primary" ? "bg-accent" : "bg-muted", `${big(r.volume, unit)} ${unit}`)}

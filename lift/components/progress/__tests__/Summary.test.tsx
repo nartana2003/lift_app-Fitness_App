@@ -118,6 +118,7 @@ describe("Weekly summary", () => {
     fireEvent.click(within(primary).getByRole("button", { name: "About Primary muscles" }));
     expect(within(primary).getByRole("note")).toHaveTextContent("your weekly goal");
     expect(within(primary).getAllByText("Target not met").length).toBeGreaterThan(0);
+    expect(within(primary).getAllByText("Target not met")[0]).toHaveClass("rounded-full", "bg-accent", "text-accent-ink");
   });
 
   it("shows each muscle's sets against its weekly target, black when met and grey when short", async () => {
