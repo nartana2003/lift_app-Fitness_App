@@ -115,6 +115,10 @@ test("set up, change the goal and count a supplement", async ({ page }) => {
   await expect(page.getByText("2,000", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Edit goal" }).click();
+  await page.getByRole("button", { name: "Vitamins and minerals" }).click();
+  const choose = page.getByRole("dialog", { name: "What to track" });
+  await expect(choose).toContainText("13 of 13 on");
+  await choose.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Supplements" }).click();
   await page.getByRole("button", { name: "Add supplement" }).click();
   await page.getByRole("textbox", { name: "Name" }).fill("Iron tablet");

@@ -54,7 +54,7 @@ import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRo
 import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
-import { FixIt, LoggedPhoto, LogMenu, LogTiles, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
+import { FixIt, LoggedPhoto, LoggedThumb, LogMenu, LogTiles, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
 import { BarcodeScreen } from "./BarcodeScreen";
 import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
@@ -496,7 +496,7 @@ export function FoodDay() {
     <SayIt onSend={say} onSearch={openSearch} onBack={() => setSaying(false)} />
   ) : editingGoal ? (
     food?.loaded ? (
-      <GoalScreen setup={false} settings={settings} state={body} goalType={goalType} today={today} onClose={() => setEditingGoal(false)} onSupplements={() => setSupplements(true)} />
+      <GoalScreen setup={false} settings={settings} state={body} goalType={goalType} today={today} onClose={() => setEditingGoal(false)} onSupplements={() => setSupplements(true)} onNutrients={() => setChoosing(true)} />
     ) : (
       waiting("Edit goal", () => setEditingGoal(false))
     )
@@ -593,8 +593,10 @@ export function FoodDay() {
                   return (
                     <li key={m.id}>
                       <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => open(draftOf(m))}>
-                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2">
-                          <Icon name={SOURCE_ICON[m.source]} className="size-4" />
+                        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2">
+                          <LoggedThumb id={m.id}>
+                            <Icon name={SOURCE_ICON[m.source]} className="size-4" />
+                          </LoggedThumb>
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-semibold">{m.name}</span>

@@ -93,7 +93,9 @@ describe("photo", () => {
     expect(meal).toMatchObject({ source: "photo", name: "Dal", photo_path: null, ingredients: [{ grams: 200, per100: { kcal: 100 } }] });
     expect(await db.meal_photos.get(meal.id)).toBeDefined();
     expect(syncMealPhotos).toHaveBeenCalledTimes(1);
-    fireEvent.click(await screen.findByRole("button", { name: /^Dal/ }));
+    const row = await screen.findByRole("button", { name: /^Dal/ });
+    await waitFor(() => expect(row.querySelector("img")).not.toBeNull());
+    fireEvent.click(row);
     expect(await screen.findByRole("img", { name: "Your meal" })).toBeInTheDocument();
   });
 

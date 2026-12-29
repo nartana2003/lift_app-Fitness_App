@@ -230,6 +230,20 @@ describe("Edit goal", () => {
     click("Done");
     expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("1900");
   });
+
+  it("opens what to track with nothing logged, keeping what was typed", async () => {
+    show();
+    await screen.findByText("2,490");
+    click("Edit goal");
+    await screen.findByRole("textbox", { name: "Calories a day" });
+    type("Calories a day", "1900");
+    fireEvent.click(await screen.findByRole("button", { name: "Vitamins and minerals" }));
+    const choose = dialog("What to track");
+    fireEvent.click(within(choose).getByRole("switch", { name: "Iron" }));
+    await waitFor(async () => expect((await settings())?.tracked).not.toContain("iron"));
+    fireEvent.click(within(choose).getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("1900");
+  });
 });
 
 describe("supplements", () => {

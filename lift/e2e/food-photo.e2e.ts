@@ -58,6 +58,7 @@ test("photo: no food, retake, check, fix, log, and the photo is kept", async ({ 
 
   await page.reload();
   await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: /^Dal/ }).locator("img")).toBeVisible();
   await page.getByRole("button", { name: /^Dal/ }).click();
   await expect(page.getByRole("dialog", { name: "Edit meal" }).getByRole("img", { name: "Your meal" })).toBeVisible();
 });

@@ -93,7 +93,7 @@ export function LogMenu({ onClose, ...ways }: Ways & { onClose: () => void }) {
   );
 }
 
-export function MealPhoto({ blob }: { blob: Blob }) {
+export function MealPhoto({ blob, alt = "Your meal", className = "max-h-56 w-full rounded-2xl object-cover" }: { blob: Blob; alt?: string; className?: string }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const u = URL.createObjectURL(blob);
@@ -103,16 +103,27 @@ export function MealPhoto({ blob }: { blob: Blob }) {
     return () => URL.revokeObjectURL(u);
   }, [blob]);
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt="Your meal" className="max-h-56 w-full rounded-2xl object-cover" /> : null;
+  return url ? <img src={url} alt={alt} className={className} /> : null;
 }
 
 /** A logged meal's photo, brought from the server when this device does not have it. */
 export function LoggedPhoto({ id }: { id: string }) {
+  const blob = useLoggedPhoto(id);
+  return blob ? <MealPhoto blob={blob} /> : null;
+}
+
+/** The same photo, small, for the logged list. Its source icon until there is one. */
+export function LoggedThumb({ id, children }: { id: string; children: React.ReactNode }) {
+  const blob = useLoggedPhoto(id);
+  return blob ? <MealPhoto blob={blob} alt="" className="size-full object-cover" /> : children;
+}
+
+function useLoggedPhoto(id: string) {
   const row = useLiveQuery(() => db.meal_photos.get(id), [id]);
   useEffect(() => {
     void fetchMealPhoto(id);
   }, [id]);
-  return row ? <MealPhoto blob={row.blob} /> : null;
+  return row?.blob;
 }
 
 /** Works out the foods in a photo, or says why it could not and offers the other ways to log. */
