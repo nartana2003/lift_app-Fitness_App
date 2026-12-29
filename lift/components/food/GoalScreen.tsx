@@ -68,6 +68,7 @@ type Props = {
   today: string;
   onClose: () => void;
   onSupplements?: () => void;
+  onNutrients?: () => void;
 };
 
 export function GoalScreen(props: Props) {
@@ -81,7 +82,7 @@ export function GoalScreen(props: Props) {
   return <GoalForm {...props} />;
 }
 
-function GoalForm({ setup, settings, state, goalType, today, onClose, onSupplements }: Props) {
+function GoalForm({ setup, settings, state, goalType, today, onClose, onSupplements, onNutrients }: Props) {
   const { body, profile, reliable, setProfile } = state;
   const { unit } = useSettings();
   // Null: not picked here, so the stored one stands.
@@ -340,6 +341,12 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
           }}
         >
           Use the worked-out values
+        </button>
+      )}
+      {onNutrients && (
+        <button type="button" className="card flex min-h-12 w-full items-center justify-between gap-3 p-4 text-left text-sm font-semibold" onClick={onNutrients}>
+          Vitamins and minerals
+          <Icon name="chevron" className="size-4 text-muted" />
         </button>
       )}
       {onSupplements && (
