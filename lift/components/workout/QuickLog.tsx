@@ -7,7 +7,7 @@ import { applySet, prsForNewSets, type AnyPrType, type Bests } from "@/lib/prs";
 import { fmtDuration, isCardio, isCardioSet, parseDuration } from "@/lib/cardio";
 import { clampDistanceKm, clampDurationSec, parseCardioLog } from "@/lib/cardioParse";
 import { dispNum, type Unit } from "@/lib/units";
-import { appendSpoken, finalText, getRecognition, speechError, type Recognition } from "@/lib/speech";
+import { appendSpoken, getRecognition, speechError, spokenText, type Recognition } from "@/lib/speech";
 
 /** The parse-log route (app/api/ai/parse-log). */
 export const ROUTE = "/api/ai/parse-log";
@@ -309,10 +309,11 @@ export function QuickLog({
     const r = new Ctor();
     r.lang = navigator.language || "en-US";
     r.continuous = true;
-    r.interimResults = false;
+    r.interimResults = true;
+    // Words show as they are said, after what was already in the box.
+    const before = text;
     r.onresult = (e) => {
-      const spoken = finalText(e);
-      if (spoken) setText((t) => appendSpoken(t, spoken, MAX_TEXT));
+      setText(appendSpoken(before, spokenText(e), MAX_TEXT));
       setState((s) => (s.kind === "error" ? { kind: "idle" } : s));
     };
     r.onerror = (e) => setMicMsg(speechError(e.error));
@@ -427,6 +428,9 @@ export function QuickLog({
           maxLength={MAX_TEXT}
           value={text}
           onChange={(e) => {
+            // Typing stops the mic, so later words cannot replace the edit.
+            if (rec.current) rec.current.onresult = null;
+            rec.current?.stop();
             setText(e.target.value);
             if (state.kind === "error") setState({ kind: "idle" });
           }}

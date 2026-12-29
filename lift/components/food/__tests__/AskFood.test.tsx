@@ -193,6 +193,34 @@ describe("Say it", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
+  it("shows words as they are said, and ignores late ones once the user types", async () => {
+    let mic!: Recognition;
+    class Fake {
+      onend: (() => void) | null = null;
+      constructor() {
+        mic = this as unknown as Recognition;
+      }
+      start() {}
+      stop() {
+        this.onend?.();
+      }
+    }
+    (window as { SpeechRecognition?: unknown }).SpeechRecognition = Fake;
+    await show();
+    click("Say it");
+    click("Speak");
+    expect(mic.interimResults).toBe(true);
+    const box = screen.getByRole("textbox", { name: "What did you eat?" });
+    for (const heard of ["dal", "dal and rice"]) {
+      act(() => mic.onresult!({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: heard } }] }));
+      expect(box).toHaveValue(heard);
+    }
+    fireEvent.change(box, { target: { value: "dal and roti" } });
+    expect(mic.onresult).toBeNull();
+    expect(box).toHaveValue("dal and roti");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
   it("says when the microphone is blocked", async () => {
     let mic!: Recognition;
     (window as { SpeechRecognition?: unknown }).SpeechRecognition = class {

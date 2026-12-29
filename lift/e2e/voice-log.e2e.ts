@@ -36,6 +36,14 @@ test("speaking fills the Quick log text box", async ({ page }) => {
   await openQuickLog(page);
   await page.getByRole("button", { name: "Speak" }).click();
   await expect(page.getByRole("button", { name: /Listening/ })).toBeVisible();
+  // Words show while they are still being said.
+  await page.evaluate(() =>
+    (window as unknown as { __rec: { onresult: (e: unknown) => void } }).__rec.onresult({
+      resultIndex: 0,
+      results: [{ isFinal: false, 0: { transcript: "bench press" } }],
+    }),
+  );
+  await expect(page.getByLabel("Quick log text")).toHaveValue("bench press");
   await page.evaluate(() =>
     (window as unknown as { __rec: { onresult: (e: unknown) => void } }).__rec.onresult({
       resultIndex: 0,
