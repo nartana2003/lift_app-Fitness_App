@@ -15,6 +15,12 @@ describe("foods.json", () => {
     expect(new Set(file.foods.map((f) => f.id)).size).toBe(file.foods.length);
   });
 
+  it("has the whole dishes the Australian file lacks, one of each name", () => {
+    for (const name of ["Soup, pho, with meat", "Biryani with chicken", "Falafel", "Tempeh", "Sushi roll, California", "Kimchi"]) expect(named(name), name).toBeDefined();
+    expect(named("Falafel").id).toMatch(/^usda:/);
+    expect(new Set(file.foods.map((f) => f.name.toLowerCase())).size).toBe(file.foods.length);
+  });
+
   it("holds only known nutrients and sensible numbers", () => {
     const bad = file.foods.filter(
       (f) =>

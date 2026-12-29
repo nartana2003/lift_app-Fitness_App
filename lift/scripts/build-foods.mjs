@@ -7,11 +7,12 @@
  * - afcd.xlsx: "AFCD Release 3 - Nutrient profiles" from foodstandards.gov.au
  * - sr_legacy.json and survey.json: the unzipped "SR Legacy" and "FNDDS" JSON
  *   files from fdc.nal.usda.gov/download-datasets
+ * afcd.xlsx may be left out to add USDA foods only.
  *
  * It stops on a missing column, food or household measure, so a changed
  * download cannot quietly change the app's numbers.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSheet } from "read-excel-file/node";
 
@@ -156,6 +157,62 @@ const USDA_FOODS = [
   [2708516, "Taco, corn tortilla, beef, with beans and cheese", { piece: "small/regular" }],
 ];
 
+/**
+ * Whole dishes the Australian file has no equivalent of (sushi, pho, ramen, biryani,
+ * falafel and so on), by fdcId. The Australian entry wins wherever both have a food, so
+ * check a new one against it first. Names and household measures come from USDA.
+ */
+const USDA_DISHES = [
+  2708700, 2708702, 2708703, 2708704, 2708705, 2708706, 2708707, 2708708, 2708724, 2708725,
+  2708959, 2708960, 2708961, 2708962, 2708963, 2708964, 2708965, 2708966, 2708969, 2708971,
+  2707124, 2707125, 2707136, 2707282, 2707455, 2709153, 2709154, 2709155, 2709157, 2709158,
+  2709160, 2710110, 2708798, 2708799, 2708800, 2708803, 2708802, 2708804, 2708805, 2708806,
+  2708807, 2708796, 2708797, 2706687, 2706607, 2706798, 2708951, 2708953, 2708954, 2708956,
+  2708955, 2706387, 2706433, 2706401, 2706435, 2706456, 2706443, 2706444, 2706794, 2706796,
+  2706797, 2706795, 2706743, 2706857, 2706763, 2706738, 2706740, 2706741, 2706764, 2706739,
+  2706751, 2706790, 2706737, 2706777, 2706853, 2706865, 2707476, 2706536, 2706542, 2706488,
+  2706497, 2706557, 2706392, 2706408, 2706386, 2707194, 2707448, 2707465, 2707467, 2707470,
+  2707472, 2707473, 2707469, 2707545, 2707408, 2707395, 2707411, 2707432, 2707480, 2708990,
+  2708994, 2708992, 2708505, 2708507, 2708561, 2708562, 2708563, 2708564, 2708558, 2708566,
+  2708568, 2708569, 2708571, 2708573, 2708574, 2708585, 2708587, 2708589, 2708591, 2708592,
+  2708593, 2708594, 2708600, 2708601, 2708604, 2708605, 2708606, 2708607, 2708610, 2706750,
+  2708508, 2708509, 2708510, 2708515, 2708517, 2708519, 2708521, 2708522, 2708524, 2708526,
+  2708528, 2708529, 2708535, 2708536, 2708538, 2708543, 2708544, 2708546, 2708547, 2708549,
+  2708576, 2708578, 2708580, 2708582, 2706490, 2706538, 2708985, 2706711, 2706727, 2708950,
+  2708957, 2708981, 2708983, 2708984, 2709032, 2709077, 2709078, 2709084, 2709064, 2709071,
+  2708722, 2708721, 2708753, 2708759, 2708757, 2708767, 2708765, 2708771, 2708773, 2708785,
+  2708787, 2708791, 2708777, 2708775, 2708795, 2708927, 2708833, 2708841, 2708855, 2708867,
+  2708873, 2708932, 2708942, 2708946, 2708811, 2708821, 2706369, 2706371, 2706373, 2706375,
+  2706388, 2706389, 2706437, 2706438, 2706460, 2706461, 2706474, 2706486, 2706499, 2706501,
+  2706519, 2706730, 2706783, 2706780, 2706855, 2706962, 2706463, 2710065, 2710066, 2710067,
+  2710068, 2708720, 2708729, 2708730, 2708709, 2708711, 2708713, 2708710, 2709131, 2705448,
+  2707546, 2709307, 2710175, 2710178, 2707438, 2707439, 2707436, 2707440, 174272, 172467,
+  2710077, 2710100, 2707462, 2707463, 2710114, 2709149, 2710105, 2709718, 2710508, 2705513,
+  2705514, 2705515, 2709334, 2710146, 2708044, 2708070, 2705702, 2705700, 2705637, 2705455,
+  2710741, 2710743, 2708127, 2707796, 2709558, 168200, 2709819, 2710732,
+];
+
+/** USDA's words for "no particular kind", which only get in the way of a name. */
+const tidy = (name) => clean(name).replace(/, NFS$|, NS as to [^,]*$/, "").replace(/^Nutritional powder mix/, "Protein powder mix");
+
+/** Each unit the app shows, with the USDA portion labels that mean it, best first. */
+const DISH_UNITS = {
+  cup: ["cup"],
+  piece: ["piece", "item, any size", "small/regular", "medium", "egg roll", "enchilada, any size", "fajita", "shishkabob"],
+  slice: ["slice"],
+  tbsp: ["tablespoon"],
+};
+
+function dishUnits(id) {
+  const weights = new Map((usdaFood(id).foodPortions ?? []).map((p) => [p.portionDescription, p.gramWeight]));
+  const units = {};
+  for (const [unit, labels] of Object.entries(DISH_UNITS)) {
+    const label = labels.find((l) => weights.get(`1 ${l}`) > 0);
+    if (label) units[unit] = weights.get(`1 ${label}`);
+  }
+  return Object.keys(units).length ? units : undefined;
+}
+
 /** Household weights for common Australian foods, borrowed from the closest USDA food. */
 const AFCD_UNITS = {
   "Rice, white, boiled or rice cooker, no added salt": { cup: [168878, "cup"] },
@@ -184,7 +241,10 @@ const AFCD_UNITS = {
 
 // ---------- Output ----------
 
-const australian = await afcdFoods();
+// Without the AFCD workbook, the Australian foods already built are kept as they are.
+const australian = existsSync(path.join(dir, "afcd.xlsx"))
+  ? await afcdFoods()
+  : JSON.parse(readFileSync("public/foods.json", "utf8")).foods.filter((f) => f.id.startsWith("afcd:"));
 for (const [name, units] of Object.entries(AFCD_UNITS)) {
   const food = australian.find((f) => f.name === name);
   if (!food) throw new Error(`AFCD: no food "${name}"`);
@@ -197,6 +257,7 @@ const american = USDA_FOODS.map(([id, name, units]) => ({
   per100: usdaPer100(id),
   units: Object.fromEntries(Object.entries(units).map(([unit, label]) => [unit, portion(id, label)])),
 }));
+const dishes = USDA_DISHES.map((id) => ({ id: `usda:${id}`, name: tidy(usdaFood(id).description), per100: usdaPer100(id), units: dishUnits(id) }));
 
 // Wording required by the FSANZ data licence.
 const attribution = [
@@ -206,10 +267,10 @@ const attribution = [
   "Changes made: a selection of nutrients, energy converted to kilocalories, household measures added, and foods from USDA FoodData Central (public domain, fdc.nal.usda.gov) added.",
 ];
 
-const foods = [...australian, ...american];
+const foods = [...australian, ...american, ...dishes];
 writeFileSync("public/foods.json", JSON.stringify({ attribution, foods }));
 writeFileSync(
   "public/foods.LICENCE.txt",
   `foods.json is shared under the same licence as its Australian source data.\n\n${attribution.join("\n\n")}\n`,
 );
-console.log(`public/foods.json: ${australian.length} Australian and ${american.length} USDA foods`);
+console.log(`public/foods.json: ${australian.length} Australian and ${american.length + dishes.length} USDA foods`);
