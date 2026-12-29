@@ -20,6 +20,8 @@ import { textField } from "./parse-log";
 import { base64Len, cleanImage, cleanText, encodeBase64, isMediaType, MAX_IMAGE_BYTES, type PhotoMediaType } from "./photo-analysis";
 import { escapeForTag, isInt, isNum, isObj, onlyKeys, parseJsonText } from "./validate";
 
+/** Food logging runs on a newer model than the rest of the app (lib/ai/client.ts). */
+export const FOOD_MODEL = "claude-sonnet-5-6";
 export const MAX_TEXT = 1_000;
 /** Foods in an answer, ingredients in a meal being corrected, and own foods offered. */
 export const MAX_ITEMS = 40;
@@ -117,6 +119,7 @@ const shownGrams = (grams: number) => (grams >= 10 ? Math.round(grams) : Number(
 export function buildPrompt(input: LogFoodInput): AiRequest {
   const task = "photo" in input ? "List the foods in this photo." : input.current ? "Correct the meal." : "List the foods in the text.";
   return {
+    model: FOOD_MODEL,
     // The food list is long and never changes, so it is cached between calls.
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     messages: [
@@ -139,7 +142,8 @@ export function buildPrompt(input: LogFoodInput): AiRequest {
         ],
       },
     ],
-    output_config: { effort: "low", format: { type: "json_schema", schema: LOG_FOOD_SCHEMA as unknown as Record<string, unknown> } },
+    // Portions read off a photo are the hard part, so a photo gets more thought.
+    output_config: { effort: "photo" in input ? "medium" : "low", format: { type: "json_schema", schema: LOG_FOOD_SCHEMA as unknown as Record<string, unknown> } },
   };
 }
 

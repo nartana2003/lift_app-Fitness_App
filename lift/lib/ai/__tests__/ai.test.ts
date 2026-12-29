@@ -105,6 +105,10 @@ describe("buildParams", () => {
     expect(p.messages).toEqual([{ role: "user", content: "hi" }]);
   });
 
+  it("lets a route name its own model", () => {
+    expect(buildParams({ model: "claude-sonnet-5-6", messages: [] }).model).toBe("claude-sonnet-5-6");
+  });
+
   it("keeps a route's own max_tokens and system prompt", () => {
     const p = buildParams({ system: "coach", max_tokens: 500, messages: [] });
     expect(p.max_tokens).toBe(500);
@@ -143,6 +147,11 @@ describe("runAi", () => {
   it("maps refusal and max_tokens stops", async () => {
     expect(await runAi(fake(msg({ stop_reason: "refusal" })).client, req)).toEqual({ ok: false, reason: "refused" });
     expect(await runAi(fake(msg({ stop_reason: "max_tokens" })).client, req)).toEqual({ ok: false, reason: "truncated" });
+  });
+
+  it("treats an answer that never matched the schema as an error", async () => {
+    const stop = "schema_enforcement_failed" as AiMessage["stop_reason"];
+    expect(await runAi(fake(msg({ stop_reason: stop })).client, req)).toEqual({ ok: false, reason: "error" });
   });
 
   it("maps SDK errors to reasons and never throws", async () => {
