@@ -93,7 +93,7 @@ export function LogMenu({ onClose, ...ways }: Ways & { onClose: () => void }) {
   );
 }
 
-export function MealPhoto({ blob, alt = "Your meal", className = "max-h-56 w-full rounded-2xl object-cover" }: { blob: Blob; alt?: string; className?: string }) {
+export function MealPhoto({ blob }: { blob: Blob }) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     const u = URL.createObjectURL(blob);
@@ -103,7 +103,7 @@ export function MealPhoto({ blob, alt = "Your meal", className = "max-h-56 w-ful
     return () => URL.revokeObjectURL(u);
   }, [blob]);
   // eslint-disable-next-line @next/next/no-img-element
-  return url ? <img src={url} alt={alt} className={className} /> : null;
+  return url ? <img src={url} alt="Your meal" className="max-h-56 w-full rounded-2xl object-cover" /> : null;
 }
 
 /** A logged meal's photo, brought from the server when this device does not have it. */
@@ -115,7 +115,13 @@ export function LoggedPhoto({ id }: { id: string }) {
 /** The same photo, small, for the logged list. Its source icon until there is one. */
 export function LoggedThumb({ id, children }: { id: string; children: React.ReactNode }) {
   const blob = useLoggedPhoto(id);
-  return blob ? <MealPhoto blob={blob} alt="" className="size-full object-cover" /> : children;
+  if (!blob) return children;
+  // Hidden from screen readers: the row's button is named by the meal.
+  return (
+    <span aria-hidden className="size-full [&>img]:size-full [&>img]:rounded-none">
+      <MealPhoto blob={blob} />
+    </span>
+  );
 }
 
 function useLoggedPhoto(id: string) {
