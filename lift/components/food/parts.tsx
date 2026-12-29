@@ -87,7 +87,7 @@ export function Screen({
 }
 
 /** A progress ring; `fraction` above 1 draws as full. */
-export function Ring({ fraction, size, stroke, children }: { fraction: number; size: number; stroke: number; children?: React.ReactNode }) {
+export function Ring({ fraction, size, stroke, round, children }: { fraction: number; size: number; stroke: number; round?: boolean; children?: React.ReactNode }) {
   const r = (size - stroke) / 2;
   const length = 2 * Math.PI * r;
   const part = Math.min(Math.max(fraction, 0), 1);
@@ -96,7 +96,7 @@ export function Ring({ fraction, size, stroke, children }: { fraction: number; s
       <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-surface-2" />
         {part > 0 && (
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-accent" strokeDasharray={`${part * length} ${length}`} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-accent" strokeLinecap={round ? "round" : undefined} strokeDasharray={`${part * length} ${length}`} />
         )}
       </svg>
       <span className="relative">{children}</span>
@@ -121,6 +121,67 @@ export function NutrientCard({ totals, k, foods }: { totals: Totals; k: Nutrient
       <p className="truncate text-xs text-muted">{NUTRIENT_LABEL[k]}</p>
       <p className="font-bold">{fmtNutrient(k, shownTotal(totals, k, foods))}</p>
       {note && <p className="text-[11px] leading-tight text-muted">{note}</p>}
+    </div>
+  );
+}
+
+/** The picture inside a nutrient's ring: a drawing for the macros, a short symbol for the rest. */
+const NUTRIENT_DRAWINGS: Partial<Record<NutrientKey, React.ReactNode>> = {
+  protein: <path d="M14.5 3.5a6 6 0 0 1 2 10c-2 1.5-4 .5-5.5 2l-1.5 1.5-4-4L7 11.5c1.5-1.5.5-3.5 2-5.5a6 6 0 0 1 5.5-2.5ZM7.5 15 5 17.5M5 17.5a1.8 1.8 0 1 0-1.5 2.7 1.8 1.8 0 1 0 2.8-1.4Z" />,
+  carbs: <path d="M12 21V8M12 8c-2-1-2-4 0-5 2 1 2 4 0 5ZM12 13c-3 0-5-2-5-5 3 0 5 2 5 5Zm0 0c3 0 5-2 5-5-3 0-5 2-5 5Zm0 5c-3 0-5-2-5-5 3 0 5 2 5 5Zm0 0c3 0 5-2 5-5-3 0-5 2-5 5Z" />,
+  fat: <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z" />,
+  fibre: <path d="M5 19C5 9 11 5 20 4c0 10-5 15-13 15M5 20l9-10" />,
+  sugar: <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9" />,
+  sodium: <path d="M8 9h8l1 12H7ZM8 9a4 4 0 0 1 8 0M11 6.5h.01M13 6.5h.01" />,
+};
+const NUTRIENT_SYMBOL: Partial<Record<NutrientKey, string>> = {
+  iron: "Fe",
+  b12: "B12",
+  copper: "Cu",
+  zinc: "Zn",
+  calcium: "Ca",
+  magnesium: "Mg",
+  folate: "B9",
+  vitaminC: "C",
+  iodine: "I",
+  selenium: "Se",
+  vitaminA: "A",
+  potassium: "K",
+  omega3: "O3",
+};
+
+export function NutrientRing({ k, fraction, size, stroke }: { k: NutrientKey; fraction: number; size: number; stroke: number }) {
+  return (
+    <Ring fraction={fraction} size={size} stroke={stroke} round>
+      <span aria-hidden className="text-sm font-semibold">
+        {NUTRIENT_DRAWINGS[k] ? (
+          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+            {NUTRIENT_DRAWINGS[k]}
+          </svg>
+        ) : (
+          NUTRIENT_SYMBOL[k]
+        )}
+      </span>
+    </Ring>
+  );
+}
+
+/** A day card: what is left of the target (or the total with none), over its ring. */
+export function RingCard({ totals, k, foods, target }: { totals: Totals; k: NutrientKey; foods: number; target: number | undefined }) {
+  const total = shownTotal(totals, k, foods);
+  const note = missingNote(totals, k);
+  const left = target !== undefined && total !== undefined ? target - total : undefined;
+  return (
+    <div className="card min-w-0 rounded-xl p-3">
+      <p className="font-bold">{fmtNutrient(k, left === undefined ? total : Math.abs(left))}</p>
+      <p className="truncate text-xs text-muted">
+        {NUTRIENT_LABEL[k]}
+        {left === undefined ? "" : left < 0 ? " over" : " left"}
+      </p>
+      <div className="mt-2 flex justify-center">
+        <NutrientRing k={k} fraction={target ? (total ?? 0) / target : 0} size={72} stroke={6} />
+      </div>
+      {note && <p className="mt-1 text-[11px] leading-tight text-muted">{note}</p>}
     </div>
   );
 }

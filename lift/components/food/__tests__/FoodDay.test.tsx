@@ -236,6 +236,8 @@ describe("Food day", () => {
     expect(await screen.findByText("1,712")).toBeInTheDocument();
     expect(screen.getByText("Calories left")).toBeInTheDocument();
     expect(screen.getByText("Protein left")).toBeInTheDocument();
+    // Worked out from the calorie goal; no sex is set here, so fibre has no target, and tofu lists no sugar or sodium.
+    for (const label of ["Carbs left", "Fat left", "Sodium", "Sugar", "Fibre"]) expect(screen.getByText(label)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Calories left"));
     expect(screen.getByText("Calories eaten")).toBeInTheDocument();
     click("Vitamins and minerals");
@@ -289,7 +291,7 @@ describe("vitamin targets", () => {
     click("Vitamins and minerals");
     const vitamins = dialog("Vitamins and minerals");
     // 200 g of tofu at 2.66 mg per 100 g, against 18 mg.
-    await waitFor(() => expect(vitamins).toHaveTextContent("Iron5.3 / 18 mg"));
+    await waitFor(() => expect(vitamins).toHaveTextContent("5.3Ironof 18 mg"));
     expect(within(vitamins).queryByRole("link")).toBeNull();
   });
 
@@ -300,6 +302,6 @@ describe("vitamin targets", () => {
     click("Vitamins and minerals");
     const vitamins = dialog("Vitamins and minerals");
     expect(within(vitamins).getByRole("link", { name: "Add your sex and birth date in Profile" })).toHaveAttribute("href", "/profile");
-    expect(vitamins).not.toHaveTextContent("/ 18 mg");
+    expect(vitamins).not.toHaveTextContent("of 18 mg");
   });
 });

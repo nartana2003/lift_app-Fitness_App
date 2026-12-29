@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, UserFoodRow } from "../../offline/db";
 import { describeAmount, manualFood, savedAs, typedNumber } from "../day";
-import { activityFromWorkouts, dailyGoals, goalPercent, workedOut, type Body } from "../goals";
+import { activityFromWorkouts, dailyGoals, goalPercent, otherTargets, workedOut, type Body } from "../goals";
 
 const TODAY = "2026-12-24";
 const man: Body = { gender: "male", birth_date: "1996-01-01", weight: 70, height: 175 };
@@ -99,5 +99,19 @@ describe("activity level from logged workouts", () => {
     expect(activityFromWorkouts([ago(1), ago(3), ago(5), ago(6)], ago(6), now)).toEqual({ level: "moderate", perWeek: 4 });
     expect(activityFromWorkouts([], ago(200), now)).toBeUndefined();
     expect(activityFromWorkouts([ago(40)], ago(200), now)).toBeUndefined();
+  });
+});
+
+describe("targets for what has no goal of its own", () => {
+  it("splits the calories and takes fibre from the sex", () => {
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "male")).toEqual({ fat: 67, carbs: 237, sugar: 50, fibre: 30, sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "female").fibre).toBe(25);
+  });
+  it("leaves out what it cannot work out", () => {
+    expect(otherTargets({ kcal: null, protein: 112 }, "")).toEqual({ sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: null }, "")).toEqual({ fat: 67, sugar: 50, sodium: 2000 });
+  });
+  it("never goes below no carbs", () => {
+    expect(otherTargets({ kcal: 1000, protein: 300 }, "female").carbs).toBe(0);
   });
 });

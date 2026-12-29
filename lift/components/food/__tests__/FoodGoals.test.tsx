@@ -269,7 +269,7 @@ describe("supplements", () => {
     click("Back");
 
     click("Vitamins and minerals");
-    expect(dialog("Vitamins and minerals")).toHaveTextContent("Iron5 / 8 mg");
+    expect(dialog("Vitamins and minerals")).toHaveTextContent("5Ironof 8 mg");
     fireEvent.click(await screen.findByRole("button", { name: "Supplements" }));
     fireEvent.click(screen.getByRole("switch", { name: "Iron tablet" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Iron tablet" })).toHaveAttribute("aria-checked", "false"));
