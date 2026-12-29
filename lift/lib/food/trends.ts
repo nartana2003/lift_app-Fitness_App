@@ -1,7 +1,7 @@
 // What the Progress Food tab works out from the last days of logged meals. Pure: no Dexie, no React.
 import type { MealRow, SupplementPeriod } from "../offline/db";
 import { dayTotals, foodCount } from "./day";
-import type { Totals } from "./maths";
+import { nutrientsFor, type Totals } from "./maths";
 import type { Targets } from "./targets";
 import type { NutrientKey, VitaminOrMineral } from "./types";
 
@@ -44,14 +44,41 @@ export function nearGoal(days: readonly DayIntake[], key: "kcal" | "protein", go
 /** A nutrient averaging under this share of its target is running low. */
 export const LOW = 0.75;
 
-export type NutrientAverage = { key: VitaminOrMineral; average: number; target: number; fraction: number };
+/** With more than this share of the calories from foods that do not list a nutrient, a low average says nothing. */
+export const UNLISTED = 0.1;
+
+/** `unlisted` counts the foods with no value for the nutrient; `unsure` is a low average that they may explain. */
+export type NutrientAverage = { key: VitaminOrMineral; average: number; target: number; fraction: number; unlisted: number; unsure: boolean };
+
+/** The foods in the meals with no value for a nutrient, and their share of the calories. */
+export function unlistedFoods(meals: readonly Pick<MealRow, "ingredients" | "serves">[], key: NutrientKey): { foods: number; share: number } {
+  let foods = 0;
+  let kcal = 0;
+  let all = 0;
+  for (const meal of meals) {
+    for (const i of meal.ingredients) {
+      const energy = (nutrientsFor(i.per100, i.grams).kcal ?? 0) * meal.serves;
+      all += energy;
+      if (Number.isFinite(i.per100[key])) continue;
+      foods += 1;
+      kcal += energy;
+    }
+  }
+  return { foods, share: all > 0 ? kcal / all : 0 };
+}
 
 /** Each tracked nutrient with an average and a target, the furthest below its target first. */
-export function nutrientAverages(days: readonly DayIntake[], tracked: readonly VitaminOrMineral[], targets: Targets): NutrientAverage[] {
+export function nutrientAverages(days: readonly DayIntake[], meals: readonly Pick<MealRow, "ingredients" | "serves">[], tracked: readonly VitaminOrMineral[], targets: Targets): NutrientAverage[] {
   const out: NutrientAverage[] = [];
   for (const key of tracked) {
     const average = dailyAverage(days, key);
-    if (average !== undefined) out.push({ key, average, target: targets[key], fraction: average / targets[key] });
+    if (average === undefined) continue;
+    const target = targets[key];
+    const { foods, share } = unlistedFoods(meals, key);
+    const unsure = average / target < LOW && share > UNLISTED;
+    // Shown as "at least": over every day with food, also those where nothing listed it.
+    const shown = unsure ? days.reduce((sum, d) => sum + (d.foods > 0 ? (d.totals.total[key] ?? 0) : 0), 0) / days.filter((d) => d.foods > 0).length : average;
+    out.push({ key, average: shown, target, fraction: shown / target, unlisted: foods, unsure });
   }
   return out.sort((a, b) => a.fraction - b.fraction);
 }

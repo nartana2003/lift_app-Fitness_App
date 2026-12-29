@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, MealRow } from "../../offline/db";
 import { dailyTargets } from "../targets";
-import { dailyAverage, HIGH_IN, intakeByDay, LOW, nearGoal, nutrientAverages, topSources } from "../trends";
+import { dailyAverage, HIGH_IN, intakeByDay, LOW, nearGoal, nutrientAverages, topSources, unlistedFoods } from "../trends";
 import { VITAMINS_AND_MINERALS } from "../types";
 
 const ing = (name: string, grams: number, per100: MealIngredient["per100"]): MealIngredient => ({
@@ -90,8 +90,9 @@ describe("nutrientAverages", () => {
   const targets = dailyTargets("male", "1996-01-01", "2026-12-03")!;
 
   it("lists the lowest against target first and skips what has no value", () => {
-    const out = intakeByDay(days, [meal(days[0], [ing("Tofu, firm", 100, { iron: 2.66, zinc: 4 })])], none);
-    const list = nutrientAverages(out, ["iron", "zinc", "copper"], targets);
+    const meals = [meal(days[0], [ing("Tofu, firm", 100, { iron: 2.66, zinc: 4 })])];
+    const out = intakeByDay(days, meals, none);
+    const list = nutrientAverages(out, meals, ["iron", "zinc", "copper"], targets);
     expect(list.map((n) => n.key)).toEqual(["zinc", "iron"]);
     expect(list[0].fraction).toBeCloseTo(4 / 14);
     expect(list[0].target).toBe(14);
@@ -99,8 +100,34 @@ describe("nutrientAverages", () => {
   });
 
   it("keeps only the tracked ones", () => {
-    const out = intakeByDay(days, [meal(days[0], [ing("Tofu, firm", 100, { iron: 2.66, zinc: 4 })])], none);
-    expect(nutrientAverages(out, ["zinc"], targets).map((n) => n.key)).toEqual(["zinc"]);
+    const meals = [meal(days[0], [ing("Tofu, firm", 100, { iron: 2.66, zinc: 4 })])];
+    const out = intakeByDay(days, meals, none);
+    expect(nutrientAverages(out, meals, ["zinc"], targets).map((n) => n.key)).toEqual(["zinc"]);
+  });
+});
+
+describe("a nutrient some foods do not list", () => {
+  const targets = dailyTargets("male", "1996-01-01", "2026-12-03")!;
+  const iron = (meals: MealRow[]) => nutrientAverages(intakeByDay(days, meals, none), meals, ["iron"], targets)[0];
+  const bar = (grams: number) => ing("Bar", grams, { kcal: 144 });
+
+  it("is unsure, not low, when those foods gave over 10% of the calories", () => {
+    expect(iron([meal(days[0], [tofu(100), bar(100)])])).toMatchObject({ unlisted: 1, unsure: true });
+    expect(iron([meal(days[0], [tofu(100), bar(5)])])).toMatchObject({ unlisted: 1, unsure: false });
+    expect(iron([meal(days[0], [tofu(100)])])).toMatchObject({ unlisted: 0, unsure: false });
+  });
+
+  it("gives a true minimum: a day where nothing listed it counts as a day", () => {
+    expect(iron([meal(days[0], [tofu(100)]), meal(days[1], [bar(100)])]).average).toBeCloseTo(1.33);
+  });
+
+  it("is never unsure once the listed foods reach the target", () => {
+    expect(iron([meal(days[0], [tofu(400), bar(400)])]).unsure).toBe(false);
+  });
+
+  it("counts serves in the share, and copes with no calories", () => {
+    expect(unlistedFoods([meal(days[0], [tofu(100)]), meal(days[1], [bar(100)], 3)], "iron")).toEqual({ foods: 1, share: 0.75 });
+    expect(unlistedFoods([meal(days[0], [ing("Water", 100, { kcal: 0 })])], "iron")).toEqual({ foods: 1, share: 0 });
   });
 });
 
