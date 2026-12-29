@@ -25,6 +25,8 @@ const letter = (date: string) => {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "narrow" });
 };
 
+const unlistedText = (n: NutrientAverage) => `${n.unlisted} ${n.unlisted === 1 ? "food" : "foods"} did not list ${n.key === "b12" ? "vitamin B12" : NUTRIENT_LABEL[n.key].toLowerCase()}`;
+
 /** One bar a day, with the goal or target as a dashed line. `dark` bars are the ones near it. */
 function DayBars({ days, values, line, dark, label }: { days: readonly string[]; values: readonly number[]; line?: number; dark: (value: number) => boolean; label: string }) {
   const top = Math.max(...values, line ?? 0, 1);
@@ -75,8 +77,9 @@ export function FoodTab() {
   const average = dailyAverage(intake, metric);
   const near = goal ? nearGoal(intake, metric, goal) : undefined;
   const values = intake.map((d) => Math.round(d.totals.total[metric] ?? 0));
-  const averages = targets ? nutrientAverages(intake, tracked, targets) : [];
-  const low = averages.filter((n) => n.fraction < LOW);
+  const averages = targets ? nutrientAverages(intake, meals, tracked, targets) : [];
+  const low = averages.filter((n) => n.fraction < LOW && !n.unsure);
+  const unsure = averages.filter((n) => n.unsure);
   const rest = averages.filter((n) => n.fraction >= LOW);
   const unit = metric === "kcal" ? "kcal" : "g";
   const nearText = metric === "kcal" ? `within ${NEAR * 100}% of your goal` : "at or near your goal";
@@ -95,6 +98,7 @@ export function FoodTab() {
         <span className="flex items-center justify-between gap-3">
           <span className="font-semibold">{NUTRIENT_LABEL[n.key]}</span>
           <span className="whitespace-nowrap">
+            {n.unsure && <span className="text-muted">at least </span>}
             <b>{fmtValue(n.key, n.average)}</b>
             <span className="text-muted">
               {" "}
@@ -102,6 +106,7 @@ export function FoodTab() {
             </span>
           </span>
         </span>
+        {n.unsure && <span className="block text-xs text-muted">{unlistedText(n)}</span>}
         <span aria-hidden className="mt-2 block h-1.5 overflow-hidden rounded-full bg-surface-2">
           <span className="block h-full rounded-full bg-muted" style={{ width: `${Math.min(n.fraction, 1) * 100}%` }} />
         </span>
@@ -179,9 +184,16 @@ export function FoodTab() {
                 <ul className="divide-y divide-border">{low.map(row)}</ul>
               </div>
             )}
+            {unsure.length > 0 && (
+              <div>
+                <h4 className="pt-2 text-sm font-bold">Not enough data</h4>
+                <p className="text-xs text-muted">Some foods you logged do not list these, so you may be getting more.</p>
+                <ul className="divide-y divide-border">{unsure.map(row)}</ul>
+              </div>
+            )}
             {rest.length > 0 && (
               <div>
-                {low.length > 0 && <h4 className="pt-2 text-sm font-bold">On track</h4>}
+                {low.length + unsure.length > 0 && <h4 className="pt-2 text-sm font-bold">On track</h4>}
                 <ul className="divide-y divide-border">{rest.map(row)}</ul>
               </div>
             )}
@@ -190,7 +202,7 @@ export function FoodTab() {
         <p className="mt-2 text-xs text-muted">Estimates from food, not a test for a deficiency.</p>
       </section>
 
-      {open && targets && <NutrientSheet nutrient={open} days={intake} target={targets[open]} meals={meals} onClose={() => setOpen(null)} />}
+      {open && targets && <NutrientSheet nutrient={open} days={intake} target={targets[open]} unsure={averages.find((n) => n.key === open && n.unsure)} meals={meals} onClose={() => setOpen(null)} />}
       {choosing && (data.loaded ? <TrackNutrients tracked={tracked} targets={targets} onBack={() => setChoosing(false)} /> : <Screen title="What to track" onBack={() => setChoosing(false)}><p className="text-sm text-muted">Loading your settings.</p></Screen>)}
       {setup && (data.loaded ? <GoalScreen setup={false} settings={settings} state={body} goalType={goalType} today={today} onClose={() => setSetup(false)} /> : <Screen title="Edit goal" onBack={() => setSetup(false)}><p className="text-sm text-muted">Loading your settings.</p></Screen>)}
     </div>
@@ -202,16 +214,19 @@ function NutrientSheet({
   nutrient,
   days,
   target,
+  unsure,
   meals,
   onClose,
 }: {
   nutrient: VitaminOrMineral;
   days: readonly DayIntake[];
   target: number;
+  /** Set when the average is low but foods with no value may explain it. */
+  unsure?: NutrientAverage;
   meals: Parameters<typeof topSources>[0];
   onClose: () => void;
 }) {
-  const average = dailyAverage(days, nutrient) ?? 0;
+  const average = unsure?.average ?? dailyAverage(days, nutrient) ?? 0;
   const sources = topSources(meals, nutrient);
   const u = unitOf(nutrient);
   return (
@@ -231,11 +246,13 @@ function NutrientSheet({
           </button>
         </div>
         <p>
+          {unsure && <span className="text-muted">at least </span>}
           <b className="text-2xl">
             {fmtValue(nutrient, average)} {u}
           </b>
           <span className="text-muted"> a day, {Math.round((average / target) * 100)}% of target</span>
         </p>
+        {unsure && <p className="text-sm text-muted">{unlistedText(unsure)}, so you may be getting more.</p>}
         <DayBars
           days={days.map((d) => d.date)}
           values={days.map((d) => d.totals.total[nutrient] ?? 0)}

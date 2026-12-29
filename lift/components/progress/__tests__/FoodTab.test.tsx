@@ -81,6 +81,21 @@ describe("Food sub-tab", () => {
     expect(screen.queryByRole("button", { name: "Copper, details" })).toBeNull();
   });
 
+  it("does not call a nutrient low when foods that do not list it may explain it", async () => {
+    await log(today, 1000);
+    const bar: MealIngredient = { ...oats(500), food_id: "off:1", name: "Protein bar", per100: { kcal: 400, protein: 30 } };
+    await saveMeal({ date: today, eaten_at: `${today}T10:00:00.000Z`, name: "Bar", serves: 1, source: "barcode", ingredients: [bar] });
+    render(<FoodTab />);
+    const group = (await screen.findByRole("heading", { name: "Not enough data" })).parentElement!;
+    const row = within(group).getByRole("button", { name: "Iron, details" });
+    expect(row).toHaveTextContent("at least 4 / 8 mg");
+    expect(row).toHaveTextContent("1 food did not list iron");
+    expect(screen.queryByRole("heading", { name: "Running low" })).toBeNull();
+    expect(within(screen.getByRole("heading", { name: "On track" }).parentElement!).getByRole("button", { name: "Zinc, details" })).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(screen.getByRole("dialog", { name: "Iron" })).toHaveTextContent("1 food did not list iron, so you may be getting more.");
+  });
+
   it("opens a nutrient's detail with its sources", async () => {
     await week();
     render(<FoodTab />);
