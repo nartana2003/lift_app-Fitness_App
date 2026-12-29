@@ -33,7 +33,7 @@ Do not attempt anything needing a Vercel account, a Supabase project, or a real 
 
 ## AI routes (from AI-00 onward)
 - All Claude calls go through `lib/ai/client.ts` (`getAiClient`, `runAi`) and `lib/ai/respond.ts` (`withAiClient`, `aiOk`, `aiFailure`). Never import `@anthropic-ai/sdk` anywhere else, and never import `lib/ai` from `components/` or `app/` client code.
-- Model is `claude-sonnet-5-5`. Never send `thinking: {type: "disabled"}` to it: that returns a 400.
+- Model is `claude-sonnet-5-5` (food logging uses `claude-sonnet-5-6`, `FOOD_MODEL` in `lib/ai/log-food.ts`). Never send `thinking: {type: "disabled"}` to it: that returns a 400.
 - `runAi` treats `model_context_window_exceeded` and `pause_turn` as success. A route that sends long history (e.g. a chat-style route) must map `model_context_window_exceeded` to "truncated".
 - Each route needs pure `buildPrompt(input)` and `parseResponse(json)` functions tested with hand-written fixtures (including malformed output and catalogue-id clamping), and must return the 503 unavailable response when there is no key. Tests use `setAiClientFactory` with a fake client. Never use or print a real key.
 - Mocked tests cannot show the model's output is good. Items are `done-mocked` until the user adds a key.

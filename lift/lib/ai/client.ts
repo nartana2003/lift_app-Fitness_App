@@ -11,7 +11,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { aiConfiguredFrom, type AiEnv } from "./configured";
 import { reportFailure } from "../monitoring/report";
 
-/** Model for every Lift AI feature. */
+/** Model for every Lift AI feature that does not name its own. */
 export const AI_MODEL = "claude-sonnet-5-5";
 
 /** Default output cap; routes return short structured JSON or a short recap. */
@@ -25,6 +25,7 @@ export type AiMessage = Anthropic.Beta.Messages.BetaMessage;
 
 /** What a route supplies: everything except the fields the wrapper owns. */
 export type AiRequest = Omit<AiParams, "model" | "max_tokens" | "betas" | "fallbacks" | "stream"> & {
+  model?: string;
   max_tokens?: number;
 };
 
@@ -62,7 +63,7 @@ export function getAiClient(env: AiEnv = process.env): AiClient | null {
 export function buildParams(req: AiRequest): AiParams {
   return {
     ...req,
-    model: AI_MODEL,
+    model: req.model ?? AI_MODEL,
     max_tokens: req.max_tokens ?? AI_MAX_TOKENS,
     betas: [AI_FALLBACK_BETA],
     fallbacks: "default",
@@ -122,5 +123,7 @@ export async function runAi(client: AiClient | null, req: AiRequest, feature = "
   }
   if (message.stop_reason === "refusal") return fail("refused");
   if (message.stop_reason === "max_tokens") return fail("truncated");
+  // Newer models can give up on the JSON schema: the answer is unusable.
+  if ((message.stop_reason as string) === "schema_enforcement_failed") return fail("error", "schema_failed");
   return { ok: true, text: messageText(message), message };
 }
