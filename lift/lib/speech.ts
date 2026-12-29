@@ -33,12 +33,10 @@ export function appendSpoken(existing: string, spoken: string, max: number): str
   return (base ? `${base} ${add}` : add).slice(0, max);
 }
 
-/** The final (not interim) text of the results that arrived in this event. */
-export function finalText(e: SpeechEventLike): string {
+/** Everything heard since listening started, including words the browser may still change. */
+export function spokenText(e: SpeechEventLike): string {
   let out = "";
-  for (let i = e.resultIndex; i < e.results.length; i++) {
-    if (e.results[i].isFinal) out += ` ${e.results[i][0].transcript}`;
-  }
+  for (let i = 0; i < e.results.length; i++) out += ` ${e.results[i][0].transcript}`;
   return out.trim();
 }
 

@@ -129,7 +129,7 @@ describe("Barcode", () => {
     expect(getUserMedia).toHaveBeenCalledWith({ video: { facingMode: "environment" }, audio: false });
     await screen.findByRole("heading", { name: bar.name }, { timeout: 3000 });
     expect(fetch).toHaveBeenCalledWith(`/api/food/barcode?code=${CODE}`);
-    expect(stop).toHaveBeenCalled();
+    await waitFor(() => expect(stop).toHaveBeenCalled());
   });
 
   it("falls back to typing when the camera or the scanner is not available", async () => {
