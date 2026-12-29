@@ -75,3 +75,20 @@ export function dailyGoals(own: { kcal_goal: number | null; protein_goal: number
   const made = own.activity ? workedOut(body, own.activity, goal, today) : {};
   return { kcal: own.kcal_goal ?? made.kcal ?? null, protein: own.protein_goal ?? made.protein ?? null };
 }
+
+export type OtherTargets = Partial<Record<"carbs" | "fat" | "fibre" | "sugar" | "sodium", number>>;
+
+/**
+ * The day's figures for what has no goal of its own: fat 30% of calories, carbs what is
+ * left after protein and fat, sugar at most 10% of calories, sodium at most 2,000 mg and
+ * fibre 30 g (male) or 25 g (female). One with nothing to work from is left out.
+ */
+export function otherTargets({ kcal, protein }: { kcal: number | null; protein: number | null }, gender: Gender | ""): OtherTargets {
+  const out: OtherTargets = { sodium: 2000 };
+  if (gender === "male" || gender === "female") out.fibre = gender === "male" ? 30 : 25;
+  if (!kcal) return out;
+  out.fat = Math.round((kcal * 0.3) / 9);
+  out.sugar = Math.round((kcal * 0.1) / 4);
+  if (protein !== null) out.carbs = Math.max(0, Math.round((kcal - protein * 4 - out.fat * 9) / 4));
+  return out;
+}

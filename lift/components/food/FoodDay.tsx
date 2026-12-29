@@ -31,7 +31,7 @@ import {
   type PickedFood,
 } from "@/lib/food/day";
 import type { Product } from "@/lib/food/barcode";
-import { dailyGoals } from "@/lib/food/goals";
+import { dailyGoals, otherTargets } from "@/lib/food/goals";
 import {
   DEFAULT_FOOD_SETTINGS,
   deleteMeal,
@@ -48,7 +48,7 @@ import {
 } from "@/lib/food/log";
 import type { Totals } from "@/lib/food/maths";
 import { dailyTargets, type Targets } from "@/lib/food/targets";
-import { VITAMINS_AND_MINERALS } from "@/lib/food/types";
+import { VITAMINS_AND_MINERALS, type NutrientKey } from "@/lib/food/types";
 import { useGoals } from "@/lib/goals";
 import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
 import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
@@ -62,7 +62,7 @@ import { GoalScreen, useBody } from "./GoalScreen";
 import { IngredientEditor } from "./IngredientEditor";
 import { ManualAdd } from "./ManualAdd";
 import { NewDish, type DishDraft } from "./NewDish";
-import { Icon, missingNote, NutrientCard, Ring, Screen, shownTotal, SwipePages, threes } from "./parts";
+import { Icon, missingNote, NutrientRing, Ring, RingCard, Screen, shownTotal, SwipePages, threes } from "./parts";
 import { Supplements } from "./Supplements";
 import { TrackNutrients } from "./TrackNutrients";
 
@@ -110,6 +110,7 @@ export function FoodDay() {
   const { goalType } = useGoals();
   const targets = dailyTargets(body.profile.gender, body.profile.birth_date, today);
   const goals = dailyGoals(settings, body.body, goalType, today);
+  const dayTargets: Partial<Record<NutrientKey, number>> = { ...targets, ...otherTargets(goals, body.profile.gender), protein: goals.protein ?? undefined };
   const setup = !!food?.loaded && !food.setupClosed && settings.activity === null && settings.kcal_goal === null && settings.protein_goal === null;
 
   const [draft, setDraft] = useState<MealDraft | null>(null);
@@ -576,14 +577,9 @@ export function FoodDay() {
               <SwipePages
                 right={vitaminsLink}
                 pages={[
-                  (["protein", "carbs", "fat"] as const).map((k) =>
-                    k === "protein" && goals.protein ? (
-                      <ProteinLeft key={k} total={shownTotal(totals, k, foods)} goal={goals.protein} note={missingNote(totals, k)} />
-                    ) : (
-                      <NutrientCard key={k} totals={totals} k={k} foods={foods} />
-                    ),
+                  ...[["protein", "carbs", "fat"] as const, ...threes(["fibre", "sugar", "sodium", ...tracked] as const)].map((page) =>
+                    page.map((k) => <RingCard key={k} totals={totals} k={k} foods={foods} target={dayTargets[k]} />),
                   ),
-                  ...threes(["fibre", "sugar", "sodium", ...tracked] as const).map((page) => page.map((k) => <NutrientCard key={k} totals={totals} k={k} foods={foods} />)),
                 ]}
               />
               <h2 className="font-bold">Logged</h2>
@@ -661,20 +657,6 @@ function CaloriesCard({ total, goal, note }: { total: number | undefined; goal: 
   );
 }
 
-function ProteinLeft({ total, goal, note }: { total: number | undefined; goal: number; note: string }) {
-  const left = total === undefined ? undefined : goal - total;
-  return (
-    <div className="card min-w-0 rounded-xl p-3">
-      <p className="font-bold">{left === undefined ? "Not listed" : fmtNutrient("protein", Math.abs(left))}</p>
-      <p className="truncate text-xs text-muted">{left !== undefined && left < 0 ? "Protein over" : "Protein left"}</p>
-      <Ring fraction={(total ?? 0) / goal} size={48} stroke={5}>
-        <span className="text-[11px] font-semibold">{Math.round(((total ?? 0) / goal) * 100)}%</span>
-      </Ring>
-      {note && <p className="text-[11px] leading-tight text-muted">{note}</p>}
-    </div>
-  );
-}
-
 /** Every tracked vitamin and mineral of the day, against the targets for the user's age and sex. */
 function Vitamins({
   totals,
@@ -705,41 +687,29 @@ function Vitamins({
         </button>
       }
     >
-      <div className="card px-4">
-        <div className="flex items-center justify-between gap-2 py-3">
-          <h3 className="font-bold">{isToday ? "So far today" : "That day"}</h3>
-          <span className="text-xs text-muted">
-            {foods} {foods === 1 ? "food" : "foods"} logged
-          </span>
-        </div>
-        <ul className="divide-y divide-border border-t border-border">
-          {tracked.map((k) => {
-            const value = shownTotal(totals, k, foods);
-            const note = missingNote(totals, k);
-            return (
-              <li key={k} className="py-3 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0">
-                    <span className="block font-semibold">{NUTRIENT_LABEL[k]}</span>
-                    {note && <span className="block text-xs text-muted">{note}</span>}
-                  </span>
-                  <span className="whitespace-nowrap">
-                    <b>{fmtValue(k, value)}</b>
-                    <span className="text-muted">
-                      {targets ? ` / ${targets[k].toLocaleString("en-US")} ${unitOf(k)}` : value !== undefined && ` ${unitOf(k)}`}
-                    </span>
-                  </span>
-                </div>
-                {targets && value !== undefined && (
-                  <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
-                    <div className="h-full rounded-full bg-muted" style={{ width: `${Math.min(value / targets[k], 1) * 100}%` }} />
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-bold">{isToday ? "So far today" : "That day"}</h3>
+        <span className="text-xs text-muted">
+          {foods} {foods === 1 ? "food" : "foods"} logged
+        </span>
       </div>
+      <ul className="grid grid-cols-3 gap-2">
+        {tracked.map((k) => {
+          const value = shownTotal(totals, k, foods);
+          const note = missingNote(totals, k);
+          return (
+            <li key={k} className="card flex min-w-0 flex-col items-center rounded-xl px-1.5 py-3 text-center">
+              <NutrientRing k={k} fraction={targets ? (value ?? 0) / targets[k] : 0} size={60} stroke={5} />
+              <b className="mt-1.5 text-sm">{fmtValue(k, value)}</b>
+              <span className="text-xs text-muted">{NUTRIENT_LABEL[k]}</span>
+              <span className="text-[11px] text-muted">
+                {targets ? `of ${targets[k].toLocaleString("en-US")} ${unitOf(k)}` : value !== undefined && unitOf(k)}
+              </span>
+              {note && <span className="text-[11px] leading-tight text-muted">{note}</span>}
+            </li>
+          );
+        })}
+      </ul>
       {targets ? (
         <p className="text-xs text-muted">Targets are the Australian daily intakes for your age and sex. They do not cover pregnancy or breastfeeding.</p>
       ) : (

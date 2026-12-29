@@ -128,7 +128,7 @@ test("set up, change the goal and count a supplement", async ({ page }) => {
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: "Vitamins and minerals" }).click();
-  await expect(page.getByRole("dialog", { name: "Vitamins and minerals" }).getByRole("listitem").first()).toContainText("5 / 8 mg");
+  await expect(page.getByRole("dialog", { name: "Vitamins and minerals" }).getByRole("listitem").first()).toContainText("5Ironof 8 mg");
 });
 
 test("add a food by hand, build a dish and log a serve in one tap", async ({ page }) => {
