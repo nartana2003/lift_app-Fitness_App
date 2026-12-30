@@ -70,6 +70,7 @@ describe("Barcode", () => {
     expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("35");
     // 451 kcal per 100 g, 35 g.
     expect(screen.getByText("158 kcal")).toBeInTheDocument();
+    expect(screen.queryByText("These numbers look wrong")).toBeNull();
     expect(screen.getByText("This label does not list vitamins or minerals, so they will not count for this one.")).toBeInTheDocument();
     expect(screen.getByText(/Open Food Facts/)).toBeInTheDocument();
     click("Log it");
@@ -78,6 +79,15 @@ describe("Barcode", () => {
     expect(meal).toMatchObject({ date: today, name: bar.name, source: "barcode", serves: 1 });
     expect(meal.ingredients).toMatchObject([{ food_id: bar.id, name: bar.name, grams: 35, per100: bar.per100 }]);
     expect(await screen.findByRole("button", { name: new RegExp(bar.name) })).toBeInTheDocument();
+  });
+
+  it("warns when the numbers cannot be right, and still lets the user log it", async () => {
+    vi.stubGlobal("fetch", serve(200, { product: { ...bar, per100: { kcal: 2500, protein: 300, carbs: 0, fat: 0 } } }));
+    await open();
+    lookUp();
+    expect(await screen.findByText("These numbers look wrong")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("2,500 kcal per 100 g");
+    expect(screen.getByRole("button", { name: "Log it" })).toBeEnabled();
   });
 
   it("logs the amount the user chose, with the stepper or typed", async () => {

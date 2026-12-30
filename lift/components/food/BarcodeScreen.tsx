@@ -5,7 +5,7 @@
 // values on the label are never guessed. Log it stores the meal at once.
 import { useEffect, useRef, useState } from "react";
 import { fmtValue, typedNumber } from "@/lib/food/day";
-import { startGrams, type Product } from "@/lib/food/barcode";
+import { labelProblem, startGrams, type Product } from "@/lib/food/barcode";
 import { lookupBarcode, type Lookup } from "@/lib/food/barcodeLookup";
 import { readCode } from "@/lib/food/scan";
 import { Icon, Screen } from "./parts";
@@ -115,6 +115,7 @@ export function BarcodeScreen({
   if (product) {
     const g = valid ? grams : 0;
     const kcal = scaled(product, "kcal", g);
+    const problem = labelProblem(product.per100);
     return (
       <Screen title="Barcode" onBack={() => setProduct(null)}>
         <div className="space-y-3">
@@ -128,6 +129,12 @@ export function BarcodeScreen({
             </div>
             <b className="whitespace-nowrap text-lg">{kcal === undefined ? "" : `${Math.round(kcal)} kcal`}</b>
           </div>
+          {problem && (
+            <p role="alert" className="card rounded-xl p-3 text-sm">
+              <b className="block">These numbers look wrong</b>
+              {problem} Check the pack before you log it, or take a photo instead.
+            </p>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {(["protein", "carbs", "fat"] as const).map((k) => (
               <div key={k} className="card rounded-xl p-3">

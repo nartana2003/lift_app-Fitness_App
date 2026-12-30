@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cleanBarcode, productFromOff, startGrams } from "../barcode";
+import { cleanBarcode, labelProblem, productFromOff, startGrams } from "../barcode";
+import type { FoodFile } from "../types";
 
 describe("cleanBarcode", () => {
   it("accepts EAN-13, UPC-A and EAN-8 with a good check digit", () => {
@@ -86,5 +88,42 @@ describe("startGrams", () => {
   it("starts at one serving, else 100 g", () => {
     expect(startGrams({ serving: 35 })).toBe(35);
     expect(startGrams({ serving: null })).toBe(100);
+  });
+});
+
+describe("labelProblem", () => {
+  it("flags numbers no food can have", () => {
+    expect(labelProblem({ kcal: 2500, protein: 300 })).toMatch(/2,500 kcal per 100 g/);
+    expect(labelProblem({ kcal: 400, protein: 60, carbs: 50, fat: 5 })).toMatch(/more than 100 g/);
+    expect(labelProblem({ kcal: 400, sugar: 120 })).toMatch(/more than 100 g/);
+    expect(labelProblem({ kcal: 100, fibre: 130 })).toMatch(/more than 100 g/);
+    expect(labelProblem({ kcal: 10, sodium: 50_000 })).toMatch(/sodium/);
+  });
+
+  it("flags calories that cannot come from the macros", () => {
+    expect(labelProblem({ kcal: 45, protein: 11.4, carbs: 54.3, fat: 20 })).toMatch(/far too low/);
+    // 180 kJ of soft drink typed as kcal.
+    expect(labelProblem({ kcal: 180, protein: 0, carbs: 10.8, fat: 0 })).toMatch(/kilojoules/);
+  });
+
+  it("lets real foods through: oil, salt, protein powder, wine, spirits, sugar-free sweets, water", () => {
+    for (const food of [
+      { kcal: 451, protein: 11.4, carbs: 54.3, fat: 20 },
+      { kcal: 900, protein: 0, carbs: 0, fat: 100 },
+      { kcal: 0, protein: 0, carbs: 0, fat: 0, sodium: 39_300 },
+      { kcal: 380, protein: 90, carbs: 2, fat: 1 },
+      { kcal: 83, protein: 0.1, carbs: 2.6, fat: 0 },
+      { kcal: 231, protein: 0, carbs: 0, fat: 0 },
+      { kcal: 240, protein: 0, carbs: 98, fat: 0 },
+      { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+      { kcal: 400, sugar: 100 },
+      {},
+    ])
+      expect(labelProblem(food)).toBeUndefined();
+  });
+
+  it("finds nothing wrong with the foods in Lift's own database, alcohol included", () => {
+    const { foods } = JSON.parse(readFileSync("public/foods.json", "utf8")) as FoodFile;
+    expect(foods.filter((f) => labelProblem(f.per100)).map((f) => f.name)).toEqual([]);
   });
 });

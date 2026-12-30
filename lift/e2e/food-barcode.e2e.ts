@@ -71,3 +71,13 @@ test("a product that is not found says so and keeps the number box", async ({ pa
   await expect(page.getByText(/No product with that barcode/)).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Barcode number" })).toBeVisible();
 });
+
+test("a product with impossible numbers shows a warning before it is logged", async ({ page }) => {
+  await page.route("**/api/food/barcode?*", (route) => route.fulfill({ json: { product: { ...product, per100: { kcal: 2500, protein: 300, carbs: 0, fat: 0 } } } }));
+  await openBarcode(page);
+  await page.getByRole("textbox", { name: "Barcode number" }).fill(CODE);
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByText("These numbers look wrong")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page.getByRole("button", { name: "Log it" })).toBeEnabled();
+});
