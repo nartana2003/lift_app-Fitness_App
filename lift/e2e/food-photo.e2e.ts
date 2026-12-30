@@ -80,7 +80,7 @@ test("a logged meal: fix one food, then add its photo once", async ({ page }) =>
   await page.getByRole("textbox", { name: "What needs fixing?" }).fill("it was 300 g");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(food.getByRole("textbox", { name: "Amount per serve" })).toHaveValue("300");
-  await food.getByRole("button", { name: "Save" }).click();
+  await food.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("button", { name: /^Dal/ }).click();

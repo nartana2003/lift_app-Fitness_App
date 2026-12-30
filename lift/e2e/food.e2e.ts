@@ -59,7 +59,7 @@ test("log a searched food, edit it, copy it and delete it", async ({ page }) => 
   await food.getByRole("textbox", { name: "Name" }).fill("Market tofu");
   await food.getByRole("button", { name: "More serves" }).click();
   expect(await noSidewaysScroll(page)).toBe(true);
-  await food.getByRole("button", { name: "Save" }).click();
+  await food.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.reload();
