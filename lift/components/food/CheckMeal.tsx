@@ -3,7 +3,7 @@
 import { describeAmount, fmtNutrient, foodCount, mealTotals, NUTRIENT_LABEL, type MealDraft } from "@/lib/food/day";
 import { nutrientsFor } from "@/lib/food/maths";
 import type { NutrientKey, VitaminOrMineral } from "@/lib/food/types";
-import { Icon, NutrientCard, Screen, SwipePages, threes } from "./parts";
+import { Icon, NutrientCard, roundButton, Screen, SwipePages, threes } from "./parts";
 
 const MAX_SERVES = 100;
 
@@ -63,6 +63,11 @@ export function CheckMeal({
     <Screen
       title={draft.id ? "Edit meal" : "Check and log"}
       onBack={onBack}
+      right={
+        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className={`${roundButton} disabled:opacity-50`} disabled={off} onClick={onBookmark}>
+          <Icon name="bookmark" className={`size-6 ${saved ? "fill-current" : ""}`} />
+        </button>
+      }
       footer={
         <>
           <button type="button" className="btn-ghost flex-1" disabled={busy || empty} onClick={onFix}>
@@ -75,12 +80,7 @@ export function CheckMeal({
       }
     >
       {photo}
-      <div className="flex items-center gap-2">
-        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className="grid size-11 shrink-0 place-items-center disabled:opacity-50" disabled={off} onClick={onBookmark}>
-          <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
-        </button>
-        <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
-      </div>
+      <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
       {!draft.id && (
         <>
           <textarea
