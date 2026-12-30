@@ -5,6 +5,7 @@ import {
   draftOf,
   eatenAt,
   editableFood,
+  editDraft,
   fmtNutrient,
   fmtValue,
   foodCount,
@@ -16,6 +17,7 @@ import {
   oneServe,
   recentMeals,
   repeatDraft,
+  savedAs,
   usualMeal,
   withIngredients,
 } from "../day";
@@ -111,6 +113,25 @@ describe("drafts", () => {
     const again = repeatDraft(m, "2026-12-24");
     expect(again.id).toBeUndefined();
     expect(again).toMatchObject({ date: "2026-12-24", serves: 2, name: "Lunch", named: true });
+  });
+  it("opens a logged meal for editing with its serves counted into each food", () => {
+    const m = meal("Lunch", "2026-12-20T02:00:00Z", [{ ...ing("a"), grams: 100, amount: 2 }, { ...ing("b"), grams: 40, amount: 40, serves: 2 }], 3);
+    const d = editDraft(m);
+    expect(d).toMatchObject({ id: m.id, serves: 1, name: "Lunch", named: true });
+    expect(d.ingredients.map((i) => [i.grams, i.amount, i.serves])).toEqual([
+      [300, 6, 3],
+      [120, 120, 6],
+    ]);
+    expect(mealTotals(d)).toEqual(mealTotals(m));
+    // Saved with more than one serve, a food drops its own serves; with one it keeps them.
+    expect(oneServe({ ingredients: d.ingredients, serves: 2 })[0]).not.toHaveProperty("serves");
+    expect(oneServe({ ingredients: d.ingredients, serves: 1 })[0].serves).toBe(3);
+    const saved = { id: "s", kind: "saved", name: "Lunch", serves: 1, ingredients: m.ingredients.map((i) => ({ ...i, serves: undefined })) } as unknown as Parameters<typeof savedAs>[0][number];
+    expect(savedAs([saved], { name: "Lunch", ingredients: editDraft({ ...m, ingredients: m.ingredients.map((i) => ({ ...i, serves: undefined })) }).ingredients })).toBeDefined();
+    // One serve changes nothing, and a name made from the foods keeps following them.
+    const one = meal("Banana, raw", "2026-12-20T02:00:00Z", [ing("Banana, raw")]);
+    expect(editDraft(one).ingredients).toBe(one.ingredients);
+    expect(editDraft(one).named).toBe(false);
   });
   it("makes an ingredient from a household unit and refuses an unknown unit", () => {
     const rice = { id: "afcd:r", name: "Rice", per100: { kcal: 130 }, units: { cup: 158 } };

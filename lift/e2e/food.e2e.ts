@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Food tab: search the food database, check and log, edit, log again and delete; the
+// Food tab: search the food database, check and log, edit, copy and delete; the
 // first-time setup and Edit goal, supplements, manual add and saved dishes.
 
 async function openSetup(page: Page) {
@@ -39,7 +39,7 @@ async function logTofu(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-test("log a searched food, edit it, log it again and delete it", async ({ page }) => {
+test("log a searched food, edit it, copy it and delete it", async ({ page }) => {
   await openFood(page);
   await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(6);
   expect(await noSidewaysScroll(page)).toBe(true);
@@ -55,18 +55,35 @@ test("log a searched food, edit it, log it again and delete it", async ({ page }
   await logged.click();
   const edit = page.getByRole("dialog", { name: "Edit meal" });
   await edit.getByRole("button", { name: /tofu.*200 g/i }).click();
-  await page.getByRole("textbox", { name: "Amount" }).fill("300");
-  await page.getByRole("button", { name: "Done" }).click();
-  await edit.getByRole("button", { name: "Save", exact: true }).click();
-  await logged.click();
-  await expect(edit.getByRole("button", { name: /tofu.*300 g/i })).toBeVisible();
-  await edit.getByRole("button", { name: "Log again" }).click();
-  await expect(logged).toHaveCount(2);
+  const food = page.getByRole("dialog", { name: "Edit ingredient" });
+  await food.getByRole("textbox", { name: "Amount per serve" }).fill("300");
+  await food.getByRole("textbox", { name: "Name" }).fill("Market tofu");
+  await food.getByRole("button", { name: "More serves" }).click();
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await food.getByRole("button", { name: "Save" }).click();
+  await expect(edit.getByRole("button", { name: /Market tofu.*450 g/ })).toBeVisible();
 
-  await logged.first().click();
-  await edit.getByRole("button", { name: "Delete" }).click();
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  // Renaming the only food renames the meal.
+  const renamed = page.getByRole("button", { name: /Market tofu/ });
+  await renamed.click();
+  await edit.getByRole("button", { name: /Market tofu/ }).click();
+  await food.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Copy to day" }).click();
+  await page.getByRole("dialog", { name: "Copy to day" }).getByRole("button", { name: "Copy" }).click();
+  await expect(food.getByRole("status").filter({ hasText: "Copied to today." })).toBeVisible();
+  await food.getByRole("button", { name: "Back" }).click();
+  await edit.getByRole("button", { name: "Back" }).click();
+  await expect(renamed).toHaveCount(2);
+
+  await renamed.first().click();
+  await edit.getByRole("button", { name: /Market tofu/ }).click();
+  await food.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-  await expect(logged).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(renamed).toHaveCount(1);
 });
 
 test("logs offline once the app has loaded, to a past day too", async ({ page, context }) => {

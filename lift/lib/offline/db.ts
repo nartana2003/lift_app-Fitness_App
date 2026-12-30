@@ -143,6 +143,8 @@ export type MealIngredient = {
   amount: number;
   rough: boolean;
   per100: Nutrients;
+  /** Set from Edit ingredient; grams and amount above already count every serve. Left out means one. */
+  serves?: number;
 };
 
 /** How a meal was logged: from the food database, a saved food, typed in by hand, a sentence, a photo or a barcode. */

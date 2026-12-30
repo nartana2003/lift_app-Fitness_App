@@ -24,6 +24,12 @@ describe("mealFromRemote", () => {
     expect(mealFromRemote({ ...meal, ingredients: [] })?.ingredients).toEqual([]);
   });
 
+  it("keeps an ingredient's serves, and leaves out one serve or a value that is not usable", () => {
+    const serves = (value: unknown) => mealFromRemote({ ...meal, ingredients: [{ ...tofu, serves: value }] })!.ingredients[0];
+    expect(serves(2.5)).toEqual({ ...tofu, serves: 2.5 });
+    for (const value of [1, 0, -2, 101, "2", null]) expect(serves(value)).toEqual(tofu);
+  });
+
   it("a missing or unusable nutrient stays missing and a real zero stays zero", () => {
     const per100 = { kcal: 0, protein: null, iron: "2", zinc: -1, copper: NaN, b12: undefined, junk: 5 };
     expect(mealFromRemote({ ...meal, ingredients: [{ ...tofu, per100 }] })?.ingredients[0].per100).toEqual({ kcal: 0 });

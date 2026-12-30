@@ -623,7 +623,9 @@ function cleanIngredient(v: unknown): MealIngredient | null {
   const per100 = cleanNutrients(v.per100);
   const { grams, amount } = v;
   if (!food_id || !name || !unit || !per100 || !amountOk(grams, MAX_GRAMS, true) || !amountOk(amount, MAX_GRAMS, true)) return null;
-  return { food_id, name, grams, unit, amount, rough: v.rough === true, per100 };
+  const out: MealIngredient = { food_id, name, grams, unit, amount, rough: v.rough === true, per100 };
+  if (amountOk(v.serves, MAX_SERVES) && v.serves !== 1) out.serves = v.serves;
+  return out;
 }
 const cleanIngredients = (v: unknown) => cleanAll(v, MAX_INGREDIENTS, cleanIngredient);
 
