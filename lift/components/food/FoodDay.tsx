@@ -713,24 +713,27 @@ export function FoodDay() {
                 ]}
               />
               <h2 className="font-bold">Logged</h2>
-              <ul className="divide-y divide-border">
+              <ul className="space-y-3">
                 {meals.map((m) => {
                   const t = mealTotals(m).total;
                   return (
                     <li key={m.id}>
-                      <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => openMeal(m)}>
-                        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2">
-                          <LoggedThumb id={m.id}>
-                            <Icon name={SOURCE_ICON[m.source]} className="size-4" />
-                          </LoggedThumb>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold">{m.name}</span>
-                          <span className="block text-xs text-muted">
-                            {t.kcal === undefined ? "Calories not listed" : fmtNutrient("kcal", t.kcal)}
-                            {t.protein === undefined ? ", protein not listed" : `, ${fmtNutrient("protein", t.protein)} protein`},{" "}
-                            {new Date(m.eaten_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}
+                      <button type="button" className="flex min-h-25 w-full overflow-hidden rounded-2xl border border-border text-left" onClick={() => openMeal(m)}>
+                        {/* The photo fills the side however tall a long name makes the card. */}
+                        <span className="relative w-25 shrink-0 bg-surface-2">
+                          <span className="absolute inset-0 grid place-items-center">
+                            <LoggedThumb id={m.id}>
+                              <Icon name={SOURCE_ICON[m.source]} className="size-6" />
+                            </LoggedThumb>
                           </span>
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-3">
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className="min-w-0 break-words text-sm font-semibold">{m.name}</span>
+                            <span className="shrink-0 text-xs text-muted">{new Date(m.eaten_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span>
+                          </span>
+                          <span className="text-sm font-semibold">{t.kcal === undefined ? "Calories not listed" : fmtNutrient("kcal", t.kcal)}</span>
+                          <span className="text-xs text-muted">{t.protein === undefined ? "Protein not listed" : `${fmtNutrient("protein", t.protein)} protein`}</span>
                         </span>
                       </button>
                     </li>

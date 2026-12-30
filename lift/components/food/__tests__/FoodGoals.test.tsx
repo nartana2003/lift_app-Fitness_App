@@ -299,7 +299,9 @@ describe("own foods and dishes", () => {
     await gone();
     expect(await foods()).toHaveLength(1);
     expect(await meals()).toMatchObject([{ name: "Roti", source: "manual", ingredients: [{ grams: 40, unit: "serve", amount: 1 }] }]);
-    expect(await screen.findByText(/106 kcal, 3 g protein/)).toBeInTheDocument();
+    const row = await screen.findByRole("button", { name: /^Roti/ });
+    expect(within(row).getByText("106 kcal")).toBeInTheDocument();
+    expect(within(row).getByText("3 g protein")).toBeInTheDocument();
 
     openDatabase();
     fireEvent.click(screen.getByRole("tab", { name: "My foods" }));
