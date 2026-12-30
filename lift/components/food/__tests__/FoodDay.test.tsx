@@ -183,15 +183,17 @@ describe("Food day", () => {
     expect(meals[0].ingredients.map((i) => i.grams)).toEqual([300]);
   });
 
-  it("shows only the foods of a logged meal, with no serves, calories or delete", async () => {
+  it("shows a logged meal's name, totals and foods, with no name box, serves or delete", async () => {
     await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
     const edit = within(dialog("Edit meal"));
-    expect(edit.getByRole("button", { name: "Tofu, firm200 g" })).toBeInTheDocument();
+    expect(edit.getByRole("heading", { name: "Tofu lunch" })).toBeInTheDocument();
+    expect(edit.getByRole("button", { name: /^Tofu, firm200 g, \d+ kcal$/ })).toBeInTheDocument();
     expect(edit.queryByRole("textbox", { name: "Meal name" })).toBeNull();
     expect(edit.queryByRole("button", { name: "More serves" })).toBeNull();
-    expect(edit.queryByText("Calories")).toBeNull();
+    expect(edit.getByText("Calories")).toBeInTheDocument();
+    expect(edit.getByText("Protein")).toBeInTheDocument();
     for (const name of ["Delete", "Log again"]) expect(edit.queryByRole("button", { name })).toBeNull();
     expect(edit.getByRole("button", { name: "Fix it" })).toBeEnabled();
   });

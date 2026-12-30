@@ -3,7 +3,7 @@
 import { describeAmount, fmtNutrient, foodCount, mealTotals, NUTRIENT_LABEL, type MealDraft } from "@/lib/food/day";
 import { nutrientsFor } from "@/lib/food/maths";
 import type { NutrientKey, VitaminOrMineral } from "@/lib/food/types";
-import { Icon, NutrientCard, Screen, SwipePages, threes } from "./parts";
+import { Icon, NutrientCard, roundButton, Screen, SwipePages, threes } from "./parts";
 
 const MAX_SERVES = 100;
 
@@ -15,7 +15,7 @@ export const whenLabel = (date: string, eatenAt: string, today: string) => {
 
 /**
  * Check and log a new meal, or edit a logged one. Nothing is stored until a button says
- * so. A logged meal shows its foods only: serves and nutrients are inside each one.
+ * so. A logged meal shows its name and totals; its name and serves change inside each food.
  */
 export function CheckMeal({
   draft,
@@ -63,6 +63,11 @@ export function CheckMeal({
     <Screen
       title={draft.id ? "Edit meal" : "Check and log"}
       onBack={onBack}
+      right={
+        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className={`${roundButton} disabled:opacity-50`} disabled={off} onClick={onBookmark}>
+          <Icon name="bookmark" className={`size-6 ${saved ? "fill-current" : ""}`} />
+        </button>
+      }
       footer={
         <>
           <button type="button" className="btn-ghost flex-1" disabled={busy || empty} onClick={onFix}>
@@ -75,13 +80,10 @@ export function CheckMeal({
       }
     >
       {photo}
-      <div className="flex items-center gap-2">
-        <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className="grid size-11 shrink-0 place-items-center disabled:opacity-50" disabled={off} onClick={onBookmark}>
-          <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
-        </button>
-        <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
-      </div>
-      {!draft.id && (
+      <p className="w-fit rounded-full bg-surface-2 px-3 py-1 text-xs">{whenLabel(draft.date, draft.eaten_at, today)}</p>
+      {draft.id ? (
+        <h3 className="text-xl font-bold">{draft.name}</h3>
+      ) : (
         <>
           <textarea
             aria-label="Meal name"
@@ -105,12 +107,10 @@ export function CheckMeal({
               </button>
             </div>
           </div>
-          <NutrientCard totals={totals} k="kcal" foods={foods} />
-          <SwipePages
-            pages={threes(keys).map((page) => page.map((k) => <NutrientCard key={k} totals={totals} k={k} foods={foods} />))}
-          />
         </>
       )}
+      <NutrientCard totals={totals} k="kcal" foods={foods} />
+      <SwipePages pages={threes(keys).map((page) => page.map((k) => <NutrientCard key={k} totals={totals} k={k} foods={foods} />))} />
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-bold">Ingredients</h3>
         <button type="button" className="flex min-h-11 items-center gap-1 text-sm font-semibold" onClick={onAdd}>
@@ -133,7 +133,7 @@ export function CheckMeal({
                 <span className="block text-xs text-muted">
                   {describeAmount(ing)}
                   {ing.rough ? ", rough guess" : ""}
-                  {!draft.id && `, ${NUTRIENT_LABEL.kcal.toLowerCase()} ${fmtNutrient("kcal", nutrientsFor(ing.per100, ing.grams).kcal).toLowerCase()}`}
+                  {`, ${draft.id ? "" : `${NUTRIENT_LABEL.kcal.toLowerCase()} `}${fmtNutrient("kcal", nutrientsFor(ing.per100, ing.grams).kcal).toLowerCase()}`}
                 </span>
               </span>
               <Icon name="chevron" className="size-4 shrink-0 text-muted" />

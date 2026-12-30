@@ -356,6 +356,7 @@ describe("own foods and dishes", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Tofu, firm/ }));
     click("Done");
     const bookmark = screen.getByRole("button", { name: "Save to Saved foods" });
+    expect(bookmark.closest("header")).not.toBeNull();
     expect(bookmark).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(bookmark);
     await waitFor(() => expect(bookmark).toHaveAttribute("aria-pressed", "true"));
