@@ -11,6 +11,7 @@ import { NEXT_PARAM, safeNext } from "@/lib/authRedirect";
 // the token (lib/push/reminderAction.ts).
 const PUSH_ACTION_PATH = "/api/push/action";
 const FEEDBACK_PATH = "/api/feedback";
+const COACH_ACCESS_PATH = "/api/coach/access";
 const FEEDBACK_REPLY = /^\/api\/feedback\/\d+\/reply$/;
 // GitHub calls this with an HMAC signature instead of a session (lib/feedback/webhook.ts checks it).
 const GITHUB_WEBHOOK_PATH = "/api/webhooks/github";
@@ -57,10 +58,11 @@ export async function middleware(request: NextRequest) {
   // withAiClient (lib/ai/guard.ts) checks the session again in the route.
   // Same for the push subscription route (lib/push/subscribe.ts checks again).
   // Only the exact /api/push/action path skips this, never a prefix of it.
-  // Same for the feedback route (lib/feedback/submit.ts checks again).
+  // Same for the feedback route (lib/feedback/submit.ts checks again) and the
+  // Coach beta check (app/api/coach/access checks again).
   if (
     !user &&
-    (path.startsWith("/api/ai/") || (path.startsWith("/api/push/") && path !== PUSH_ACTION_PATH) || path === FEEDBACK_PATH || FEEDBACK_REPLY.test(path))
+    (path.startsWith("/api/ai/") || (path.startsWith("/api/push/") && path !== PUSH_ACTION_PATH) || path === FEEDBACK_PATH || path === COACH_ACCESS_PATH || FEEDBACK_REPLY.test(path))
   ) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }

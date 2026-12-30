@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useCoachAccess } from "@/lib/useCoachAccess";
 
 type IconProps = { active: boolean };
 
@@ -94,11 +95,13 @@ const TABS: { href: string; label: string; Icon: (p: IconProps) => React.ReactEl
 
 export function TabBar() {
   const path = usePathname();
+  const coachBeta = useCoachAccess();
   return (
     // transform-gpu gives the bar its own layer so iOS Safari keeps it pinned to the bottom while the page scrolls.
     <nav className="fixed bottom-0 inset-x-0 z-40 transform-gpu bg-bg/90 backdrop-blur border-t border-border pb-safe">
       <ul className="flex max-w-lg mx-auto">
-        {TABS.map(({ href, label, Icon, beta }) => {
+        {TABS.map(({ href, label, Icon, beta: isBeta }) => {
+          const beta = isBeta && coachBeta; // only Coach beta testers see the badge
           const active = href === "/" ? path === "/" || path.startsWith("/history") : path.startsWith(href);
           return (
             <li key={href} className="flex-1 min-w-0">
