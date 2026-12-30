@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { fmtValue, typedNumber } from "@/lib/food/day";
 import { ACTIVITY, ACTIVITY_DAYS, activityFromWorkouts, goalPercent, heightOk, MAX_AGE, MIN_AGE, weightOk, workedOut, type Body } from "@/lib/food/goals";
-import { saveFoodSettings, type FoodSettings } from "@/lib/food/log";
+import { answerGoal, saveFoodSettings, type FoodSettings } from "@/lib/food/log";
 import { ageOn } from "@/lib/food/targets";
 import { GOAL_LABELS, type GoalType } from "@/lib/goals";
 import { latestMeasurement, saveMeasurement } from "@/lib/measurements";
@@ -14,6 +14,7 @@ import { db, type ActivityLevel } from "@/lib/offline/db";
 import { emptyProfile, loadProfileStatus, saveProfile, type Gender, type Profile } from "@/lib/profile";
 import { useSettings } from "@/lib/settings";
 import { fromDisplay, toDisplay } from "@/lib/units";
+import { GoalLearning, useGoalCheck } from "./GoalCheck";
 import { Icon, Screen } from "./parts";
 
 /** The profile (and whether it can be trusted) and the latest weight and height. */
@@ -85,6 +86,7 @@ export function GoalScreen(props: Props) {
 function GoalForm({ setup, settings, state, goalType, today, onClose, onSupplements, onNutrients }: Props) {
   const { body, profile, reliable, setProfile } = state;
   const { unit } = useSettings();
+  const check = useGoalCheck(settings, state, goalType, today);
   // Null: not picked here, so the stored one stands.
   const [picked, setActivity] = useState<ActivityLevel | null>(null);
   const suggested = useLiveQuery(async () => {
@@ -173,7 +175,10 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
         const n = text === null ? undefined : target(text, max);
         return n === undefined || n === worked ? null : n;
       };
+      const typed = kcal ? target(kcal, 20_000) : undefined;
       await saveFoodSettings({ activity: picked ?? (settings.activity === null ? activity : undefined), kcal_goal: own(kcal, 20_000, made.kcal), protein_goal: own(protein, 1000, made.protein) });
+      const learned = check?.learned;
+      if (!setup && learned && (learned.status === "ready" || learned.status === "right") && typed === learned.goal) await answerGoal({ date: today, used: typed });
       onClose();
     } catch {
       setError("Could not save. Check the numbers, then try again.");
@@ -322,6 +327,7 @@ function GoalForm({ setup, settings, state, goalType, today, onClose, onSuppleme
           </label>
         </div>
       )}
+      {!setup && <GoalLearning check={check} typed={target(kcalText, 20_000)} goalType={goalType} onUse={(n) => setKcal(String(n))} />}
       {setup ? (
         <div className="grid grid-cols-2 gap-2">
           {field("Calories a day", kcalText, setKcal, "kcal")}

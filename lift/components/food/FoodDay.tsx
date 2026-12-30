@@ -42,6 +42,7 @@ import {
   foodSettings,
   foodSettingsLoaded,
   mealsBetween,
+  saveFoodSettings,
   saveMeal,
   saveUserFood,
   supplementsOn,
@@ -61,6 +62,7 @@ import { FixIt, LoggedPhoto, LoggedThumb, LogMenu, LogTiles, MealPhoto, PhotoScr
 import { BarcodeScreen } from "./BarcodeScreen";
 import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
+import { GoalSuggestion, useGoalCheck } from "./GoalCheck";
 import { GoalScreen, useBody } from "./GoalScreen";
 import { IngredientEditor } from "./IngredientEditor";
 import { LoggedIngredient } from "./LoggedIngredient";
@@ -114,6 +116,7 @@ export function FoodDay() {
   const { goalType } = useGoals();
   const targets = dailyTargets(body.profile.gender, body.profile.birth_date, today);
   const goals = dailyGoals(settings, body.body, goalType, today);
+  const goalCheck = useGoalCheck(settings, body, goalType, today);
   const dayTargets: Partial<Record<NutrientKey, number>> = { ...targets, ...otherTargets(goals, body.profile.gender), protein: goals.protein ?? undefined };
   const setup = !!food?.loaded && !food.setupClosed && settings.activity === null && settings.kcal_goal === null && settings.protein_goal === null;
 
@@ -678,6 +681,7 @@ export function FoodDay() {
       {history !== undefined && (
         <div className="space-y-3">
           <CaloriesCard total={shownTotal(totals, "kcal", foods)} goal={goals.kcal} note={missingNote(totals, "kcal")} />
+          {food?.loaded && date === today && <GoalSuggestion check={goalCheck} own={settings.kcal_goal !== null} today={today} onUse={(kcal_goal) => saveFoodSettings({ kcal_goal })} />}
 
           {meals.length === 0 ? (
             <>

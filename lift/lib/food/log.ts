@@ -11,6 +11,7 @@ import { queueMealPhotoDelete } from "../offline/mealPhotoSync";
 import { foodSettingsFromRemote, MAX_SUPPLEMENT_PERIODS, mealFromRemote, userFoodFromRemote } from "../offline/remote";
 import { FOOD_SETTINGS_LOADED_KEY, writeAndQueue } from "../offline/sync";
 import { dayKey } from "../planner";
+import type { GoalAnswer } from "./learn";
 import { VITAMINS_AND_MINERALS } from "./types";
 
 /** A meal to log, or with `id` the changed version of one. Leaving photo_path out keeps the photo it has. */
@@ -22,6 +23,10 @@ export type FoodSettings = Omit<FoodSettingsRow, "id" | "updated_at">;
 /** meta key: the user closed the first-time setup without finishing it. */
 export const FOOD_SETUP_CLOSED_KEY = "food:setup_closed";
 export const closeFoodSetup = () => db.meta.put({ key: FOOD_SETUP_CLOSED_KEY, value: true });
+
+/** meta key: the last answer to a suggested calorie goal (GoalAnswer in learn.ts). */
+export const FOOD_GOAL_ANSWER_KEY = "food:goal_answer";
+export const answerGoal = (answer: GoalAnswer) => db.meta.put({ key: FOOD_GOAL_ANSWER_KEY, value: answer });
 
 /** The settings before the user has saved any. */
 export const DEFAULT_FOOD_SETTINGS: FoodSettings = {
