@@ -305,17 +305,19 @@ describe("Food day", () => {
     expect(dialog("Edit meal")).toBeInTheDocument();
   });
 
-  it("saves the only food to Saved foods from its menu, and takes it off again", async () => {
+  it("saves the only food to Saved foods with the bookmark, and takes it off again", async () => {
     await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
     const saved = async () => (await db.foods.toArray()).filter((f) => !f.deleted_at);
-    click("More options");
-    fireEvent.click(screen.getByRole("menuitem", { name: "Save to Saved foods" }));
+    const bookmark = screen.getByRole("button", { name: "Save to Saved foods" });
+    expect(bookmark).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(bookmark);
     expect(await screen.findByText("Saved to Saved foods.")).toBeInTheDocument();
     expect(await saved()).toMatchObject([{ kind: "saved", name: "Tofu lunch" }]);
-    click("More options");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from Saved foods" }));
+    await waitFor(() => expect(bookmark).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(bookmark).toBeEnabled());
+    fireEvent.click(bookmark);
     expect(await screen.findByText("Removed from Saved foods.")).toBeInTheDocument();
     expect(await saved()).toHaveLength(0);
   });

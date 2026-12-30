@@ -122,9 +122,16 @@ export function LoggedIngredient({
       title="Edit ingredient"
       onBack={onBack}
       right={
-        <button ref={dots} type="button" className={roundButton} aria-label="More options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-          <Icon name="dots" />
-        </button>
+        <div className="flex shrink-0 gap-2">
+          {onBookmark && (
+            <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className={`${roundButton} disabled:opacity-50`} disabled={busy || !ok} onClick={() => ok && onBookmark(made)}>
+              <Icon name="bookmark" className={`size-6 ${saved ? "fill-current" : ""}`} />
+            </button>
+          )}
+          <button ref={dots} type="button" className={roundButton} aria-label="More options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <Icon name="dots" />
+          </button>
+        </div>
       }
       footer={
         <>
@@ -201,7 +208,7 @@ export function LoggedIngredient({
         <div className="fixed inset-0 z-[60]">
           <button type="button" aria-label="Close menu" className="absolute inset-0 cursor-default" onClick={() => setMenu(false)} />
           <div className="relative mx-auto max-w-lg">
-          <div ref={panel} role="menu" aria-label="More options" className="card absolute right-4 top-[calc(max(env(safe-area-inset-top),12px)+3rem)] w-64 overflow-hidden shadow-lg">
+          <div ref={panel} role="menu" aria-label="More options" className="card absolute right-4 top-[calc(max(env(safe-area-inset-top),12px)+3rem)] w-56 overflow-hidden shadow-lg">
             {onPhoto && (
               <label role="menuitem" tabIndex={0} className={`${item} relative cursor-pointer`} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.currentTarget.querySelector("input")?.click()}>
                 <Icon name="camera" />
@@ -233,21 +240,6 @@ export function LoggedIngredient({
               >
                 <Icon name="plus" />
                 Add more
-              </button>
-            )}
-            {onBookmark && (
-              <button
-                type="button"
-                role="menuitem"
-                className={item}
-                disabled={busy || !ok}
-                onClick={() => {
-                  setMenu(false);
-                  if (ok) onBookmark(made);
-                }}
-              >
-                <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
-                {saved ? "Remove from Saved foods" : "Save to Saved foods"}
               </button>
             )}
             <button
