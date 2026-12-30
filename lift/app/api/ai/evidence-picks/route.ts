@@ -1,6 +1,6 @@
 import catalogueJson from "@/data/exercises.json";
 import { runAi } from "@/lib/ai/client";
-import { aiOk, withAiClient } from "@/lib/ai/respond";
+import { aiOk, withCoachAiClient } from "@/lib/ai/respond";
 import { invalidRequest, readJsonBody } from "@/lib/ai/request";
 import {
   MAX_BODY_BYTES,
@@ -28,7 +28,7 @@ const catalogue = catalogueJson as unknown as Exercise[];
  * suggestions, source "rules" and no sources.
  */
 export async function POST(req: Request): Promise<Response> {
-  return withAiClient(async (client) => {
+  return withCoachAiClient(async (client) => {
     const body = await readJsonBody(req, MAX_BODY_BYTES);
     if (!body.ok) return invalidRequest(body.status);
     const checked = validateInput(body.value);
