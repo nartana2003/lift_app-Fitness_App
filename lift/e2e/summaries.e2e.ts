@@ -85,9 +85,9 @@ test("weekly summary: from Progress, wins, muscle lists and past weeks", async (
   await expect(section(page, "Wins").getByText("Record:")).toHaveCount(3);
   await expect(page.getByText("You got stronger")).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals" });
-  await expect(totals).toContainText("3workouts");
-  await expect(totals).toContainText("3h 10mtime");
-  await expect(totals).not.toContainText("▲");
+  await expect(totals).toContainText("3workoutssame");
+  await expect(totals).toContainText("3h 10mtime▲ 10m");
+  await expect(totals).toContainText("Compared with the week before");
   const wins = section(page, "Wins");
   for (const t of ["+2.5 kg", "+2 reps", "+640 kg total", "+1 rep"]) await expect(wins.getByText(t, { exact: true })).toBeVisible();
 
@@ -137,7 +137,7 @@ test("monthly summary: wins, muscle lists and the arrows", async ({ page }) => {
   await page.getByRole("button", { name: "Next month" }).click();
   await expect(page.getByRole("heading", { name: "December 2026" })).toBeVisible();
   await expect(page.getByText("Strong month")).toHaveCount(0);
-  await expect(page.getByText(/Compared with/)).toHaveCount(0);
+  await expect(page.getByText("Compared with this point in November")).toBeVisible();
   await expect(section(page, "Wins").getByText("+2.5 kg", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Muscle targets" })).toHaveCount(0);
   await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toBeVisible();
