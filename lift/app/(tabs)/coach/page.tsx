@@ -10,6 +10,7 @@ import { CoachSetup } from "@/components/goals/CoachSetup";
 import { SplitEditor } from "@/components/goals/SplitEditor";
 import { OptimiseSplit } from "@/components/coach/OptimiseSplit";
 import { OPEN_GOALS, OPEN_OPTIMISE } from "@/components/coach/CoachCard";
+import { useCoachAccess } from "@/lib/useCoachAccess";
 import { useSplit } from "@/lib/splits";
 import { allTargets, GOAL_LABELS, useGoals } from "@/lib/goals";
 
@@ -27,7 +28,7 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
-/** Coach tab: goals, priorities, build a split, optimise it, the split itself and the coach. */
+/** Coach tab: goals, priorities, build a split, optimise it and the split itself. Accounts outside the beta get only Goals and My split. */
 export default function CoachPage() {
   return (
     <Suspense>
@@ -39,13 +40,14 @@ export default function CoachPage() {
 function CoachInner() {
   const open = useSearchParams()?.get("open");
   const openOptimise = open === OPEN_OPTIMISE;
+  const beta = useCoachAccess();
   const goals = useGoals();
   const split = useSplit();
   const high = Object.values(goals.priorities).filter((p) => p === "high").length;
 
   return (
     <div>
-      <PageHeader title="Coach" right={<span className="rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase text-accent-ink">Beta</span>} />
+      <PageHeader title="Coach" right={beta && <span className="rounded-full bg-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase text-accent-ink">Beta</span>} />
 
       <Collapsible
         title="Goals"
@@ -56,30 +58,34 @@ function CoachInner() {
         <GoalsSection />
       </Collapsible>
 
-      <Collapsible
-        title="Priorities and limits"
-        icon={<Icon d={ICONS.sliders} />}
-        subtitle={`${high} high priority · ${goals.limitations.length ? goals.limitations.join(", ") : "no limits"}`}
-      >
-        <PrioritiesSection />
-      </Collapsible>
+      {beta && (
+        <>
+          <Collapsible
+            title="Priorities and limits"
+            icon={<Icon d={ICONS.sliders} />}
+            subtitle={`${high} high priority · ${goals.limitations.length ? goals.limitations.join(", ") : "no limits"}`}
+          >
+            <PrioritiesSection />
+          </Collapsible>
 
-      <Collapsible
-        title="Build a split"
-        icon={<Icon d={ICONS.wand} />}
-        subtitle={split.days.length ? "Rebuild your split and routines from your goals" : "Make a split and routines from your goals"}
-      >
-        <CoachSetup goals={goals} split={split} />
-      </Collapsible>
+          <Collapsible
+            title="Build a split"
+            icon={<Icon d={ICONS.wand} />}
+            subtitle={split.days.length ? "Rebuild your split and routines from your goals" : "Make a split and routines from your goals"}
+          >
+            <CoachSetup goals={goals} split={split} />
+          </Collapsible>
 
-      <Collapsible
-        title="Optimise"
-        defaultOpen={openOptimise}
-        icon={<Icon d={ICONS.check} />}
-        subtitle={split.days.length ? "Check your split against your goals and apply changes" : "Set up a split first"}
-      >
-        <OptimiseSplit />
-      </Collapsible>
+          <Collapsible
+            title="Optimise"
+            defaultOpen={openOptimise}
+            icon={<Icon d={ICONS.check} />}
+            subtitle={split.days.length ? "Check your split against your goals and apply changes" : "Set up a split first"}
+          >
+            <OptimiseSplit />
+          </Collapsible>
+        </>
+      )}
 
       <Collapsible
         title="My split"

@@ -141,7 +141,7 @@ test("monthly summary: wins, muscle lists and the arrows", async ({ page }) => {
   await expect(section(page, "Wins").getByText("+2.5 kg", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Muscle targets" })).toHaveCount(0);
   await expect(section(page, "Primary muscles").getByTestId("sets-target").first()).toBeVisible();
-  await expect(section(page, "Primary muscles").getByText("Target not met").first()).toBeVisible();
+  await expect(section(page, "Primary muscles").getByText("Target not met")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Next month" })).toBeDisabled();
 });
 
@@ -161,7 +161,6 @@ test("the muscle lists filter to targets met and not met, in the week and the mo
     await filter.getByRole("button", { name: `Not met ${missedCount}` }).click();
     await expect(bars).toHaveCount(missedCount);
     await expect(met).toHaveCount(0);
-    await expect(page.getByText("Target not met")).toHaveCount(0);
 
     await filter.getByRole("button", { name: `Met ${metCount}`, exact: true }).click();
     await expect(bars).toHaveCount(metCount);
@@ -169,7 +168,6 @@ test("the muscle lists filter to targets met and not met, in the week and the mo
 
     await filter.getByRole("button", { name: "All 16" }).click();
     await expect(bars).toHaveCount(16);
-    await expect(page.getByText("Target not met")).toHaveCount(missedCount);
   }
 });
 

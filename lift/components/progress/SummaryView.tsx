@@ -177,17 +177,20 @@ export function SummaryView({
             <StalledSection workouts={workouts} weekStart={weekStart} at={s.current ? now : s.end} now={now} />
 
             {goalsOf.size > 0 && (
-              <Segmented
-                fill
-                label="Show muscles"
-                value={show}
-                onChange={setShow}
-                options={[
-                  { value: "all", label: `All ${all.length}` },
-                  { value: "met", label: `Met ${metCount}` },
-                  { value: "short", label: `Not met ${goalsOf.size - metCount}` },
-                ]}
-              />
+              // Small pills in full-height buttons, so they stay easy to tap.
+              <div role="group" aria-label="Show muscles" className="-mt-1 mb-1 flex gap-1.5">
+                {(
+                  [
+                    ["all", `All ${all.length}`],
+                    ["met", `Met ${metCount}`],
+                    ["short", `Not met ${goalsOf.size - metCount}`],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button key={value} type="button" className="min-h-11 min-w-11" aria-pressed={show === value} onClick={() => setShow(value)}>
+                    <span className={`block rounded-full border px-2.5 py-1 text-xs font-medium ${show === value ? "border-accent bg-accent text-accent-ink" : "border-border text-muted"}`}>{label}</span>
+                  </button>
+                ))}
+              </div>
             )}
             {shown === "met" && metCount === 0 && <p className="card p-4 text-sm text-muted">No targets met {s.current ? "yet " : ""}this {kind}.</p>}
             {shown === "short" && metCount === goalsOf.size && <p className="card p-4 text-sm text-muted">All targets met this {kind}.</p>}
@@ -316,11 +319,7 @@ function MuscleBars({ title, kind, rows, unit, goals, show }: { title: "Primary"
         <div key={r.muscle} className="flex items-center gap-2.5 py-1">
           <MuscleThumb muscle={r.muscle as MuscleGroup} secondary={title === "Secondary"} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
-              {/* Said by the filter already when only these are shown. */}
-              {show !== "short" && short(goals.get(r.muscle)) && <p className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Target not met</p>}
-            </div>
+            <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
             {/* No weight to show for bodyweight work. */}
             {r.volume > 0 && bar(r.volume / mostKg, title === "Primary" ? "bg-accent" : "bg-muted", `${big(r.volume, unit)} ${unit}`)}
             {setsBar(r)}

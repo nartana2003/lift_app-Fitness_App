@@ -279,6 +279,8 @@ describe("every /api/ai/* route", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPA.NEXT_PUBLIC_SUPABASE_URL);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", SUPA.NEXT_PUBLIC_SUPABASE_ANON_KEY);
     vi.stubEnv("ANTHROPIC_API_KEY", KEY.ANTHROPIC_API_KEY);
+    // The Coach routes also need a beta account (lib/coachAccess.ts).
+    vi.stubEnv("COACH_BETA_EMAILS", "tester@example.com");
   });
 
   it("finds the routes", () => {
@@ -299,7 +301,7 @@ describe("every /api/ai/* route", () => {
 
   it.each(ROUTES)("%s: 429 when the user is over the limit", async (name) => {
     const calls = fakeClient();
-    resolverReturning({ id: "busy-user" });
+    resolverReturning({ id: "busy-user", email: "tester@example.com" });
     setAiRateLimiter({ check: () => ({ ok: false, retryAfterSec: 7 }), reset: () => {} });
     const mod = (await import(path.join(AI_DIR, name, "route.ts"))) as { POST: (r: Request) => Promise<Response> };
     const req = new Request(`http://localhost/api/ai/${name}`, { method: "POST", body: "not json" });
@@ -312,7 +314,7 @@ describe("every /api/ai/* route", () => {
 
   it.each(ROUTES)("%s: signed-in user under the limit reaches the route (bad body is 400)", async (name) => {
     fakeClient();
-    resolverReturning({ id: "ok-user" });
+    resolverReturning({ id: "ok-user", email: "tester@example.com" });
     const mod = (await import(path.join(AI_DIR, name, "route.ts"))) as { POST: (r: Request) => Promise<Response> };
     const res = await mod.POST(new Request(`http://localhost/api/ai/${name}`, { method: "POST", body: "not json" }));
     expect(res.status).toBe(400);

@@ -404,6 +404,8 @@ describe("every app/api/ai route is guarded before the body is read", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "k");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abc.supabase.co");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
+    // The Coach routes also need a beta account (lib/coachAccess.ts).
+    vi.stubEnv("COACH_BETA_EMAILS", "tester@example.com");
   }
 
   for (const name of readdirSync(dir)) {
@@ -430,7 +432,7 @@ describe("every app/api/ai route is guarded before the body is read", () => {
         stubSupabase();
         const cm = vi.fn();
         setAiClientFactory(() => ({ createMessage: cm }) as unknown as AiClient);
-        setAiUserResolver(async () => ({ id: "u" }));
+        setAiUserResolver(async () => ({ id: "u", email: "tester@example.com" }));
         setAiRateLimiter({ check: () => ({ ok: false, retryAfterSec: 9 }), reset() {} });
         const { req, touched } = spyRequest();
         const res = await post(req);
@@ -445,7 +447,7 @@ describe("every app/api/ai route is guarded before the body is read", () => {
   it("routes share one limiter: a user's budget is spent across routes", async () => {
     stubSupabase();
     setAiClientFactory(() => ({ createMessage: vi.fn() }) as unknown as AiClient);
-    setAiUserResolver(async () => ({ id: "u" }));
+    setAiUserResolver(async () => ({ id: "u", email: "tester@example.com" }));
     setAiRateLimiter(createRateLimiter([{ windowMs: 60_000, max: 3 }]));
     const statuses: number[] = [];
     for (const name of routes.slice(0, 5)) {
