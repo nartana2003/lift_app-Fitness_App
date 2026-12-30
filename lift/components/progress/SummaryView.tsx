@@ -62,6 +62,8 @@ export function SummaryView({
   const goals = useGoals();
   const targets = useMemo(() => allTargets(goals), [goals]);
   const roles = usePrimaryMuscles();
+  // Which muscles the lists show; it stays on when moving between weeks and months.
+  const [show, setShow] = useState<Show>("all");
   const startTime = start.getTime();
   const s = useMemo(() => {
     const from = new Date(startTime);
@@ -98,6 +100,9 @@ export function SummaryView({
   const goalsOf = new Map(
     (s.week ? [...s.week.missed, ...s.week.hit] : goalProgress(Object.fromEntries(s.muscles.map((m) => [m.muscle, m.sets])), monthTargets(targets, start)).filter((m) => m.target > 0)).map((m) => [m.muscle, m]),
   );
+  const metCount = [...goalsOf.values()].filter((g) => !short(g)).length;
+  // With no targets at all there is nothing to filter by.
+  const shown = goalsOf.size > 0 ? show : "all";
   const nameOf = (id: string) => get(id)?.name ?? id;
   const arrow = "grid size-11 shrink-0 place-items-center disabled:opacity-30";
   const ring = "grid size-9 place-items-center rounded-full border border-border";
@@ -168,8 +173,23 @@ export function SummaryView({
 
             <StalledSection workouts={workouts} weekStart={weekStart} at={s.current ? now : s.end} now={now} />
 
-            {primary.length > 0 && <MuscleBars title="Primary" kind={kind} rows={primary} unit={unit} goals={goalsOf} />}
-            {secondary.length > 0 && <MuscleBars title="Secondary" kind={kind} rows={secondary} unit={unit} goals={goalsOf} />}
+            {goalsOf.size > 0 && (
+              <Segmented
+                fill
+                label="Show muscles"
+                value={show}
+                onChange={setShow}
+                options={[
+                  { value: "all", label: `All ${all.length}` },
+                  { value: "met", label: `Met ${metCount}` },
+                  { value: "short", label: `Not met ${goalsOf.size - metCount}` },
+                ]}
+              />
+            )}
+            {shown === "met" && metCount === 0 && <p className="card p-4 text-sm text-muted">No targets met {s.current ? "yet " : ""}this {kind}.</p>}
+            {shown === "short" && metCount === goalsOf.size && <p className="card p-4 text-sm text-muted">All targets met this {kind}.</p>}
+            <MuscleBars title="Primary" kind={kind} rows={primary} unit={unit} goals={goalsOf} show={shown} />
+            <MuscleBars title="Secondary" kind={kind} rows={secondary} unit={unit} goals={goalsOf} show={shown} />
           </>
         )
       )}
@@ -248,8 +268,14 @@ function UpIcon() {
 /** A muscle with a target that its sets have not reached. */
 const short = (g: { done: number; target: number } | undefined) => !!g && g.done < g.target;
 
+/** The muscle lists' filter: every muscle, or only those with a target that was met or not. */
+type Show = "all" | "met" | "short";
+
 /** Volume and sets per muscle; the longest weight bar is the most in the list. Sets fill a track the length of the target. */
-function MuscleBars({ title, kind, rows, unit, goals }: { title: "Primary" | "Secondary"; kind: SummaryKind; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }> }) {
+function MuscleBars({ title, kind, rows, unit, goals, show }: { title: "Primary" | "Secondary"; kind: SummaryKind; rows: MuscleTotal[]; unit: Unit; goals: Map<string, { done: number; target: number }>; show: Show }) {
+  const listed = show === "all" ? rows : rows.filter((r) => goals.has(r.muscle) && short(goals.get(r.muscle)) === (show === "short"));
+  if (listed.length === 0) return null;
+  // Scaled to the whole list, so a muscle's bar keeps its length when the list is filtered.
   const mostKg = Math.max(...rows.map((r) => r.volume));
   const mostSets = Math.max(...rows.map((r) => r.sets)) || 1;
   const bar = (share: number, color: string, label: React.ReactNode) => (
@@ -280,13 +306,14 @@ function MuscleBars({ title, kind, rows, unit, goals }: { title: "Primary" | "Se
         className="font-bold"
         note={`The bars compare the sets you did with your ${kind === "week" ? "weekly" : "monthly"} goal for each muscle. Primary muscles are the main muscles of the exercises in your routines; the rest are secondary. A secondary muscle counts half a set per set.`}
       />
-      {rows.map((r) => (
+      {listed.map((r) => (
         <div key={r.muscle} className="flex items-center gap-2.5 py-1">
           <MuscleThumb muscle={r.muscle as MuscleGroup} secondary={title === "Secondary"} />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate text-[13px] font-semibold">{r.muscle}</p>
-              {short(goals.get(r.muscle)) && <p className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Target not met</p>}
+              {/* Said by the filter already when only these are shown. */}
+              {show !== "short" && short(goals.get(r.muscle)) && <p className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Target not met</p>}
             </div>
             {/* No weight to show for bodyweight work. */}
             {r.volume > 0 && bar(r.volume / mostKg, title === "Primary" ? "bg-accent" : "bg-muted", `${big(r.volume, unit)} ${unit}`)}

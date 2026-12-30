@@ -174,6 +174,68 @@ describe("Weekly summary", () => {
     expect(secondary).toHaveTextContent("Neck0 sets");
   });
 
+  /** The All, Met and Not met buttons, as shown. */
+  const filter = async () => within(await screen.findByRole("group", { name: "Show muscles" })).getAllByRole("button").map((b) => b.textContent);
+  const pickFilter = (name: RegExp) => fireEvent.click(within(screen.getByRole("group", { name: "Show muscles" })).getByRole("button", { name }));
+
+  it("filters the lists to the muscles whose target was met or not, opening on All", async () => {
+    await setTarget("Neck", 0);
+    open();
+    // Neck has no goal: it is under All only.
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 1", "Not met 14"]));
+    expect(screen.getByRole("button", { name: "All 16" })).toHaveAttribute("aria-pressed", "true");
+    expect(await card("Secondary muscles")).toHaveTextContent("Neck0 sets");
+    const bench = "2,000 kg4/11 sets";
+    expect(await card("Primary muscles")).toHaveTextContent(`ChestTarget not met${bench}`);
+    const width = () => (screen.getByText("2,000 kg").previousElementSibling as HTMLElement).style.width;
+    const before = width();
+
+    pickFilter(/^Not met/);
+    expect(screen.getByRole("button", { name: "Not met 14" })).toHaveAttribute("aria-pressed", "true");
+    expect(order(await card("Primary muscles"))).toEqual(["Chest", "Back"]);
+    expect(order(await card("Secondary muscles"))).toHaveLength(12);
+    expect(screen.queryByText("Neck")).toBeNull();
+    // The label would only repeat the filter, and the bars keep their scale.
+    expect(screen.queryByText("Target not met")).toBeNull();
+    expect(await card("Primary muscles")).toHaveTextContent(`Chest${bench}`);
+    expect(width()).toBe(before);
+
+    pickFilter(/^Met/);
+    expect(order(await card("Primary muscles"))).toEqual(["Quads"]);
+    expect(screen.queryByRole("heading", { name: "Secondary muscles" })).toBeNull();
+
+    pickFilter(/^All/);
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
+    expect(screen.getAllByText("Target not met")).toHaveLength(14);
+  });
+
+  it("keeps the filter when moving to the month, and says so when no target was met", async () => {
+    open("?view=week&date=2026-12-07");
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 0", "Not met 16"]));
+    pickFilter(/^Met/);
+    expect(screen.getByText("No targets met this week.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Primary muscles" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    // December is running.
+    expect(await screen.findByText("No targets met yet this month.")).toBeInTheDocument();
+    expect(await filter()).toEqual(["All 16", "Met 0", "Not met 16"]);
+  });
+
+  it("says when every target was met, and has no filter without any target", async () => {
+    for (const m of MUSCLE_GROUPS) await setTarget(m, m === "Quads" ? 5 : 0);
+    const view = open();
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 1", "Not met 0"]));
+    pickFilter(/^Not met/);
+    expect(screen.getByText("All targets met this week.")).toBeInTheDocument();
+    view.unmount();
+
+    await setTarget("Quads", 0);
+    open();
+    await waitFor(() => expect(screen.queryByTestId("sets-target")).toBeNull());
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
+    expect(screen.queryByRole("group", { name: "Show muscles" })).toBeNull();
+  });
+
   it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {
     await setTarget("Chest", 7);
     open();

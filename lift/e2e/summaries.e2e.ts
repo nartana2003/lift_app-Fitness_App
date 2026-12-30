@@ -145,6 +145,34 @@ test("monthly summary: wins, muscle lists and the arrows", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Next month" })).toBeDisabled();
 });
 
+test("the muscle lists filter to targets met and not met, in the week and the month", async ({ page }) => {
+  await seed(page);
+  for (const query of ["?view=week&date=2026-12-14", "?view=month&date=2026-12-01"]) {
+    await page.goto(`/progress/summary${query}`);
+    await page.waitForLoadState("networkidle");
+    const filter = page.getByRole("group", { name: "Show muscles" });
+    await expect(filter.getByRole("button", { name: "All 16" })).toHaveAttribute("aria-pressed", "true");
+    const bars = page.getByTestId("sets-target");
+    const met = page.locator('[data-testid="sets-target"][data-met="true"]');
+    const missed = page.locator('[data-testid="sets-target"][data-met="false"]');
+    const [metCount, missedCount] = [await met.count(), await missed.count()];
+    expect(metCount + missedCount).toBe(16);
+
+    await filter.getByRole("button", { name: `Not met ${missedCount}` }).click();
+    await expect(bars).toHaveCount(missedCount);
+    await expect(met).toHaveCount(0);
+    await expect(page.getByText("Target not met")).toHaveCount(0);
+
+    await filter.getByRole("button", { name: `Met ${metCount}`, exact: true }).click();
+    await expect(bars).toHaveCount(metCount);
+    await expect(missed).toHaveCount(0);
+
+    await filter.getByRole("button", { name: "All 16" }).click();
+    await expect(bars).toHaveCount(16);
+    await expect(page.getByText("Target not met")).toHaveCount(missedCount);
+  }
+});
+
 // Use on Stalled lifts: e2e/summary-stalled-use.e2e.ts.
 
 // The links a notification opens (lib/push/summaryPush.ts). No push is sent in e2e: Supabase and its keys are blank.
