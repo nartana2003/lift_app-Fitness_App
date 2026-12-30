@@ -228,9 +228,11 @@ describe("Weekly summary", () => {
 
     await setTarget("Quads", 0);
     open();
-    await waitFor(() => expect(screen.queryByTestId("sets-target")).toBeNull());
+    // The lists show with the default goals first, until the saved ones have loaded.
     expect(order(await card("Secondary muscles"))).toContain("Neck");
-    expect(screen.queryByRole("group", { name: "Show muscles" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Show muscles" })).toBeNull());
+    expect(screen.queryByTestId("sets-target")).toBeNull();
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
   });
 
   it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {
