@@ -2,7 +2,7 @@
 
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
 // check and log, photo, say it, manual add, dish, goal, supplements, vitamins). No meal is stored until
-// a button says so: Log it, Save, Log again, Delete, Save and log or a saved food's plus.
+// a button says so: Log it, Save, Delete, Copy, Add photo, Save and log or a saved food's plus.
 import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -10,8 +10,9 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { findFoods, type Found } from "@/lib/food/ask";
 import {
   dayTotals,
-  draftOf,
+  eatenAt,
   editableFood,
+  editDraft,
   fmtNutrient,
   fmtValue,
   foodCount,
@@ -49,6 +50,8 @@ import {
 import type { Totals } from "@/lib/food/maths";
 import { dailyTargets, type Targets } from "@/lib/food/targets";
 import { VITAMINS_AND_MINERALS, type NutrientKey } from "@/lib/food/types";
+import { dataUrlToBlob } from "@/lib/dataExport";
+import { shrinkPhoto } from "@/lib/exerciseMedia";
 import { useGoals } from "@/lib/goals";
 import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
 import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
@@ -60,6 +63,7 @@ import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
 import { GoalScreen, useBody } from "./GoalScreen";
 import { IngredientEditor } from "./IngredientEditor";
+import { LoggedIngredient } from "./LoggedIngredient";
 import { ManualAdd } from "./ManualAdd";
 import { NewDish, type DishDraft } from "./NewDish";
 import { Icon, missingNote, NutrientRing, Ring, RingCard, Screen, shownTotal, SwipePages, threes } from "./parts";
@@ -119,6 +123,12 @@ export function FoodDay() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
+  /** The food of a logged meal that is open. `version` starts its screen again after Fix it. */
+  const [logged, setLogged] = useState<{ index: number; ingredient: MealIngredient; version: number } | null>(null);
+  const [status, setStatus] = useState("");
+  /** Whether the open meal has a photo, here or on the server. A photo is added once, never replaced. */
+  const draftId = draft?.id;
+  const hasPhoto = useLiveQuery(async () => !!draftId && !!((await db.meal_photos.get(draftId)) || (await db.meals.get(draftId))?.photo_path), [draftId]);
   const [vitamins, setVitamins] = useState(false);
   const [tab, setTab] = useState<SearchTab>("all");
   const [manual, setManual] = useState(false);
@@ -169,6 +179,7 @@ export function FoodDay() {
     setDraft(null);
     setSearching(false);
     setEditor(null);
+    setLogged(null);
     setManual(false);
     setDish(null);
     setPhoto(null);
@@ -248,7 +259,7 @@ export function FoodDay() {
   };
 
   const pickMeal = (meal: MealRow) => {
-    if (draft || dish) return add(meal.ingredients.map((i) => ({ ...i, grams: i.grams * meal.serves, amount: i.amount * meal.serves })), "search");
+    if (draft || dish) return add(meal.ingredients.map((i) => ({ ...i, grams: i.grams * meal.serves, amount: i.amount * meal.serves, ...(meal.serves === 1 ? {} : { serves: (i.serves ?? 1) * meal.serves }) })), "search");
     setSearching(false);
     open(repeatDraft(meal, date));
     // Not a change the user made, but not logged either: leaving still asks.
@@ -305,34 +316,97 @@ export function FoodDay() {
       if (photo) void syncMealPhotos();
     });
 
-  const logAgain = () => {
-    if (!draft) return;
-    const now = new Date();
-    write(
-      () => saveMeal({ ...stored(draft), id: undefined, date: today, eaten_at: now.toISOString() }),
-      () => {
-        setPicked(null);
-        close();
-      },
-    );
-  };
-
-  async function remove() {
-    const id = draft?.id;
-    if (!id) return;
-    if (!(await confirmDialog({ title: "Delete this meal?", confirmLabel: "Delete", destructive: true }))) return;
-    write(() => deleteMeal(id));
-  }
-
   /** The ingredients being built: the dish's, else the meal's. */
   const building = dish?.ingredients ?? draft?.ingredients ?? [];
   const setBuilding = (ingredients: MealIngredient[]) => (dish ? setDish({ ...dish, ingredients }) : setDraft(withIngredients(draft!, ingredients)));
 
+  const foodOf = (ing: MealIngredient) => {
+    const known = own.find((f) => f.id === ing.food_id) ?? file?.foods.find((f) => f.id === ing.food_id);
+    return editableFood(ing, { units: known?.units ?? undefined });
+  };
+
   const editIngredient = (index: number) => {
     const ing = building[index];
-    const known = own.find((f) => f.id === ing.food_id) ?? file?.foods.find((f) => f.id === ing.food_id);
-    setEditor({ index, food: editableFood(ing, { units: known?.units ?? undefined }), start: ing });
+    if (!dish && draft?.id) {
+      setStatus("");
+      setError("");
+      return setLogged({ index, ingredient: ing, version: 0 });
+    }
+    setEditor({ index, food: foodOf(ing), start: ing });
   };
+
+  /** The logged meal with the open food swapped for `made`: none deletes it. */
+  const withLogged = (made: MealIngredient[]) =>
+    withIngredients(
+      draft!,
+      draft!.ingredients.flatMap((x, i) => (i === logged!.index ? made : [x])),
+    );
+
+  /** Stores the meal at once and goes back to it. */
+  const keep = (next: MealDraft) =>
+    write(
+      () => saveMeal(stored(next)),
+      () => {
+        setDraft(next);
+        setOpened(JSON.stringify(next));
+        setLogged(null);
+      },
+    );
+
+  async function deleteLogged() {
+    const next = withLogged([]);
+    const last = next.ingredients.length === 0;
+    const ok = await confirmDialog({
+      title: last ? "Delete this meal?" : "Delete this food?",
+      body: last ? "It is the only food in it." : undefined,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!ok) return;
+    if (last) return write(() => deleteMeal(draft!.id!), close);
+    keep(next);
+  }
+
+  const addPhoto = (file: File) => {
+    setStatus("");
+    return write(
+      async () => {
+        const blob = dataUrlToBlob(await shrinkPhoto(file));
+        const meal = await db.meals.get(draft!.id!);
+        if (!meal || meal.deleted_at || meal.photo_path) throw new Error("No meal to add it to");
+        await saveMeal(meal, new Date(), blob);
+        void syncMealPhotos();
+      },
+      () => setStatus("Photo added to the meal."),
+      "Could not add that photo. Try another one.",
+    );
+  };
+
+  /** This food alone, as a meal of its own on `day`, at the same time of day. */
+  const copyTo = (made: MealIngredient, day: string) => {
+    setStatus("");
+    return write(
+      () => saveMeal({ date: day, eaten_at: eatenAt(day, new Date(draft!.eaten_at)), name: made.name, serves: 1, source: draft!.source, ingredients: [made] }),
+      () => setStatus(day === today ? "Copied to today." : `Copied to ${new Date(`${day}T12:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}.`),
+      "Could not copy this food. Try again.",
+    );
+  };
+
+  /** Fix it on one food. It stays unsaved; more than one food in the answer goes back to the meal. */
+  async function fixOne(text: string, signal: AbortSignal): Promise<string | null> {
+    const found = await findFoods({ text }, [logged!.ingredient], signal);
+    if (!found.ok) return found.message;
+    if (signal.aborted) return null;
+    if (found.ingredients.length === 1 && !found.missing.length) {
+      setLogged({ ...logged!, ingredient: found.ingredients[0], version: logged!.version + 1 });
+    } else {
+      setDraft(withLogged(found.ingredients));
+      setMissing(found.missing);
+      setLogged(null);
+    }
+    setFixing(false);
+    return null;
+  }
 
   const finishIngredient = (made: MealIngredient) => {
     if (editor?.index === null) return add([made], own.some((f) => f.id === made.food_id) ? "saved" : "search");
@@ -411,7 +485,35 @@ export function FoodDay() {
     </Screen>
   );
 
-  const overlay = editor ? (
+  const overlay = logged && !searching ? (
+    <LoggedIngredient
+      key={`${logged.index}-${logged.version}`}
+      ingredient={logged.ingredient}
+      food={foodOf(logged.ingredient)}
+      tracked={tracked}
+      today={today}
+      busy={busy}
+      error={error}
+      status={status}
+      onBack={() => {
+        setError("");
+        setLogged(null);
+      }}
+      onSave={(made) => {
+        const next = withLogged([made]);
+        // The meal has no name box, so renaming its only food renames it.
+        const renamed = next.ingredients.length === 1 && made.name !== draft!.ingredients[logged.index].name;
+        keep(renamed ? { ...next, name: made.name } : next);
+      }}
+      onFix={(made) => {
+        setLogged({ ...logged, ingredient: made });
+        setFixing(true);
+      }}
+      onPhoto={hasPhoto === false ? addPhoto : undefined}
+      onCopy={copyTo}
+      onDelete={deleteLogged}
+    />
+  ) : editor ? (
     <IngredientEditor
       food={editor.food}
       start={editor.start}
@@ -472,8 +574,6 @@ export function FoodDay() {
       onAdd={openSearch}
       onIngredient={editIngredient}
       onSave={save}
-      onDelete={remove}
-      onAgain={logAgain}
       saved={!!savedFood}
       onBookmark={bookmark}
       photo={photo ? <MealPhoto blob={photo} /> : draft.id && <LoggedPhoto id={draft.id} />}
@@ -588,7 +688,7 @@ export function FoodDay() {
                   const t = mealTotals(m).total;
                   return (
                     <li key={m.id}>
-                      <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => open(draftOf(m))}>
+                      <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => open(editDraft(m))}>
                         <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2">
                           <LoggedThumb id={m.id}>
                             <Icon name={SOURCE_ICON[m.source]} className="size-4" />
@@ -624,7 +724,7 @@ export function FoodDay() {
 
       {menu && <LogMenu onSay={openSay} onPhoto={openPhoto} onScan={openScan} onSearch={openSearch} onClose={() => setMenu(false)} />}
       {overlay}
-      {fixing && draft && <FixIt onSend={fix} onClose={() => setFixing(false)} />}
+      {fixing && draft && <FixIt onSend={logged ? fixOne : fix} onClose={() => setFixing(false)} />}
       {/* Over the screen it was opened from, which keeps what was typed there. */}
       {choosing && (food?.loaded ? <TrackNutrients tracked={tracked} targets={targets} onBack={() => setChoosing(false)} /> : waiting("What to track", () => setChoosing(false)))}
       {supplements && (food?.loaded ? <Supplements list={settings.supplements} onBack={() => setSupplements(false)} /> : waiting("Supplements", () => setSupplements(false)))}

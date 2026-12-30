@@ -66,6 +66,90 @@ async function say(text: string) {
   click("Send");
 }
 
+/** Logs a meal by words, then opens it from the list. */
+async function openLogged(items: unknown[]) {
+  answer(items);
+  await say("dal");
+  await screen.findByRole("dialog", { name: "Check and log" });
+  click("Log it");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: /^Dal/ }));
+  return screen.getByRole("dialog", { name: "Edit meal" });
+}
+const openFood = (edit: HTMLElement, name: RegExp) => fireEvent.click(within(edit).getByRole("button", { name }));
+const fixWith = (text: string) => {
+  fireEvent.change(screen.getByRole("textbox", { name: "What needs fixing?" }), { target: { value: text } });
+  click("Send");
+};
+
+describe("a logged meal", () => {
+  it("is corrected by Fix it on the meal, stored on Save", async () => {
+    await show();
+    await openLogged([item("dal", "afcd:dal")]);
+    click("Fix it");
+    answer([item("dal", null, { item: 0 }), item("rice", "afcd:rice")]);
+    fixWith("I also had rice");
+    await screen.findByRole("button", { name: /^Rice, white/ });
+    expect((await stored())[0].ingredients).toHaveLength(1);
+    click("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await stored())[0]).toMatchObject({ name: "Dal and Rice", ingredients: [{ name: "Dal" }, { name: "Rice, white, boiled" }] });
+  });
+
+  it("is corrected one food at a time, shown first and stored on Save", async () => {
+    await show();
+    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    click("Fix it");
+    answer([], 502);
+    fixWith("300 g");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+    answer([item("dal", null, { item: 0, grams: 300, rough: false })]);
+    fixWith("300 g");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "What needs fixing?" })).toBeNull());
+    expect(JSON.parse(fetched.mock.calls.at(-1)![1].body).current).toEqual([{ name: "Dal", grams: 200 }]);
+    expect(screen.getByRole("textbox", { name: "Amount per serve" })).toHaveValue("300");
+    expect((await stored())[0].ingredients[0].grams).toBe(200);
+    click("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit ingredient" })).toBeNull());
+    expect((await stored())[0].ingredients[0].grams).toBe(300);
+  });
+
+  it("goes back to the meal when a fix on one food gives two", async () => {
+    await show();
+    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    click("Fix it");
+    answer([item("rice", "afcd:rice"), item("poi", null)]);
+    fixWith("it was rice and poi");
+    const edit = await screen.findByRole("dialog", { name: "Edit meal" });
+    expect(within(edit).getByRole("button", { name: /^Rice, white/ })).toBeInTheDocument();
+    expect(within(edit).getByText(/not counted: poi/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Edit ingredient" })).toBeNull();
+    expect((await stored())[0].ingredients[0].name).toBe("Dal");
+  });
+
+  it("takes a photo from a food's menu, once", async () => {
+    await show();
+    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    const [{ id }] = await stored();
+    const menu = () => within(screen.getByRole("menu"));
+    const openMenu = async () => {
+      click("More options");
+      return menu().findByLabelText("Add photo");
+    };
+    shrinkPhoto.mockRejectedValueOnce(new Error("decode"));
+    pick(await openMenu());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not add that photo");
+    pick(await openMenu());
+    expect(await screen.findByText("Photo added to the meal.")).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(await db.meal_photos.get(id)).toBeDefined();
+    expect(syncMealPhotos).toHaveBeenCalled();
+    click("More options");
+    await waitFor(() => expect(menu().queryByLabelText("Add photo")).toBeNull());
+    expect(menu().getByRole("menuitem", { name: "Copy to day" })).toHaveFocus();
+  });
+});
+
 describe("photo", () => {
   it("shows no image when the photo address is not a blob address", async () => {
     URL.createObjectURL = vi.fn(() => "https://example.com/x.jpg");

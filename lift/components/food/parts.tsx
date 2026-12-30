@@ -17,6 +17,14 @@ const PATHS = {
       <path d="m20 20-3.5-3.5" />
     </>
   ),
+  dots: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="12" cy="5.5" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="12" cy="18.5" r="1.6" />
+    </g>
+  ),
+  calendar: <path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" />,
   trash: <path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13" />,
   bookmark: <path d="M7 4h10v16l-5-3.5L7 20Z" />,
   camera: (

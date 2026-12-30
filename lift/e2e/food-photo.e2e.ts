@@ -63,6 +63,43 @@ test("photo: no food, retake, check, fix, log, and the photo is kept", async ({ 
   await expect(page.getByRole("dialog", { name: "Edit meal" }).getByRole("img", { name: "Your meal" })).toBeVisible();
 });
 
+test("a logged meal: fix one food, then add its photo once", async ({ page }) => {
+  await openFood(page);
+  const { dal } = await twoFoods(page);
+  const answers = [[item("dal", dal)], [item("dal", null, { item: 0, grams: 300, rough: false })]];
+  await page.route(ROUTE, (route) => route.fulfill({ json: { items: answers.shift() } }));
+  await page.getByRole("button", { name: "Say it" }).click();
+  await page.getByRole("textbox", { name: "What did you eat?" }).fill("dal");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("dialog", { name: "Check and log" }).getByRole("button", { name: "Log it" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Dal/ }).click();
+  const edit = page.getByRole("dialog", { name: "Edit meal" });
+  await edit.getByRole("button", { name: /^Dal/ }).click();
+  const food = page.getByRole("dialog", { name: "Edit ingredient" });
+  await food.getByRole("button", { name: "Fix it" }).click();
+  await page.getByRole("textbox", { name: "What needs fixing?" }).fill("it was 300 g");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(food.getByRole("textbox", { name: "Amount per serve" })).toHaveValue("300");
+  await food.getByRole("button", { name: "Save" }).click();
+  await expect(edit.getByRole("button", { name: /^Dal.*300 g/ })).toBeVisible();
+
+  await edit.getByRole("button", { name: /^Dal/ }).click();
+  await food.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menu").getByLabel("Add photo").setInputFiles(PHOTO);
+  await expect(food.getByText("Photo added to the meal.")).toBeVisible();
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Dal/ }).click();
+  await expect(edit.getByRole("img", { name: "Your meal" })).toBeVisible();
+  await edit.getByRole("button", { name: /^Dal.*300 g/ }).click();
+  await food.getByRole("button", { name: "More options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Copy to day" })).toBeVisible();
+  await expect(page.getByRole("menu").getByLabel("Add photo")).toHaveCount(0);
+});
+
 test("say it: typed words become a meal", async ({ page }) => {
   await openFood(page);
   const { dal, rice } = await twoFoods(page);
