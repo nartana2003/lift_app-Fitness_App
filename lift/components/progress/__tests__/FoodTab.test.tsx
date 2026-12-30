@@ -19,7 +19,7 @@ vi.mock("@/lib/profile", () => ({
 }));
 
 const today = dayKey(new Date());
-const [yesterday] = lastDays(today, 2);
+const [weekAgo, , , , , dayBefore, yesterday] = lastDays(today, 8);
 const known = { name: "Sam", email: "", phone: "", gender: "male", birth_date: "1996-01-01" };
 const oats = (grams: number): MealIngredient => ({
   food_id: "afcd:oats",
@@ -38,11 +38,11 @@ beforeEach(async () => {
   profile.load.mockReset().mockResolvedValue({ profile: known, reliable: true });
 });
 
-/** 2000 kcal and 100 g protein today, 500 kcal and 25 g yesterday, against goals of 2000 and 100. */
+/** 2000 kcal and 100 g protein yesterday, 500 kcal and 25 g the day before, against goals of 2000 and 100. */
 const week = async () => {
   await saveFoodSettings({ kcal_goal: 2000, protein_goal: 100 });
-  await log(today, 2000);
-  await log(yesterday, 500);
+  await log(yesterday, 2000);
+  await log(dayBefore, 500);
 };
 
 describe("Food sub-tab", () => {
@@ -60,6 +60,25 @@ describe("Food sub-tab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Protein" }));
     expect(screen.getByText("63")).toBeInTheDocument();
     expect(screen.getByText("1 of 2 days near goal")).toBeInTheDocument();
+  });
+
+  it("leaves today out of the averages until it is over", async () => {
+    await week();
+    await log(weekAgo, 2000);
+    await log(today, 300);
+    render(<FoodTab />);
+    // 2000, 500 and 2000: with today's 300 it would be 1,200.
+    expect(await screen.findByText("1,500")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 days near goal")).toBeInTheDocument();
+    expect(screen.getByText(/Today counts once it is over/)).toBeInTheDocument();
+  });
+
+  it("shows today while it is the only day logged", async () => {
+    await saveFoodSettings({ kcal_goal: 2000 });
+    await log(today, 300);
+    render(<FoodTab />);
+    expect(await screen.findByText("300")).toBeInTheDocument();
+    expect(screen.queryByText(/Today counts once it is over/)).toBeNull();
   });
 
   it("offers to set a goal when there is none", async () => {
