@@ -123,8 +123,8 @@ export function FoodDay() {
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   const [editor, setEditor] = useState<Editor | null>(null);
-  /** The food of a logged meal that is open. `version` starts its screen again after Fix it. */
-  const [logged, setLogged] = useState<{ index: number; ingredient: MealIngredient; version: number } | null>(null);
+  /** The food of a logged meal that is open. `version` starts its screen again after Fix it; `alone` means it is the meal's only food, opened without Edit meal. */
+  const [logged, setLogged] = useState<{ index: number; ingredient: MealIngredient; version: number; alone?: boolean } | null>(null);
   const [status, setStatus] = useState("");
   /** Whether the open meal has a photo, here or on the server. A photo is added once, never replaced. */
   const draftId = draft?.id;
@@ -163,6 +163,14 @@ export function FoodDay() {
     setDraft(next);
     setOpened(JSON.stringify(next));
     setError("");
+  };
+
+  /** Opens a logged meal, or its food when it holds only one, under the meal's name. */
+  const openMeal = (meal: MealRow) => {
+    const next = editDraft(meal);
+    open(next);
+    setStatus("");
+    if (next.ingredients.length === 1) setLogged({ index: 0, ingredient: { ...next.ingredients[0], name: next.name }, version: 0, alone: true });
   };
 
   const openSearch = () => {
@@ -210,6 +218,7 @@ export function FoodDay() {
   const add = (ingredients: MealIngredient[], source: MealSource) => {
     setSearching(false);
     setEditor(null);
+    setLogged(null);
     setManual(false);
     if (dish) return setDish({ ...dish, ingredients: [...dish.ingredients, ...ingredients] });
     if (draft) return setDraft(withIngredients(draft, [...draft.ingredients, ...ingredients]));
@@ -342,11 +351,19 @@ export function FoodDay() {
       draft!.ingredients.flatMap((x, i) => (i === logged!.index ? made : [x])),
     );
 
-  /** Stores the meal at once and goes back to it. */
+  /** The same, with the meal taking the name when that is its only food: it has no name box. */
+  const withMade = (made: MealIngredient) => {
+    const next = withLogged([made]);
+    const renamed = next.ingredients.length === 1 && made.name !== draft!.ingredients[logged!.index].name;
+    return renamed ? { ...next, name: made.name } : next;
+  };
+
+  /** Stores the meal at once and goes back to it, or to the day when its only food was opened. */
   const keep = (next: MealDraft) =>
     write(
       () => saveMeal(stored(next)),
       () => {
+        if (logged?.alone) return close();
         setDraft(next);
         setOpened(JSON.stringify(next));
         setLogged(null);
@@ -357,8 +374,8 @@ export function FoodDay() {
     const next = withLogged([]);
     const last = next.ingredients.length === 0;
     const ok = await confirmDialog({
-      title: last ? "Delete this meal?" : "Delete this food?",
-      body: last ? "It is the only food in it." : undefined,
+      title: last && !logged!.alone ? "Delete this meal?" : "Delete this food?",
+      body: last && !logged!.alone ? "It is the only food in it." : undefined,
       confirmLabel: "Delete",
       destructive: true,
     });
@@ -441,15 +458,13 @@ export function FoodDay() {
     );
   };
 
-  const savedFood = draft ? savedAs(own, draft) : undefined;
-
   /** The bookmark: saves this meal to Saved foods, or takes it off again. */
-  async function bookmark() {
-    if (!draft) return;
-    if (!savedFood) return write(() => saveUserFood({ kind: "saved", name: draft.name, serves: 1, ingredients: draft.ingredients, per100: null, units: null }), () => {});
+  async function bookmark(meal: MealDraft, then: (status: string) => void = () => {}) {
+    const was = savedAs(own, meal);
+    if (!was) return write(() => saveUserFood({ kind: "saved", name: meal.name, serves: 1, ingredients: meal.ingredients, per100: null, units: null }), () => then("Saved to Saved foods."));
     // A dish was built by hand, so it asks first.
-    if (savedFood.kind === "dish") return removeFood(savedFood);
-    write(() => deleteUserFood(savedFood.id), () => {});
+    if (was.kind === "dish") return removeFood(was);
+    write(() => deleteUserFood(was.id), () => then("Removed from Saved foods."));
   }
 
   async function leaveDish() {
@@ -496,15 +511,11 @@ export function FoodDay() {
       error={error}
       status={status}
       onBack={() => {
+        if (logged.alone) return close();
         setError("");
         setLogged(null);
       }}
-      onSave={(made) => {
-        const next = withLogged([made]);
-        // The meal has no name box, so renaming its only food renames it.
-        const renamed = next.ingredients.length === 1 && made.name !== draft!.ingredients[logged.index].name;
-        keep(renamed ? { ...next, name: made.name } : next);
-      }}
+      onSave={(made) => keep(withMade(made))}
       onFix={(made) => {
         setLogged({ ...logged, ingredient: made });
         setFixing(true);
@@ -512,6 +523,21 @@ export function FoodDay() {
       onPhoto={hasPhoto === false ? addPhoto : undefined}
       onCopy={copyTo}
       onDelete={deleteLogged}
+      {...(logged.alone && {
+        photo: <LoggedPhoto id={draft!.id!} />,
+        onAdd: (made: MealIngredient) => {
+          // Kept while searching, and in the meal when a food is added.
+          setStatus("");
+          setDraft(withMade(made));
+          setLogged({ ...logged, ingredient: made });
+          openSearch();
+        },
+        isSaved: (made: MealIngredient) => !!savedAs(own, withMade(made)),
+        onBookmark: (made: MealIngredient) => {
+          setStatus("");
+          void bookmark(withMade(made), setStatus);
+        },
+      })}
     />
   ) : editor ? (
     <IngredientEditor
@@ -574,8 +600,8 @@ export function FoodDay() {
       onAdd={openSearch}
       onIngredient={editIngredient}
       onSave={save}
-      saved={!!savedFood}
-      onBookmark={bookmark}
+      saved={!!savedAs(own, draft)}
+      onBookmark={() => bookmark(draft)}
       photo={photo ? <MealPhoto blob={photo} /> : draft.id && <LoggedPhoto id={draft.id} />}
       missing={uncounted.map((m) => m.name)}
       onFix={() => setFixing(true)}
@@ -688,7 +714,7 @@ export function FoodDay() {
                   const t = mealTotals(m).total;
                   return (
                     <li key={m.id}>
-                      <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => open(editDraft(m))}>
+                      <button type="button" className="flex w-full items-center gap-3 py-3 text-left" onClick={() => openMeal(m)}>
                         <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2">
                           <LoggedThumb id={m.id}>
                             <Icon name={SOURCE_ICON[m.source]} className="size-4" />

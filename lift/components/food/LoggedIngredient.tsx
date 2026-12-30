@@ -30,6 +30,10 @@ export function LoggedIngredient({
   onPhoto,
   onCopy,
   onDelete,
+  photo,
+  onAdd,
+  isSaved,
+  onBookmark,
 }: {
   ingredient: MealIngredient;
   /** The same food with the units it can be measured in. */
@@ -46,6 +50,11 @@ export function LoggedIngredient({
   onPhoto?: (file: File) => void;
   onCopy: (made: MealIngredient, date: string) => void;
   onDelete: () => void;
+  /** These are for the only food of a meal, which opens here without Edit meal. */
+  photo?: React.ReactNode;
+  onAdd?: (made: MealIngredient) => void;
+  isSaved?: (made: MealIngredient) => boolean;
+  onBookmark?: (made: MealIngredient) => void;
 }) {
   const startServes = ingredient.serves ?? 1;
   const [name, setName] = useState(ingredient.name);
@@ -104,6 +113,7 @@ export function LoggedIngredient({
     setTouched(true);
   };
 
+  const saved = ok && !!isSaved?.(made);
   const item = "flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm";
 
   return (
@@ -112,9 +122,16 @@ export function LoggedIngredient({
       title="Edit ingredient"
       onBack={onBack}
       right={
-        <button ref={dots} type="button" className={roundButton} aria-label="More options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-          <Icon name="dots" />
-        </button>
+        <div className="flex shrink-0 gap-2">
+          {onBookmark && (
+            <button type="button" aria-label="Save to Saved foods" aria-pressed={saved} className={`${roundButton} disabled:opacity-50`} disabled={busy || !ok} onClick={() => ok && onBookmark(made)}>
+              <Icon name="bookmark" className={`size-6 ${saved ? "fill-current" : ""}`} />
+            </button>
+          )}
+          <button ref={dots} type="button" className={roundButton} aria-label="More options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            <Icon name="dots" />
+          </button>
+        </div>
       }
       footer={
         <>
@@ -127,6 +144,7 @@ export function LoggedIngredient({
         </>
       }
     >
+      {photo}
       <label className="block">
         <span className="mb-1 block text-sm font-semibold">Name</span>
         <input className="field font-bold" maxLength={MAX_NAME} value={name} onChange={(e) => setName(e.target.value)} />
@@ -208,6 +226,21 @@ export function LoggedIngredient({
                   }}
                 />
               </label>
+            )}
+            {onAdd && (
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                disabled={busy || !ok}
+                onClick={() => {
+                  setMenu(false);
+                  if (ok) onAdd(made);
+                }}
+              >
+                <Icon name="plus" />
+                Add more
+              </button>
             )}
             <button
               type="button"

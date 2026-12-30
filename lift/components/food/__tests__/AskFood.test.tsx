@@ -66,7 +66,7 @@ async function say(text: string) {
   click("Send");
 }
 
-/** Logs a meal by words, then opens it from the list. */
+/** Logs a meal by words, then opens it from the list: one food opens by itself. */
 async function openLogged(items: unknown[]) {
   answer(items);
   await say("dal");
@@ -74,9 +74,7 @@ async function openLogged(items: unknown[]) {
   click("Log it");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(await screen.findByRole("button", { name: /^Dal/ }));
-  return screen.getByRole("dialog", { name: "Edit meal" });
 }
-const openFood = (edit: HTMLElement, name: RegExp) => fireEvent.click(within(edit).getByRole("button", { name }));
 const fixWith = (text: string) => {
   fireEvent.change(screen.getByRole("textbox", { name: "What needs fixing?" }), { target: { value: text } });
   click("Send");
@@ -85,20 +83,20 @@ const fixWith = (text: string) => {
 describe("a logged meal", () => {
   it("is corrected by Fix it on the meal, stored on Save", async () => {
     await show();
-    await openLogged([item("dal", "afcd:dal")]);
+    await openLogged([item("dal", "afcd:dal"), item("rice", "afcd:rice")]);
     click("Fix it");
-    answer([item("dal", null, { item: 0 }), item("rice", "afcd:rice")]);
-    fixWith("I also had rice");
-    await screen.findByRole("button", { name: /^Rice, white/ });
-    expect((await stored())[0].ingredients).toHaveLength(1);
+    answer([item("dal", null, { item: 0 }), item("rice", null, { item: 1, grams: 90 })]);
+    fixWith("90 g of rice");
+    await screen.findByRole("button", { name: /^Rice, white.*90 g/ });
+    expect((await stored())[0].ingredients[1].grams).toBe(200);
     click("Save");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect((await stored())[0]).toMatchObject({ name: "Dal and Rice", ingredients: [{ name: "Dal" }, { name: "Rice, white, boiled" }] });
+    expect((await stored())[0]).toMatchObject({ name: "Dal and Rice", ingredients: [{ name: "Dal" }, { name: "Rice, white, boiled", grams: 90 }] });
   });
 
   it("is corrected one food at a time, shown first and stored on Save", async () => {
     await show();
-    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    await openLogged([item("dal", "afcd:dal")]);
     click("Fix it");
     answer([], 502);
     fixWith("300 g");
@@ -116,7 +114,7 @@ describe("a logged meal", () => {
 
   it("goes back to the meal when a fix on one food gives two", async () => {
     await show();
-    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    await openLogged([item("dal", "afcd:dal")]);
     click("Fix it");
     answer([item("rice", "afcd:rice"), item("poi", null)]);
     fixWith("it was rice and poi");
@@ -129,7 +127,7 @@ describe("a logged meal", () => {
 
   it("takes a photo from a food's menu, once", async () => {
     await show();
-    openFood(await openLogged([item("dal", "afcd:dal")]), /^Dal/);
+    await openLogged([item("dal", "afcd:dal")]);
     const [{ id }] = await stored();
     const menu = () => within(screen.getByRole("menu"));
     const openMenu = async () => {
@@ -146,7 +144,7 @@ describe("a logged meal", () => {
     expect(syncMealPhotos).toHaveBeenCalled();
     click("More options");
     await waitFor(() => expect(menu().queryByLabelText("Add photo")).toBeNull());
-    expect(menu().getByRole("menuitem", { name: "Copy to day" })).toHaveFocus();
+    expect(menu().getByRole("menuitem", { name: "Add more" })).toHaveFocus();
   });
 });
 
