@@ -50,7 +50,11 @@ export type Body = {
 export const weightOk = (kg: number | undefined): kg is number => kg !== undefined && kg >= 20 && kg <= 400;
 export const heightOk = (cm: number | undefined): cm is number => cm !== undefined && cm >= 100 && cm <= 250;
 
-export type WorkedOut = { resting?: number; kcal?: number; protein?: number };
+/** The least calories Lift suggests: common guidance for eating without medical supervision. */
+export const leastGoal = (gender: Gender | "") => (gender === "female" ? 1200 : 1500);
+
+/** `raised`: the formula gave less than leastGoal, so `kcal` is that. */
+export type WorkedOut = { resting?: number; kcal?: number; protein?: number; raised?: boolean };
 
 /**
  * What can be worked out: protein needs only the weight. Calories need male or female,
@@ -65,7 +69,11 @@ export function workedOut(body: Body, activity: ActivityLevel | null, goal: Goal
   const resting = 10 * weight + 6.25 * height - 5 * age + (gender === "male" ? 5 : -161);
   out.resting = Math.round(resting);
   const factor = ACTIVITY.find((a) => a.key === activity)?.factor;
-  if (factor) out.kcal = Math.round((resting * factor * (100 + goalPercent(goal))) / 100 / 10) * 10;
+  if (factor) {
+    const kcal = Math.round((resting * factor * (100 + goalPercent(goal))) / 100 / 10) * 10;
+    out.kcal = Math.max(leastGoal(gender), kcal);
+    if (kcal < out.kcal) out.raised = true;
+  }
   return out;
 }
 

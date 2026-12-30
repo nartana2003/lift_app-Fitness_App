@@ -1,8 +1,7 @@
 // A calorie goal learned from the food log and the weigh-ins: what was eaten, less the
 // energy the weight gained (or plus what it lost), is what was burned. Pure.
 import type { GoalType } from "../goals";
-import type { Gender } from "../profile";
-import { goalPercent, MAX_AGE, MIN_AGE, weightOk, type Body } from "./goals";
+import { goalPercent, leastGoal, MAX_AGE, MIN_AGE, weightOk, type Body } from "./goals";
 import { ageOn } from "./targets";
 
 /** How many finished days are looked at. */
@@ -61,9 +60,6 @@ function trend(weights: LearnInput["weights"]): number {
   const under = x.reduce((a, v) => a + (v - mx) ** 2, 0);
   return under ? over / under : 0;
 }
-
-/** The least a suggestion goes to: common guidance for eating without medical supervision. */
-const leastGoal = (gender: Gender | "") => (gender === "female" ? 1200 : 1500);
 
 /** Undefined for someone it is not for: under 18, or with no birth date, weight or height. */
 export function learnGoal({ days, weights, body, goalType, current, today }: LearnInput): Learned | undefined {

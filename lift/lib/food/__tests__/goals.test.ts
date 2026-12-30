@@ -118,3 +118,19 @@ describe("targets for what has no goal of its own", () => {
     expect(otherTargets({ kcal: 1000, protein: 300 }, "female").carbs).toBe(0);
   });
 });
+
+describe("the least calories suggested", () => {
+  const small = { birth_date: "1976-01-01", weight: 45, height: 150 };
+  it("raises a worked-out goal that is too low, and says so", () => {
+    // Was 1,000 a day.
+    expect(workedOut({ ...small, gender: "female" }, "sedentary", "fat_loss", "2026-12-30")).toMatchObject({ kcal: 1200, raised: true });
+    expect(workedOut({ ...small, gender: "male" }, "sedentary", "fat_loss", "2026-12-30")).toMatchObject({ kcal: 1500, raised: true });
+    expect(dailyGoals({ kcal_goal: null, protein_goal: null, activity: "sedentary" }, { ...small, gender: "female" }, "fat_loss", "2026-12-30").kcal).toBe(1200);
+  });
+  it("leaves other goals and a typed goal alone", () => {
+    const usual = workedOut({ gender: "male", birth_date: "1996-01-01", weight: 70, height: 175 }, "light", "fat_loss", "2026-12-30");
+    expect(usual.kcal).toBeGreaterThan(1500);
+    expect(usual.raised).toBeUndefined();
+    expect(dailyGoals({ kcal_goal: 1000, protein_goal: null, activity: "sedentary" }, { ...small, gender: "female" }, "fat_loss", "2026-12-30").kcal).toBe(1000);
+  });
+});

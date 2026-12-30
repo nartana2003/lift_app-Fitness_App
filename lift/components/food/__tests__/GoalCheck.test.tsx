@@ -133,6 +133,29 @@ describe("on Edit goal", () => {
   });
 });
 
+describe("a very low goal", () => {
+  it("warns about a typed one but still lets it be saved", async () => {
+    await log(1, 1);
+    render(<FoodDay />);
+    await editGoal();
+    expect(screen.queryByText(/is very low/)).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Calories a day" }), { target: { value: "1000" } });
+    expect(screen.getByText(/Under 1,500 calories a day is very low/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("says when the worked-out one was raised", async () => {
+    await log(1, 1, null);
+    await db.measurements.update("w0", { value: 40 });
+    await db.measurements.update("h", { value: 140 });
+    await saveFoodSettings({ activity: "sedentary" });
+    render(<FoodDay />);
+    await editGoal();
+    expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("1500");
+    expect(screen.getByText(/Raised to 1,500, the least Lift suggests/)).toBeInTheDocument();
+  });
+});
+
 describe("weightText", () => {
   it("reads as a direction in the user's unit", () => {
     expect(weightText(-0.25, "kg")).toBe("down 0.25 kg a week");
