@@ -112,7 +112,7 @@ export function LoggedPhoto({ id }: { id: string }) {
   return blob ? <MealPhoto blob={blob} /> : null;
 }
 
-/** The same photo, small, for the logged list. Its source icon until there is one. */
+/** The same photo, filling its box in the logged list. Its source icon until there is one. */
 export function LoggedThumb({ id, children }: { id: string; children: React.ReactNode }) {
   const blob = useLoggedPhoto(id);
   if (!blob) return children;

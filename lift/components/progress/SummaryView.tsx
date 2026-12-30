@@ -148,10 +148,13 @@ export function SummaryView({
         // The muscles come from the exercise list, so wait for it instead of showing none.
         !loading && roles !== undefined && (
           <>
-            <section className="card grid grid-cols-3 divide-x divide-border py-3 text-center" aria-label="Totals">
-              <Stat value={String(change.sessions.current)} label={change.sessions.current === 1 ? "workout" : "workouts"} />
-              <Stat value={formatDuration(change.duration.current)} label="time" />
-              <Stat value={big(change.volume.current, unit)} label={unit} />
+            <section className="card py-3 text-center" aria-label="Totals">
+              <div className="grid grid-cols-3 divide-x divide-border">
+                <Stat value={String(change.sessions.current)} label={change.sessions.current === 1 ? "workout" : "workouts"} diff={change.sessions.diff} fmt={String} compare={!change.first} />
+                <Stat value={formatDuration(change.duration.current)} label="time" diff={change.duration.diff} fmt={formatDuration} compare={!change.first} />
+                <Stat value={big(change.volume.current, unit)} label={unit} diff={change.volume.diff} fmt={(n) => big(n, unit)} compare={!change.first} />
+              </div>
+              {!change.first && <p className="mt-1.5 text-[11px] text-muted">{change.caption}</p>}
             </section>
 
             <RoleMap primary={trained(primary)} secondary={trained(secondary)} />
@@ -213,11 +216,14 @@ function Rows({ limit, children }: { limit: number; children: React.ReactElement
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+/** One total, and how far up or down it is on the period before. */
+function Stat({ value, label, diff, fmt, compare }: { value: string; label: string; diff: number; fmt: (n: number) => string; compare: boolean }) {
+  const by = fmt(Math.abs(diff));
   return (
     <div>
       <p className="whitespace-nowrap text-xl font-bold leading-tight">{value}</p>
       <p className="text-xs text-muted">{label}</p>
+      {compare && <p className="whitespace-nowrap text-xs font-semibold">{by === fmt(0) ? "same" : `${diff > 0 ? "▲" : "▼"} ${by}`}</p>}
     </div>
   );
 }

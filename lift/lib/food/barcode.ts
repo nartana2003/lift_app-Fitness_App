@@ -77,3 +77,27 @@ export function productFromOff(json: unknown, code: string): Product | undefined
 
 /** The amount a product starts at, in grams: one serving when the label has one, else 100 g. */
 export const startGrams = (product: Pick<Product, "serving">) => product.serving ?? 100;
+
+/** The most a food can hold per 100 g: pure fat is about 900 kcal, pure salt about 39,000 mg of sodium. Rounding on the label is allowed for. */
+const MOST_KCAL = 910;
+const MOST_SODIUM = 40_000;
+const MOST_GRAMS = 105;
+
+/**
+ * Why the numbers of a product cannot be right, or undefined when nothing looks wrong. The
+ * database is typed in by volunteers. Only clear mistakes count: calories above the macros
+ * can be alcohol and below them can be sweeteners, so a small mismatch is let through.
+ */
+export function labelProblem({ kcal, protein, carbs, fat, sugar, fibre, sodium }: Nutrients): string | undefined {
+  if (kcal !== undefined && kcal > MOST_KCAL) return `It says ${Math.round(kcal).toLocaleString("en-GB")} kcal per 100 g, but no food has more than about 900.`;
+  const grams = [protein, carbs, fat].reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  if (grams > MOST_GRAMS || (sugar ?? 0) > MOST_GRAMS || (fibre ?? 0) > MOST_GRAMS) return "It lists more than 100 g of nutrients in 100 g of food.";
+  if (sodium !== undefined && sodium > MOST_SODIUM) return "It lists more sodium than pure salt has.";
+  if (kcal === undefined || protein === undefined || carbs === undefined || fat === undefined) return undefined;
+  const fromMacros = 4 * protein + 4 * carbs + 9 * fat;
+  if (fromMacros - kcal > 100 && fromMacros > 2 * kcal) return "Its calories are far too low for its protein, carbs and fat.";
+  // 1 kcal is 4.184 kJ, and kilojoules typed as calories are a common mistake.
+  const ratio = kcal / fromMacros;
+  if (kcal - fromMacros > 50 && ratio > 3.7 && ratio < 4.7) return "Its calories look like kilojoules.";
+  return undefined;
+}

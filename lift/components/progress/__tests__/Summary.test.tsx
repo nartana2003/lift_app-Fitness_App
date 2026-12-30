@@ -99,11 +99,10 @@ describe("Weekly summary", () => {
     expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("You got stronger")).toBeNull();
     const totals = screen.getByRole("region", { name: "Totals" });
-    expect(totals).toHaveTextContent("2workouts");
-    expect(totals).toHaveTextContent("2h 0mtime");
-    expect(totals).toHaveTextContent("10,390kg");
-    expect(totals).not.toHaveTextContent("Compared");
-    expect(totals).not.toHaveTextContent("▲");
+    expect(totals).toHaveTextContent("2workouts▲ 1");
+    expect(totals).toHaveTextContent("2h 0mtime▲ 1h 0m");
+    expect(totals).toHaveTextContent("10,390kg▲ 5,815");
+    expect(totals).toHaveTextContent("Compared with the week before");
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
     expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
     expect(await card("Secondary muscles")).toHaveTextContent("GlutesTarget not met3,520 kg5.5/11 sets");
@@ -260,14 +259,14 @@ describe("Weekly summary", () => {
     expect(screen.queryByRole("heading", { name: "Wins" })).toBeNull();
   });
 
-  it("the running week says what is still to do", async () => {
+  it("the running week compares with the same stretch of last week", async () => {
     await log(dec(21), { [BENCH]: [3, 8, 62.5] });
     open("?view=week&date=2026-12-21");
     await card("Primary muscles");
     expect(screen.queryByRole("heading", { name: "Still to do" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Missed" })).toBeNull();
-    expect(screen.queryByText(/Compared with/)).toBeNull();
-    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workout");
+    expect(screen.getByText("Compared with this point last week")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workoutsame");
   });
 
   it("follows the week start and unit settings", async () => {
@@ -303,7 +302,7 @@ describe("Monthly summary and Past", () => {
     expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("Strong month")).toBeNull();
     expect(within(await card("Wins")).getAllByText("Record:")).toHaveLength(1);
-    expect(screen.queryByText(/Compared with/)).toBeNull();
+    expect(screen.getByText("Compared with this point in November")).toBeInTheDocument();
     expect(await card("Wins")).toHaveTextContent("+5 kg");
     expect(screen.queryByRole("list", { name: "Days trained" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Muscle targets" })).toBeNull();

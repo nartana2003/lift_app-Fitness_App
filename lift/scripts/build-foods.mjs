@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSheet } from "read-excel-file/node";
+import { addHouseholdMeasures } from "./household-measures.mjs";
 
 const dir = process.argv[2];
 if (!dir) throw new Error("usage: node scripts/build-foods.mjs <folder with the downloads>");
@@ -250,6 +251,7 @@ for (const [name, units] of Object.entries(AFCD_UNITS)) {
   if (!food) throw new Error(`AFCD: no food "${name}"`);
   food.units = Object.fromEntries(Object.entries(units).map(([unit, [id, label]]) => [unit, portion(id, label)]));
 }
+addHouseholdMeasures(australian);
 
 const american = USDA_FOODS.map(([id, name, units]) => ({
   id: `usda:${id}`,

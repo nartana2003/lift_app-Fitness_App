@@ -98,6 +98,8 @@ export const ACCOUNT_META_KEYS = [
   "food:settings_loaded",
   // FOOD_SETUP_CLOSED_KEY in lib/food/log.ts: the next account gets its own first-time setup.
   "food:setup_closed",
+  // FOOD_GOAL_ANSWER_KEY in lib/food/log.ts: the answer was to the previous account's suggestion.
+  "food:goal_answer",
 ] as const;
 
 /** meta key prefixes cleared on takeover: monthly photo analyses, evidence-picks cache (built from the goals). */

@@ -1,6 +1,6 @@
 "use client";
 
-// Progress > Food: calories and protein over the last 7 days, then the 7-day average of
+// Progress > Food: calories and protein over the last 7 finished days, then the 7-day average of
 // each tracked vitamin and mineral, the lowest first. Tap one for its days and sources.
 import { useState } from "react";
 import Link from "next/link";
@@ -53,12 +53,18 @@ function DayBars({ days, values, line, dark, label }: { days: readonly string[];
 
 export function FoodTab() {
   const today = useToday();
-  const days = lastDays(today, DAYS);
-  const data = useLiveQuery(async () => ({
-    meals: await mealsBetween(days[0], today),
-    settings: await foodSettings(),
-    loaded: await foodSettingsLoaded(),
-  }), [today]);
+  const data = useLiveQuery(async () => {
+    const all = lastDays(today, DAYS + 1);
+    const recent = await mealsBetween(all[0], today);
+    const past = recent.filter((m) => m.date !== today);
+    // Today is not over, so it would pull every average down. It counts only while it is all there is.
+    return {
+      days: past.length ? all.slice(0, DAYS) : all.slice(1),
+      meals: past.length ? past : recent,
+      settings: await foodSettings(),
+      loaded: await foodSettingsLoaded(),
+    };
+  }, [today]);
   const body = useBody(!!data?.loaded);
   const { goalType } = useGoals();
   const [metric, setMetric] = useState<"kcal" | "protein">("kcal");
@@ -67,7 +73,7 @@ export function FoodTab() {
   const [setup, setSetup] = useState(false);
 
   if (!data) return null;
-  const { meals, settings } = data;
+  const { days, meals, settings } = data;
   const targets = dailyTargets(body.profile.gender, body.profile.birth_date, today);
   const goals = dailyGoals(settings, body.body, goalType, today);
   const intake = intakeByDay(days, meals, (d) => supplementsOn(settings, d));
@@ -82,6 +88,7 @@ export function FoodTab() {
   const unsure = averages.filter((n) => n.unsure);
   const rest = averages.filter((n) => n.fraction >= LOW);
   const unit = metric === "kcal" ? "kcal" : "g";
+  const todayText = days.includes(today) ? "" : " Today counts once it is over.";
   const nearText = metric === "kcal" ? `within ${NEAR * 100}% of your goal` : "at or near your goal";
 
   if (logged === 0)
@@ -145,7 +152,7 @@ export function FoodTab() {
         />
         {goal ? (
           <p className="mt-2 text-xs text-muted">
-            Dashed line: your {metric === "kcal" ? "calorie" : "protein"} goal, {goal.toLocaleString("en-US")} {unit}. Dark bars are {nearText}. Days with no food logged are left out of the average.
+            Dashed line: your {metric === "kcal" ? "calorie" : "protein"} goal, {goal.toLocaleString("en-US")} {unit}. Dark bars are {nearText}. Days with no food logged are left out of the average.{todayText}
           </p>
         ) : (
           <button type="button" className="mt-2 min-h-11 text-sm underline" onClick={() => setSetup(true)}>
@@ -161,7 +168,7 @@ export function FoodTab() {
             Choose
           </button>
         </div>
-        <p className="text-sm text-muted">Daily average, last 7 days. Tap one for detail.</p>
+        <p className="text-sm text-muted">Daily average, last 7 days. Tap one for detail.{!goal && todayText}</p>
         {!targets ? (
           <p className="mt-3 text-sm">
             <Link href="/profile" className="underline">

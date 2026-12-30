@@ -39,6 +39,19 @@ async function logTofu(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
+test("log an apple by the piece, without weighing it", async ({ page }) => {
+  await openFood(page);
+  await openDatabase(page);
+  await page.getByRole("searchbox", { name: "Search foods" }).fill("pink lady");
+  await page.getByRole("button", { name: /Apple, pink lady/ }).click();
+  await page.getByRole("group", { name: "Measurement" }).getByRole("button", { name: "Piece" }).click();
+  await page.getByRole("textbox", { name: "Amount" }).fill("2");
+  await page.getByRole("button", { name: "Done" }).click();
+  // Two of 138 g at 58 kcal per 100 g.
+  await expect(page.getByRole("dialog", { name: "Check and log" })).toContainText("2 pieces, calories 160 kcal");
+  expect(await noSidewaysScroll(page)).toBe(true);
+});
+
 test("log a searched food, edit it, copy it and delete it", async ({ page }) => {
   await openFood(page);
   await expect(page.getByRole("navigation").getByRole("link")).toHaveCount(6);
