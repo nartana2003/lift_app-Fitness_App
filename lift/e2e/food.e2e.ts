@@ -53,32 +53,29 @@ test("log a searched food, edit it, copy it and delete it", async ({ page }) => 
   await expect(logged).toHaveCount(1);
 
   await logged.click();
-  const edit = page.getByRole("dialog", { name: "Edit meal" });
-  await edit.getByRole("button", { name: /tofu.*200 g/i }).click();
+  // The only food of a meal opens by itself.
   const food = page.getByRole("dialog", { name: "Edit ingredient" });
   await food.getByRole("textbox", { name: "Amount per serve" }).fill("300");
   await food.getByRole("textbox", { name: "Name" }).fill("Market tofu");
   await food.getByRole("button", { name: "More serves" }).click();
   expect(await noSidewaysScroll(page)).toBe(true);
   await food.getByRole("button", { name: "Save" }).click();
-  await expect(edit.getByRole("button", { name: /Market tofu.*450 g/ })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.reload();
   await page.waitForLoadState("networkidle");
   // Renaming the only food renames the meal.
   const renamed = page.getByRole("button", { name: /Market tofu/ });
   await renamed.click();
-  await edit.getByRole("button", { name: /Market tofu/ }).click();
+  await expect(food.getByText("450 g in total")).toBeVisible();
   await food.getByRole("button", { name: "More options" }).click();
   await page.getByRole("menuitem", { name: "Copy to day" }).click();
   await page.getByRole("dialog", { name: "Copy to day" }).getByRole("button", { name: "Copy" }).click();
   await expect(food.getByRole("status").filter({ hasText: "Copied to today." })).toBeVisible();
   await food.getByRole("button", { name: "Back" }).click();
-  await edit.getByRole("button", { name: "Back" }).click();
   await expect(renamed).toHaveCount(2);
 
   await renamed.first().click();
-  await edit.getByRole("button", { name: /Market tofu/ }).click();
   await food.getByRole("button", { name: "More options" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();

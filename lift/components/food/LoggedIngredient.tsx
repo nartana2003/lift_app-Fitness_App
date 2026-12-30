@@ -30,6 +30,10 @@ export function LoggedIngredient({
   onPhoto,
   onCopy,
   onDelete,
+  photo,
+  onAdd,
+  isSaved,
+  onBookmark,
 }: {
   ingredient: MealIngredient;
   /** The same food with the units it can be measured in. */
@@ -46,6 +50,11 @@ export function LoggedIngredient({
   onPhoto?: (file: File) => void;
   onCopy: (made: MealIngredient, date: string) => void;
   onDelete: () => void;
+  /** These are for the only food of a meal, which opens here without Edit meal. */
+  photo?: React.ReactNode;
+  onAdd?: (made: MealIngredient) => void;
+  isSaved?: (made: MealIngredient) => boolean;
+  onBookmark?: (made: MealIngredient) => void;
 }) {
   const startServes = ingredient.serves ?? 1;
   const [name, setName] = useState(ingredient.name);
@@ -104,6 +113,7 @@ export function LoggedIngredient({
     setTouched(true);
   };
 
+  const saved = ok && !!isSaved?.(made);
   const item = "flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm";
 
   return (
@@ -127,6 +137,7 @@ export function LoggedIngredient({
         </>
       }
     >
+      {photo}
       <label className="block">
         <span className="mb-1 block text-sm font-semibold">Name</span>
         <input className="field font-bold" maxLength={MAX_NAME} value={name} onChange={(e) => setName(e.target.value)} />
@@ -190,7 +201,7 @@ export function LoggedIngredient({
         <div className="fixed inset-0 z-[60]">
           <button type="button" aria-label="Close menu" className="absolute inset-0 cursor-default" onClick={() => setMenu(false)} />
           <div className="relative mx-auto max-w-lg">
-          <div ref={panel} role="menu" aria-label="More options" className="card absolute right-4 top-[calc(max(env(safe-area-inset-top),12px)+3rem)] w-56 overflow-hidden shadow-lg">
+          <div ref={panel} role="menu" aria-label="More options" className="card absolute right-4 top-[calc(max(env(safe-area-inset-top),12px)+3rem)] w-64 overflow-hidden shadow-lg">
             {onPhoto && (
               <label role="menuitem" tabIndex={0} className={`${item} relative cursor-pointer`} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.currentTarget.querySelector("input")?.click()}>
                 <Icon name="camera" />
@@ -208,6 +219,36 @@ export function LoggedIngredient({
                   }}
                 />
               </label>
+            )}
+            {onAdd && (
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                disabled={busy || !ok}
+                onClick={() => {
+                  setMenu(false);
+                  if (ok) onAdd(made);
+                }}
+              >
+                <Icon name="plus" />
+                Add more
+              </button>
+            )}
+            {onBookmark && (
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                disabled={busy || !ok}
+                onClick={() => {
+                  setMenu(false);
+                  if (ok) onBookmark(made);
+                }}
+              >
+                <Icon name="bookmark" className={`size-5 ${saved ? "fill-current" : ""}`} />
+                {saved ? "Remove from Saved foods" : "Save to Saved foods"}
+              </button>
             )}
             <button
               type="button"

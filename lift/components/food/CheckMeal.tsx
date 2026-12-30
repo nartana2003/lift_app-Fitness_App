@@ -15,7 +15,7 @@ export const whenLabel = (date: string, eatenAt: string, today: string) => {
 
 /**
  * Check and log a new meal, or edit a logged one. Nothing is stored until a button says
- * so. A logged meal shows its name and totals; its name and serves change inside each food.
+ * so. A logged meal shows its name and totals; names and serves change inside each food.
  */
 export function CheckMeal({
   draft,

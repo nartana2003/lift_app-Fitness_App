@@ -163,12 +163,13 @@ describe("Food day", () => {
     const meal = await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Amount per serve" }), { target: { value: "300" } });
     click("Save");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit ingredient" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await stored())[0].ingredients[0].grams).toBe(300);
-    click("Add more");
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    click("More options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add more" }));
     await search("rice");
     fireEvent.click(await screen.findByRole("button", { name: /Rice, white, boiled/ }));
     click("Done");
@@ -184,7 +185,7 @@ describe("Food day", () => {
   });
 
   it("shows a logged meal's name, totals and foods, with no name box, serves or delete", async () => {
-    await seed();
+    await saveMeal({ date: today, eaten_at: new Date(`${today}T12:00:00`).toISOString(), name: "Tofu lunch", serves: 1, source: "search", ingredients: [tofu, { ...tofu, food_id: "afcd:rice", name: "Rice, white, boiled" }] });
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
     const edit = within(dialog("Edit meal"));
@@ -202,7 +203,6 @@ describe("Food day", () => {
     const meal = await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "  Market tofu " } });
     click("More serves");
     click("More serves");
@@ -211,7 +211,7 @@ describe("Food day", () => {
     const [saved] = await stored();
     expect(saved).toMatchObject({ id: meal.id, name: "Market tofu", serves: 1, ingredients: [{ name: "Market tofu", grams: 400, amount: 400, serves: 2 }] });
     // Opened again it shows one serve's amount.
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Market tofu/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Market tofu/ }));
     expect(screen.getByRole("textbox", { name: "Amount per serve" })).toHaveValue("200");
     expect(screen.getByRole("status", { name: "Serves" })).toHaveTextContent("2");
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: " " } });
@@ -238,12 +238,11 @@ describe("Food day", () => {
     const meal = await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
     click("More options");
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect((await db.meals.get(meal.id))?.deleted_at).toBeFalsy();
-    await deleteFood("Delete this meal?");
+    await deleteFood("Delete this food?");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect((await db.meals.get(meal.id))?.deleted_at).toBeTruthy();
     // It was the only meal, so this is the first-meal state again.
@@ -256,7 +255,6 @@ describe("Food day", () => {
     const days = within(screen.getByRole("group", { name: "Days" })).getAllByRole("button");
     fireEvent.click(days.at(-2)!);
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
     click("More options");
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy to day" }));
     const copy = within(dialog("Copy to day"));
@@ -269,14 +267,63 @@ describe("Food day", () => {
     const meals = await stored();
     expect(meals.map((m) => m.date).sort()).toEqual([yesterday, today]);
     expect(meals.find((m) => m.id === meal.id)?.date).toBe(yesterday);
-    expect(meals.find((m) => m.id !== meal.id)).toMatchObject({ name: "Tofu, firm", ingredients: [{ grams: 200 }] });
+    expect(meals.find((m) => m.id !== meal.id)).toMatchObject({ name: "Tofu lunch", ingredients: [{ grams: 200 }] });
+  });
+
+  it("opens the only food of a meal directly, and Back goes to the day", async () => {
+    await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    expect(screen.queryByRole("dialog", { name: "Edit meal" })).toBeNull();
+    expect(within(dialog("Edit ingredient")).getByRole("textbox", { name: "Name" })).toHaveValue("Tofu lunch");
+    click("Back");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await stored())[0].ingredients[0].name).toBe("Tofu, firm");
+  });
+
+  it("adds a second food from the only food's menu, keeping an unsaved amount, which makes it a meal", async () => {
+    await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount per serve" }), { target: { value: "250" } });
+    click("More options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add more" }));
+    // Leaving the search comes back to the food as it was.
+    click("Back");
+    expect(screen.getByRole("textbox", { name: "Amount per serve" })).toHaveValue("250");
+    click("More options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add more" }));
+    await search("rice");
+    fireEvent.click(await screen.findByRole("button", { name: /Rice, white, boiled/ }));
+    click("Done");
+    expect(within(dialog("Edit meal")).getAllByRole("listitem")).toHaveLength(2);
+    expect((await stored())[0].ingredients).toHaveLength(1);
+    click("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await stored())[0].ingredients.map((i) => i.grams)).toEqual([250, 100]);
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    expect(dialog("Edit meal")).toBeInTheDocument();
+  });
+
+  it("saves the only food to Saved foods from its menu, and takes it off again", async () => {
+    await seed();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
+    const saved = async () => (await db.foods.toArray()).filter((f) => !f.deleted_at);
+    click("More options");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save to Saved foods" }));
+    expect(await screen.findByText("Saved to Saved foods.")).toBeInTheDocument();
+    expect(await saved()).toMatchObject([{ kind: "saved", name: "Tofu lunch" }]);
+    click("More options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from Saved foods" }));
+    expect(await screen.findByText("Removed from Saved foods.")).toBeInTheDocument();
+    expect(await saved()).toHaveLength(0);
   });
 
   it("closes the menu with Escape or a tap outside", async () => {
     await seed();
     show();
     fireEvent.click(await screen.findByRole("button", { name: /Tofu lunch/ }));
-    fireEvent.click(within(dialog("Edit meal")).getByRole("button", { name: /Tofu, firm/ }));
     click("More options");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("menu")).toBeNull();
