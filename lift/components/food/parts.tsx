@@ -2,7 +2,7 @@
 
 // Pieces shared by the Food screens.
 import { useEffect, useRef, useState } from "react";
-import { fmtNutrient, NUTRIENT_LABEL } from "@/lib/food/day";
+import { fmtNutrient, fmtValue, NUTRIENT_LABEL } from "@/lib/food/day";
 import type { Totals } from "@/lib/food/maths";
 import type { NutrientKey } from "@/lib/food/types";
 
@@ -174,23 +174,56 @@ export function NutrientRing({ k, fraction, size, stroke }: { k: NutrientKey; fr
   );
 }
 
-/** A day card: what is left of the target (or the total with none), over its ring. */
-export function RingCard({ totals, k, foods, target }: { totals: Totals; k: NutrientKey; foods: number; target: number | undefined }) {
+/**
+ * A day card: what is left of the target (or the total with none), over its ring.
+ * With a target, a tap switches it to what was eaten out of the target.
+ */
+export function RingCard({
+  totals,
+  k,
+  foods,
+  target,
+  eaten,
+  onSwitch,
+}: {
+  totals: Totals;
+  k: NutrientKey;
+  foods: number;
+  target: number | undefined;
+  eaten: boolean;
+  onSwitch: () => void;
+}) {
   const total = shownTotal(totals, k, foods);
   const note = missingNote(totals, k);
   const left = target !== undefined && total !== undefined ? target - total : undefined;
-  return (
-    <div className="card min-w-0 rounded-xl p-3">
-      <p className="font-bold">{fmtNutrient(k, left === undefined ? total : Math.abs(left))}</p>
-      <p className="truncate text-xs text-muted">
-        {NUTRIENT_LABEL[k]}
-        {left === undefined ? "" : left < 0 ? " over" : " left"}
-      </p>
-      <div className="mt-2 flex justify-center">
+  const out = `/ ${fmtNutrient(k, target)}`;
+  // Long amounts (sodium, potassium) are set smaller, so the card keeps one line and its height.
+  const long = fmtValue(k, total).length + out.length > 12;
+  const body = (
+    <>
+      {left !== undefined && eaten ? (
+        <span className={`block whitespace-nowrap font-bold leading-6 ${long ? "text-[13px] tracking-tight" : ""}`}>
+          {fmtValue(k, total)} <span className={`font-normal text-muted ${long ? "text-[10px]" : "text-xs"}`}>{out}</span>
+        </span>
+      ) : (
+        <span className="block font-bold">{fmtNutrient(k, left === undefined ? total : Math.abs(left))}</span>
+      )}
+      <span className={`block truncate text-muted ${left !== undefined && eaten ? "text-[11px] leading-4 tracking-tighter" : "text-xs"}`}>
+        {left !== undefined && eaten ? NUTRIENT_LABEL[k].replace("Vitamin B", "Vit. B") : NUTRIENT_LABEL[k]}
+        {left === undefined ? "" : eaten ? " eaten" : left < 0 ? " over" : " left"}
+      </span>
+      <span className="mt-2 flex justify-center">
         <NutrientRing k={k} fraction={target ? (total ?? 0) / target : 0} size={72} stroke={6} />
-      </div>
-      {note && <p className="mt-1 text-[11px] leading-tight text-muted">{note}</p>}
-    </div>
+      </span>
+      {note && <span className="mt-1 block text-[11px] leading-tight text-muted">{note}</span>}
+    </>
+  );
+  const card = "card min-w-0 rounded-xl px-2.5 py-3";
+  if (left === undefined) return <div className={card}>{body}</div>;
+  return (
+    <button type="button" className={`${card} flex flex-col items-stretch text-left`} onClick={onSwitch}>
+      {body}
+    </button>
   );
 }
 
