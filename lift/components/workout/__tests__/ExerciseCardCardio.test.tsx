@@ -131,7 +131,8 @@ describe("cardio card", () => {
     expect(input).toHaveValue("20:00");
     fireEvent.change(input, { target: { value: "10:75" } });
     fireEvent.blur(input);
-    expect(input).toHaveValue("20:00");
+    // The card redraws with the saved time a moment after it is stored.
+    await waitFor(() => expect(input).toHaveValue("20:00"));
     expect((await liveSets())[0].duration_sec).toBe(1200);
   });
 
