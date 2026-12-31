@@ -63,6 +63,29 @@ test("scan by typing the number, log one serving, and it stays after a reload", 
   expect(lookups).toBe(1);
 });
 
+test("with no serving size listed, a rescan starts at the amount logged last time, after a reload too", async ({ page }) => {
+  await page.route("**/api/food/barcode?*", (route) => route.fulfill({ json: { product: { ...product, serving: null } } }));
+  await openBarcode(page);
+  await page.getByRole("textbox", { name: "Barcode number" }).fill(CODE);
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(page.getByText("no serving size listed, check the pack")).toBeVisible();
+  const amount = page.getByRole("textbox", { name: "Amount in grams" });
+  await expect(amount).toHaveValue("100");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await amount.fill("7.6");
+  await page.getByRole("button", { name: "Log it" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: new RegExp(product.name) })).toHaveCount(1);
+  await page.getByRole("button", { name: "Log food" }).click();
+  await page.getByRole("dialog", { name: "Log food" }).getByRole("button", { name: "Barcode" }).click();
+  await page.getByRole("textbox", { name: "Barcode number" }).fill(CODE);
+  await page.getByRole("button", { name: "Look up" }).click();
+  await expect(amount).toHaveValue("7.6");
+});
+
 test("a product that is not found says so and keeps the number box", async ({ page }) => {
   await page.route("**/api/food/barcode?*", (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
   await openBarcode(page);

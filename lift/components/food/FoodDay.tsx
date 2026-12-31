@@ -31,7 +31,7 @@ import {
   type MealDraft,
   type PickedFood,
 } from "@/lib/food/day";
-import type { Product } from "@/lib/food/barcode";
+import { lastGrams, type Product } from "@/lib/food/barcode";
 import { dailyGoals, otherTargets } from "@/lib/food/goals";
 import {
   DEFAULT_FOOD_SETTINGS,
@@ -613,6 +613,7 @@ export function FoodDay() {
     <BarcodeScreen
       busy={busy}
       error={error}
+      lastGrams={(id) => lastGrams(history ?? [], id)}
       onLog={logProduct}
       onWrongProduct={(file) => {
         setScanning(false);
