@@ -22,8 +22,9 @@ const SAME_AS: readonly [RegExp, string][] = [
   [/\bshrimps?\b/g, "prawn"],
   [/\bgarbanzos?( beans?)?\b/g, "chickpea"],
   [/\bdonuts?\b/g, "doughnut"],
-  // The database has one entry for both: "Cookie, butter or sugar".
-  [/(?<!peanut )\b(butter|sugar) (cookie|biscuit)s?\b/g, "butter sugar cookie"],
+  [/\bbutter (cookie|biscuit)s?\b/g, "butter cookie"],
+  // The database's name for it is "Cookie, butter or sugar".
+  [/\bsugar (cookie|biscuit)s?\b/g, "butter sugar cookie"],
   [/^(hot )?fries$/g, "french fries"],
   [/\bmilkshakes?\b/g, "milk shake"],
   [/\bketchup\b/g, "tomato sauce"],

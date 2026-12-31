@@ -15,7 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSheet } from "read-excel-file/node";
-import { EVERYDAY_FOODS, EVERYDAY_NAMES, EVERYDAY_UNITS } from "./everyday-foods.mjs";
+import { EVERYDAY_FOODS, EVERYDAY_NAMES, EVERYDAY_UNITS, PIECE_GRAMS } from "./everyday-foods.mjs";
 import { addHouseholdMeasures } from "./household-measures.mjs";
 
 const dir = process.argv[2];
@@ -156,6 +156,7 @@ const USDA_FOODS = [
   [2708560, "Burrito bowl, chicken", { bowl: "item, any size" }],
   [2708556, "Burrito bowl, beef or pork", { bowl: "item, any size" }],
   [2708559, "Burrito bowl, beef or pork, with beans and rice", { bowl: "item, any size" }],
+  [174950, "Butter cookie, Danish style, from a packet", { piece: "cookie" }],
   [2708516, "Taco, corn tortilla, beef, with beans and cheese", { piece: "small/regular" }],
 ];
 
@@ -280,6 +281,11 @@ const attribution = [
   "The work is based on Australian data, and Australian data may not be appropriate for use in other countries.",
   "Changes made: a selection of nutrients, energy converted to kilocalories, household measures added, and foods from USDA FoodData Central (public domain, fdc.nal.usda.gov) added.",
 ];
+
+for (const food of [...american, ...everyday]) {
+  const grams = PIECE_GRAMS[food.id.slice("usda:".length)];
+  if (grams) food.units = { ...food.units, piece: grams };
+}
 
 const foods = [...australian, ...american, ...dishes, ...everyday];
 writeFileSync("public/foods.json", JSON.stringify({ attribution, foods }));

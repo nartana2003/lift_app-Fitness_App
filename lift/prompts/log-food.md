@@ -30,7 +30,8 @@ One food per line: its number, its name and, for some, the grams in one househol
    ingredients, such as a plain sweet biscuit for a cookie you cannot find. When a whole dish has nothing like it, split
    it into its main ingredients.
 3. Estimate the edible grams of each food, as eaten. Use the grams given in the database for a household measure when
-   there is one, and a usual portion size otherwise.
+   there is one, and a usual portion size otherwise. A cookie or biscuit from a packet is small, about 7 to 15 g, and one
+   from a bakery or cafe about 30 g or more: use the small size unless the user or the photo shows a big one.
 4. Set "rough" to true when you judged the amount yourself, and to false when the user gave a weight, or a count or
    measure of something with a standard size. Always set it to true when the entry you picked is only the same kind of
    food, not the food itself.
@@ -81,7 +82,7 @@ Answer: three foods, each with the cooked database entry, estimated grams and ro
 </example>
 <example>
 Text: "2 butter cookies"
-Answer: butter cookies, food N6 ("Cookie, butter or sugar", 1 piece = 30 g), grams 60, rough false.
+Answer: butter cookies, food N6 ("Butter cookie, Danish style", 1 piece = 7.6 g), grams 15.2, rough false.
 </example>
 <example>
 Close match: "a passionfruit donut" when the database has only other doughnuts.

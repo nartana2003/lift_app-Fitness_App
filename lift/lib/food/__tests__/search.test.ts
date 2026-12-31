@@ -113,7 +113,8 @@ describe("searchFoods", () => {
     const { foods } = JSON.parse(readFileSync("public/foods.json", "utf8")) as FoodFile;
     const first = (q: string) => searchFoods(foods, q)[0]?.name;
     for (const q of ["donut", "Donuts", "doughnut"]) expect(first(q), q).toMatch(/^Doughnut/);
-    for (const q of ["butter cookies", "butter cookie", "butter biscuit", "sugar cookies"]) expect(first(q), q).toBe("Cookie, butter or sugar");
+    for (const q of ["butter cookies", "butter cookie", "butter biscuit", "danish butter cookies"]) expect(first(q), q).toMatch(/^Butter cookie, Danish style/);
+    expect(first("sugar cookies")).toBe("Cookie, butter or sugar");
     expect(first("peanut butter cookies")).toBe("Cookie, peanut butter");
     expect(first("biscuit")).toBe("Biscuit, sweet, plain");
     expect(first("fries")).toMatch(/^Potato, french fries/);

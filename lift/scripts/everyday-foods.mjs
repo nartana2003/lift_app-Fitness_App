@@ -88,7 +88,7 @@ export const EVERYDAY_FOODS = [
   2705502, 2705503, 2705504, 2705508, 2705509, 2705472, 2710378, 2710386, 2710388, 2710389,
   2710398, 2710401, 2710410, 2710416, 2710419, 2710428, 2710431, 2710433, 2710434, 2710472,
   2710474, 2710506, 2710515, 2710517, 2710570, 2710602, 2710747, 2710752, 2710769, 2710726,
-  2710731, 2710742, 2710622, 2710624, 2710628, 2710630, 2710633, 2710638, 2710639, 2710644,
+  2710731, 2710742, 2710622, 2710624, 2710630, 2710633, 2710638, 2710639, 2710644,
   2710645, 2710646, 2710650, 2710654, 2710657, 2710660, 2710662, 2710664, 2710670, 2710673,
   2710679, 2707572, 2710683,
   // Cereal
@@ -124,4 +124,19 @@ export const EVERYDAY_NAMES = {
   2707904: "Brownie, without icing",
   2707905: "Brownie, with icing or filling",
   2707907: "Blondie (butterscotch brownie)",
+};
+
+/**
+ * Grams in one, where the label above misleads: FNDDS calls a 30 g bakery cookie "medium",
+ * and one from a packet is far smaller. From the same cookies in USDA SR Legacy, except the
+ * Danish butter cookie (5 g there), which is the weight printed on a pack.
+ */
+export const PIECE_GRAMS = {
+  174950: 7.6,
+  2707909: 12.2, // chocolate chip
+  2707932: 7, // gingersnap
+  2707945: 18, // oatmeal
+  2707952: 15, // peanut butter
+  2707964: 11.8, // shortbread
+  2707970: 17, // sugar
 };
