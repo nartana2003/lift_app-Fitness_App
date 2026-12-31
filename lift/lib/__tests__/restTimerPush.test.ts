@@ -4,12 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // web-push is mocked: nothing is ever sent. Supabase is a hand-written fake.
 const wp = vi.hoisted(() => ({ calls: [] as unknown[][], fail: null as null | { statusCode: number } }));
 vi.mock("web-push", () => ({
-  default: {
-    sendNotification: async (...args: unknown[]) => {
-      wp.calls.push(args);
-      if (wp.fail) throw wp.fail;
-      return { statusCode: 201 };
-    },
+  sendNotification: async (...args: unknown[]) => {
+    wp.calls.push(args);
+    if (wp.fail) throw wp.fail;
+    return { statusCode: 201 };
   },
 }));
 
