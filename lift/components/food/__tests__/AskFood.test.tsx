@@ -5,8 +5,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { FoodDay } from "@/components/food/FoodDay";
 import { MSG_NO_FOOD, MSG_UNAVAILABLE } from "@/lib/food/ask";
+import { deleteMeal, photoMealId, saveMeal, type MealInput } from "@/lib/food/log";
 import type { FoodFile } from "@/lib/food/types";
 import { db } from "@/lib/offline/db";
+import { dayKey } from "@/lib/planner";
 import type { Recognition } from "@/lib/speech";
 
 const FILE: FoodFile = {
@@ -60,6 +62,7 @@ async function show() {
   await screen.findByText("Log your first meal");
 }
 async function say(text: string) {
+  click("Log food");
   click("Say it");
   const box = screen.getByRole("textbox", { name: "What did you eat?" });
   fireEvent.change(box, { target: { value: text } });
@@ -148,11 +151,50 @@ describe("a logged meal", () => {
   });
 });
 
+describe("the photo of a saved food logged again", () => {
+  const meal = (o: object) => ({ name: "Trail mix", serves: 1, ingredients: [{ food_id: "afcd:dal", name: "Dal", grams: 50, unit: "g", amount: 50, rough: false, per100: { kcal: 100 } }], ...o }) as MealInput;
+  const at = (day: string) => ({ date: day, eaten_at: `${day}T03:00:00.000Z` });
+  const blob = new Blob(["x"], { type: "image/jpeg" });
+
+  it("is the latest earlier one of the same name", async () => {
+    const old = await saveMeal(meal({ ...at("2026-01-01"), source: "photo" }), undefined, blob);
+    const last = await saveMeal(meal({ ...at("2026-01-02"), source: "photo", name: "trail mix " }), undefined, blob);
+    const other = await saveMeal(meal({ ...at("2026-01-03"), source: "photo", name: "Soup" }), undefined, blob);
+    const again = await saveMeal(meal({ ...at("2026-01-04"), source: "saved" }));
+    const later = await saveMeal(meal({ ...at("2026-01-05"), source: "photo" }), undefined, blob);
+    expect(await photoMealId(again.id)).toBe(last.id);
+    // A meal with its own photo keeps it.
+    for (const m of [old, other, later]) expect(await photoMealId(m.id)).toBe(m.id);
+    await deleteMeal(last.id);
+    expect(await photoMealId(again.id)).toBe(old.id);
+    await saveMeal(again, undefined, blob);
+    expect(await photoMealId(again.id)).toBe(again.id);
+  });
+
+  it("finds a photo that is only on the server, and leaves other foods alone", async () => {
+    const far = await saveMeal(meal({ ...at("2026-01-01"), source: "photo", photo_path: "u/far.jpg" }));
+    const again = await saveMeal(meal({ ...at("2026-01-02"), source: "saved" }));
+    const searched = await saveMeal(meal({ ...at("2026-01-02"), source: "search" }));
+    expect(await photoMealId(again.id)).toBe(far.id);
+    expect(await photoMealId(searched.id)).toBe(searched.id);
+    expect(await photoMealId("gone")).toBe("gone");
+  });
+
+  it("shows in the logged list", async () => {
+    await saveMeal(meal({ ...at("2026-01-01"), source: "photo" }), undefined, blob);
+    await saveMeal(meal({ date: dayKey(new Date()), eaten_at: new Date().toISOString(), source: "saved" }));
+    render(<FoodDay />);
+    const row = await screen.findByRole("button", { name: /^Trail mix/ });
+    await waitFor(() => expect(row.querySelector("img")).not.toBeNull());
+  });
+});
+
 describe("photo", () => {
   it("shows no image when the photo address is not a blob address", async () => {
     URL.createObjectURL = vi.fn(() => "https://example.com/x.jpg");
     answer([item("dal", "afcd:dal")]);
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     const check = await screen.findByRole("dialog", { name: "Check and log" });
     expect(within(check).queryByRole("img", { name: "Your meal" })).toBeNull();
@@ -161,6 +203,7 @@ describe("photo", () => {
   it("shows the foods to check, stores nothing before Log it, then keeps the photo with the meal", async () => {
     answer([item("dal", "afcd:dal"), item("poi", null)]);
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     expect(screen.getByText("Looking at your photo")).toBeInTheDocument();
     const check = await screen.findByRole("dialog", { name: "Check and log" });
@@ -184,6 +227,7 @@ describe("photo", () => {
   it("a discarded photo is not kept for the next meal", async () => {
     answer([item("dal", "afcd:dal")]);
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     await screen.findByRole("dialog", { name: "Check and log" });
     click("Back");
@@ -201,6 +245,7 @@ describe("photo", () => {
   it("offers Retake, Say it and Food database when no food is found", async () => {
     answer([]);
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     expect(await screen.findByRole("heading", { name: "No food found" })).toBeInTheDocument();
     const screenOf = () => within(screen.getByRole("dialog", { name: "Photo" }));
@@ -213,6 +258,7 @@ describe("photo", () => {
   it("sends the same photo again after a failure, and search still opens without AI", async () => {
     answer([], 502);
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     await screen.findByRole("heading", { name: "Could not check the photo" });
     answer([], 503);
@@ -225,6 +271,7 @@ describe("photo", () => {
   it("says when the file is not a picture it can read", async () => {
     shrinkPhoto.mockRejectedValueOnce(new Error("decode"));
     await show();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     expect(await screen.findByRole("heading", { name: "Could not read that photo" })).toBeInTheDocument();
     expect(fetched).not.toHaveBeenCalled();
@@ -266,6 +313,7 @@ describe("Say it", () => {
     }
     (window as { SpeechRecognition?: unknown }).SpeechRecognition = Fake;
     await show();
+    click("Log food");
     click("Say it");
     click("Speak");
     act(() => mic.onresult!({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "dal and rice" } }] }));
@@ -289,6 +337,7 @@ describe("Say it", () => {
     }
     (window as { SpeechRecognition?: unknown }).SpeechRecognition = Fake;
     await show();
+    click("Log food");
     click("Say it");
     click("Speak");
     expect(mic.interimResults).toBe(true);
@@ -313,6 +362,7 @@ describe("Say it", () => {
       stop() {}
     };
     await show();
+    click("Log food");
     click("Say it");
     click("Speak");
     act(() => {

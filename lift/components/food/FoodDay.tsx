@@ -58,7 +58,7 @@ import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRo
 import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
-import { FixIt, LoggedPhoto, LoggedThumb, LogMenu, LogTiles, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
+import { FixIt, LoggedPhoto, LoggedThumb, LogMenu, MealPhoto, PhotoScreen, SayIt } from "./AskFood";
 import { BarcodeScreen } from "./BarcodeScreen";
 import { CheckMeal } from "./CheckMeal";
 import { FoodSearch, useFoodFile, type SearchTab } from "./FoodSearch";
@@ -686,7 +686,7 @@ export function FoodDay() {
           {meals.length === 0 ? (
             <>
               <h2 className="pt-1 font-bold">{date === today && !history.length ? "Log your first meal" : "Nothing logged"}</h2>
-              <LogTiles onSay={openSay} onPhoto={openPhoto} onScan={openScan} onSearch={openSearch} />
+              {!history.length && <p className="text-sm text-muted">Tap the plus button to add food.</p>}
               {usual && (
                 <div className="flex items-center gap-3 border-b border-border py-2">
                   <div className="min-w-0 flex-1">
