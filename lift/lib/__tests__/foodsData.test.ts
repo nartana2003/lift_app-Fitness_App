@@ -21,6 +21,19 @@ describe("foods.json", () => {
     expect(new Set(file.foods.map((f) => f.name.toLowerCase())).size).toBe(file.foods.length);
   });
 
+  it("has the everyday foods the Australian file lacks, with the weight of one", () => {
+    expect(file.foods.length).toBeGreaterThan(2500);
+    expect(named("Cookie, butter or sugar").units).toEqual({ piece: 30 });
+    expect(named("Doughnut, yeast type").units).toEqual({ piece: 60 });
+    expect(named("Pie, apple").units).toMatchObject({ slice: 150 });
+    expect(named("Big Mac (McDonalds)").units).toEqual({ piece: 205 });
+    // A drink is measured in cups, not in a shop's "medium".
+    expect(named("Coffee, Latte").units).toEqual({ cup: 240 });
+    const kcal = named("Cookie, butter or sugar").per100.kcal!;
+    expect(kcal).toBeGreaterThan(400);
+    expect(kcal).toBeLessThan(550);
+  });
+
   it("holds only known nutrients and sensible numbers", () => {
     const bad = file.foods.filter(
       (f) =>

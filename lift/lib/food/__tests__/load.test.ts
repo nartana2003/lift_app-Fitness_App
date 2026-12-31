@@ -6,12 +6,13 @@ const ok = (body: unknown) => new Response(JSON.stringify(body));
 
 const fetchMock = vi.fn<typeof fetch>();
 let loadFoods: typeof import("../load").loadFoods;
+let freshFoods: typeof import("../load").freshFoods;
 
 beforeEach(async () => {
   vi.resetModules();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
-  ({ loadFoods } = await import("../load"));
+  ({ loadFoods, freshFoods } = await import("../load"));
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -40,5 +41,25 @@ describe("loadFoods", () => {
     expect(await loadFoods()).toBeNull();
     expect(await loadFoods()).toEqual(file);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("freshFoods", () => {
+  const newer: FoodFile = { ...file, foods: [...file.foods, { id: "usda:1", name: "Doughnut", per100: { kcal: 400 } }] };
+
+  it("asks the server past the kept copy, and is used from then on", async () => {
+    fetchMock.mockResolvedValueOnce(ok(file)).mockResolvedValueOnce(ok(newer));
+    expect(await loadFoods()).toEqual(file);
+    expect(await freshFoods()).toEqual(newer);
+    expect(fetchMock).toHaveBeenLastCalledWith("/foods.json?fresh");
+    expect(await loadFoods()).toEqual(newer);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the copy there was when the server cannot be reached", async () => {
+    fetchMock.mockResolvedValueOnce(ok(file)).mockRejectedValueOnce(new TypeError("offline"));
+    await loadFoods();
+    expect(await freshFoods()).toBeNull();
+    expect(await loadFoods()).toEqual(file);
   });
 });

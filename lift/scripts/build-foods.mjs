@@ -15,6 +15,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { readSheet } from "read-excel-file/node";
+import { EVERYDAY_FOODS, EVERYDAY_NAMES, EVERYDAY_UNITS } from "./everyday-foods.mjs";
 import { addHouseholdMeasures } from "./household-measures.mjs";
 
 const dir = process.argv[2];
@@ -204,14 +205,24 @@ const DISH_UNITS = {
   tbsp: ["tablespoon"],
 };
 
-function dishUnits(id) {
+function dishUnits(id, wanted = DISH_UNITS) {
   const weights = new Map((usdaFood(id).foodPortions ?? []).map((p) => [p.portionDescription, p.gramWeight]));
   const units = {};
-  for (const [unit, labels] of Object.entries(DISH_UNITS)) {
+  for (const [unit, labels] of Object.entries(wanted)) {
     const label = labels.find((l) => weights.get(`1 ${l}`) > 0);
     if (label) units[unit] = weights.get(`1 ${label}`);
   }
   return Object.keys(units).length ? units : undefined;
+}
+
+/** A drink is measured in cups of 8 fl oz: its "medium" is a shop's size, not a piece. */
+function everydayUnits(id) {
+  const units = dishUnits(id, EVERYDAY_UNITS);
+  const grams = (pattern) => (usdaFood(id).foodPortions ?? []).find((p) => pattern.test(p.portionDescription))?.gramWeight;
+  const ounce = grams(/^1 fl oz( \(no ice\))?$/);
+  if (!ounce) return units;
+  const { piece, ...rest } = { cup: ounce * 8, ...units };
+  return piece && piece !== grams(/^1 medium$/) ? { ...rest, piece } : rest;
 }
 
 /** Household weights for common Australian foods, borrowed from the closest USDA food. */
@@ -260,6 +271,7 @@ const american = USDA_FOODS.map(([id, name, units]) => ({
   units: Object.fromEntries(Object.entries(units).map(([unit, label]) => [unit, portion(id, label)])),
 }));
 const dishes = USDA_DISHES.map((id) => ({ id: `usda:${id}`, name: tidy(usdaFood(id).description), per100: usdaPer100(id), units: dishUnits(id) }));
+const everyday = EVERYDAY_FOODS.map((id) => ({ id: `usda:${id}`, name: EVERYDAY_NAMES[id] ?? tidy(usdaFood(id).description), per100: usdaPer100(id), units: everydayUnits(id) }));
 
 // Wording required by the FSANZ data licence.
 const attribution = [
@@ -269,10 +281,10 @@ const attribution = [
   "Changes made: a selection of nutrients, energy converted to kilocalories, household measures added, and foods from USDA FoodData Central (public domain, fdc.nal.usda.gov) added.",
 ];
 
-const foods = [...australian, ...american, ...dishes];
+const foods = [...australian, ...american, ...dishes, ...everyday];
 writeFileSync("public/foods.json", JSON.stringify({ attribution, foods }));
 writeFileSync(
   "public/foods.LICENCE.txt",
   `foods.json is shared under the same licence as its Australian source data.\n\n${attribution.join("\n\n")}\n`,
 );
-console.log(`public/foods.json: ${australian.length} Australian and ${american.length + dishes.length} USDA foods`);
+console.log(`public/foods.json: ${australian.length} Australian and ${american.length + dishes.length + everyday.length} USDA foods`);
