@@ -1,5 +1,6 @@
 // Barcodes: checking a scanned or typed code, and turning an Open Food Facts product into
 // a food with values per 100 g. Pure: no Dexie, no React, no network.
+import type { MealRow } from "../offline/db";
 import type { Food, NutrientKey, Nutrients } from "./types";
 
 /** A food found by its barcode. `id` is "off:<code>". `serving` is the grams in one serving, when the label says. */
@@ -75,8 +76,17 @@ export function productFromOff(json: unknown, code: string): Product | undefined
   };
 }
 
-/** The amount a product starts at, in grams: one serving when the label has one, else 100 g. */
-export const startGrams = (product: Pick<Product, "serving">) => product.serving ?? 100;
+/** The amount a product starts at, in grams: one serving when the database lists one, else what was logged last time, else 100 g. */
+export const startGrams = (product: Pick<Product, "serving">, last?: number) => product.serving ?? last ?? 100;
+
+/** Grams in one serve of a food the last time it was logged. `meals` are oldest first. */
+export function lastGrams(meals: readonly Pick<MealRow, "ingredients">[], foodId: string): number | undefined {
+  for (let i = meals.length - 1; i >= 0; i--) {
+    const found = meals[i].ingredients.find((ing) => ing.food_id === foodId);
+    if (found) return Math.round((found.grams / (found.serves ?? 1)) * 10) / 10;
+  }
+  return undefined;
+}
 
 /** The most a food can hold per 100 g: pure fat is about 900 kcal, pure salt about 39,000 mg of sodium. Rounding on the label is allowed for. */
 const MOST_KCAL = 910;

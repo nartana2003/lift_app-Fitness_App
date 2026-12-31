@@ -27,12 +27,15 @@ const scaled = (product: Product, key: "kcal" | "protein" | "carbs" | "fat", gra
 export function BarcodeScreen({
   busy,
   error,
+  lastGrams,
   onLog,
   onWrongProduct,
   onBack,
 }: {
   busy: boolean;
   error: string;
+  /** Grams the product was logged at last time, if it was. */
+  lastGrams: (id: string) => number | undefined;
   onLog: (product: Product, grams: number) => void;
   onWrongProduct: (photo: File) => void;
   onBack: () => void;
@@ -55,7 +58,7 @@ export function BarcodeScreen({
     setLooking(false);
     if (found.ok) {
       setProduct(found.product);
-      setAmount(String(startGrams(found.product)));
+      setAmount(String(startGrams(found.product, lastGrams(found.product.id))));
     } else setMessage(REASON[found.reason]);
   }
 
@@ -124,7 +127,7 @@ export function BarcodeScreen({
               <h3 className="text-lg font-bold">{product.name}</h3>
               <p className="text-sm text-muted">
                 {product.brand && `${product.brand}, `}
-                {product.serving ? `1 serving is ${fmtValue("kcal", product.serving)} g` : "values per 100 g"}
+                {product.serving ? `1 serving is ${fmtValue("kcal", product.serving)} g` : "no serving size listed, check the pack"}
               </p>
             </div>
             <b className="whitespace-nowrap text-lg">{kcal === undefined ? "" : `${Math.round(kcal)} kcal`}</b>

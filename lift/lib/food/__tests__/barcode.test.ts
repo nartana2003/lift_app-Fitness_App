@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cleanBarcode, labelProblem, productFromOff, startGrams } from "../barcode";
+import { cleanBarcode, labelProblem, lastGrams, productFromOff, startGrams } from "../barcode";
+import type { MealIngredient } from "../../offline/db";
 import type { FoodFile } from "../types";
 
 describe("cleanBarcode", () => {
@@ -85,9 +86,28 @@ describe("productFromOff", () => {
 });
 
 describe("startGrams", () => {
-  it("starts at one serving, else 100 g", () => {
+  it("starts at one serving, else the amount logged last time, else 100 g", () => {
     expect(startGrams({ serving: 35 })).toBe(35);
+    expect(startGrams({ serving: 35 }, 70)).toBe(35);
+    expect(startGrams({ serving: null }, 7.6)).toBe(7.6);
     expect(startGrams({ serving: null })).toBe(100);
+  });
+});
+
+describe("lastGrams", () => {
+  const ate = (food_id: string, grams: number, serves?: number) => {
+    const ingredient: MealIngredient = { food_id, name: "Cookies", grams, unit: "g", amount: grams, rough: false, per100: {}, ...(serves ? { serves } : {}) };
+    return { ingredients: [ingredient] };
+  };
+
+  it("is one serve of the newest meal with the food", () => {
+    expect(lastGrams([ate("off:1", 100), ate("off:1", 7.6), ate("off:2", 40)], "off:1")).toBe(7.6);
+    expect(lastGrams([ate("off:1", 22.8, 3)], "off:1")).toBe(7.6);
+  });
+
+  it("is undefined when the food was never logged", () => {
+    expect(lastGrams([], "off:1")).toBeUndefined();
+    expect(lastGrams([ate("off:2", 40)], "off:1")).toBeUndefined();
   });
 });
 

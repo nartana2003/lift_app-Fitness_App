@@ -27,6 +27,19 @@ describe("lookupBarcode", () => {
     expect((await lookupBarcode("4006381333931")).ok).toBe(true);
   });
 
+  it("asks again for a kept product with no serving size, and keeps the copy when that fails", async () => {
+    const bare = { ...product("4006381333931"), serving: null };
+    localStorage.setItem("lift:barcodes", JSON.stringify({ "4006381333931": bare }));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    expect(await lookupBarcode("4006381333931")).toEqual({ ok: true, product: bare });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => answer("4006381333931")));
+    expect(await lookupBarcode("4006381333931")).toEqual({ ok: true, product: product("4006381333931") });
+    const again = vi.fn();
+    vi.stubGlobal("fetch", again);
+    expect((await lookupBarcode("4006381333931")).ok).toBe(true);
+    expect(again).not.toHaveBeenCalled();
+  });
+
   it("maps the server's answers to a reason", async () => {
     for (const [status, reason] of [[404, "not_found"], [429, "busy"], [502, "unavailable"]] as const) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status })));

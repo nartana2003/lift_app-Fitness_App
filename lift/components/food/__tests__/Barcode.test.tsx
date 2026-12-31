@@ -107,13 +107,32 @@ describe("Barcode", () => {
     await open();
     lookUp();
     await screen.findByRole("heading", { name: bar.name });
-    expect(screen.getByText("Sample Co, values per 100 g")).toBeInTheDocument();
+    expect(screen.getByText("Sample Co, no serving size listed, check the pack")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("100");
     fireEvent.change(screen.getByRole("textbox", { name: "Amount in grams" }), { target: { value: "0" } });
     expect(screen.getByRole("button", { name: "Log it" })).toBeDisabled();
     click("Less");
     expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("1");
     expect(screen.getByRole("button", { name: "Log it" })).toBeEnabled();
+  });
+
+  it("starts a rescan with no serving listed at the amount logged last time", async () => {
+    vi.stubGlobal("fetch", serve(200, { product: { ...bar, serving: null } }));
+    await open();
+    lookUp();
+    await screen.findByRole("heading", { name: bar.name });
+    fireEvent.change(screen.getByRole("textbox", { name: "Amount in grams" }), { target: { value: "7.6" } });
+    click("Log it");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Barcode" })).toBeNull());
+    await screen.findByRole("button", { name: new RegExp(bar.name) });
+    click("Log food");
+    click("Barcode");
+    await screen.findByRole("dialog", { name: "Barcode" });
+    lookUp();
+    await screen.findByRole("heading", { name: bar.name });
+    expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("7.6");
+    // 451 kcal per 100 g, 7.6 g.
+    expect(within(screen.getByRole("dialog", { name: "Barcode" })).getByText("34 kcal")).toBeInTheDocument();
   });
 
   it("says why a number gave no product", async () => {
