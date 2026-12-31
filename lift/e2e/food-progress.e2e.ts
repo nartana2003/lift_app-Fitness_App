@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Progress > Food: the 7-day calories, the nutrient list and choosing what to track.
+// Progress > Food: the 7-day calories, tapping a day and a nutrient, the nutrient list and choosing what to track.
 
 async function logTofu(page: Page) {
   await page.goto("/");
@@ -31,9 +31,16 @@ test("the Food sub-tab shows the week and saves what to track", async ({ page })
   await page.getByRole("button", { name: "Food", exact: true }).click();
   await expect(page).toHaveURL(/tab=food/);
   await expect(page.getByText("kcal a day")).toBeVisible();
-  await expect(page.getByRole("img", { name: /Calories a day for the last 7 days/ })).toBeVisible();
-  await page.getByRole("button", { name: "Protein" }).click();
-  await expect(page.getByRole("img", { name: /Protein a day/ })).toBeVisible();
+  const today = page.getByRole("group", { name: "Calories a day" }).getByRole("button", { name: /^Today so far, \d/ });
+  await today.click();
+  await expect(page.getByText("Tap the bar again for the average")).toBeVisible();
+  await today.click();
+  await expect(page.getByText("kcal a day")).toBeVisible();
+  await page.getByRole("button", { name: "Protein", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Protein a day" })).toBeVisible();
+  await page.getByRole("button", { name: "Sodium, details" }).click();
+  await expect(page.getByRole("dialog", { name: "Sodium" })).toContainText("of limit");
+  await page.getByRole("button", { name: "Close" }).click();
   // No sex or birth date in a fresh profile, so no daily targets yet.
   await expect(page.getByRole("link", { name: "Add your sex and birth date in Profile" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
