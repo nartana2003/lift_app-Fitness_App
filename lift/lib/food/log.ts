@@ -76,6 +76,24 @@ export async function mealsOn(date: string): Promise<MealRow[]> {
   return rows.filter((m) => !m.deleted_at).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
 }
 
+/**
+ * The id of the meal whose photo stands for this one: its own id, or for a saved food
+ * or a repeated photo meal without a photo, the latest earlier meal of the same name
+ * that has one. The photo is only shown, never copied. Works in useLiveQuery.
+ */
+export async function photoMealId(id: string): Promise<string> {
+  const meal = await db.meals.get(id);
+  if (!meal || meal.photo_path || (meal.source !== "saved" && meal.source !== "photo") || (await db.meal_photos.get(id))) return id;
+  const name = meal.name.trim().toLowerCase();
+  const here = new Set(await db.meal_photos.toCollection().primaryKeys());
+  const earlier = await db.meals
+    .where("date")
+    .belowOrEqual(meal.date)
+    .filter((m) => m.id !== id && !m.deleted_at && m.eaten_at <= meal.eaten_at && (!!m.photo_path || here.has(m.id)) && m.name.trim().toLowerCase() === name)
+    .toArray();
+  return earlier.reduce<MealRow | null>((last, m) => (last && last.eaten_at >= m.eaten_at ? last : m), null)?.id ?? id;
+}
+
 /** The meals of the days from `from` to `to` (YYYY-MM-DD, both counted), oldest first. */
 export async function mealsBetween(from: string, to: string): Promise<MealRow[]> {
   const rows = await db.meals.where("date").between(from, to, true, true).toArray();

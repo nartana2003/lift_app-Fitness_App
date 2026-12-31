@@ -105,13 +105,14 @@ test("logs offline once the app has loaded, to a past day too", async ({ page, c
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(1);
   await days.last().click();
   await expect(page.getByRole("button", { name: /Tofu lunch/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Food database" })).toBeVisible();
+  await expect(page.getByText("Nothing logged")).toBeVisible();
   await context.setOffline(false);
 });
 
 test("the food data credit is reachable, and the screens fit a desktop window", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openFood(page);
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByRole("button", { name: "Food database" }).click();
   await page.getByRole("button", { name: "About the food data" }).click();
   await expect(page.getByText(/Australian Food Composition Database/)).toBeVisible();

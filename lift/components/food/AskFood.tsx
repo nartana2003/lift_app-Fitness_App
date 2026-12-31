@@ -7,6 +7,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { dataUrlToBlob } from "@/lib/dataExport";
 import { shrinkPhoto } from "@/lib/exerciseMedia";
 import { findFoods, MAX_TEXT, type Found } from "@/lib/food/ask";
+import { photoMealId } from "@/lib/food/log";
 import { db } from "@/lib/offline/db";
 import { fetchMealPhoto } from "@/lib/offline/mealPhotoSync";
 import { appendSpoken, getRecognition, speechError, spokenText, type Recognition } from "@/lib/speech";
@@ -33,7 +34,7 @@ function PhotoInput({ className, onPhoto, children }: { className: string; onPho
 
 type Ways = { onSay: () => void; onPhoto: (file: File) => void; onScan: () => void; onSearch: () => void };
 
-export function LogTiles({ onSay, onPhoto, onScan, onSearch }: Ways) {
+function LogTiles({ onSay, onPhoto, onScan, onSearch }: Ways) {
   const tile = "card flex flex-col items-center gap-2 p-5 text-sm font-semibold";
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -125,10 +126,12 @@ export function LoggedThumb({ id, children }: { id: string; children: React.Reac
 }
 
 function useLoggedPhoto(id: string) {
-  const row = useLiveQuery(() => db.meal_photos.get(id), [id]);
+  // A saved food logged again shows the photo it was last logged with.
+  const from = useLiveQuery(() => photoMealId(id), [id]);
+  const row = useLiveQuery(async () => (from ? db.meal_photos.get(from) : undefined), [from]);
   useEffect(() => {
-    void fetchMealPhoto(id);
-  }, [id]);
+    if (from) void fetchMealPhoto(from);
+  }, [from]);
   return row?.blob;
 }
 

@@ -72,6 +72,7 @@ function ask(label: string, text: string) {
 }
 async function sayMeal(items: unknown[]) {
   answer(items);
+  click("Log food");
   click("Say it");
   ask("What did you eat?", "lunch");
   return screen.findByRole("dialog", { name: "Check and log" });
@@ -81,6 +82,7 @@ describe("leaving while the answer is on its way", () => {
   it("Back from the photo screen: the late answer opens nothing", async () => {
     await show();
     const send = slow();
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     await waitFor(() => expect(fetched).toHaveBeenCalled());
     click("Back");
@@ -91,6 +93,7 @@ describe("leaving while the answer is on its way", () => {
   it("Back from Say it: the late answer opens nothing", async () => {
     await show();
     const send = slow();
+    click("Log food");
     click("Say it");
     ask("What did you eat?", "dal");
     await waitFor(() => expect(fetched).toHaveBeenCalled());
@@ -117,6 +120,7 @@ describe("double taps", () => {
   it("Log it twice stores one meal with one photo", async () => {
     await show();
     answer([item("dal", "afcd:dal")]);
+    click("Log food");
     pick(screen.getByLabelText("Photo"));
     const check = await screen.findByRole("dialog", { name: "Check and log" });
     const log = within(check).getByRole("button", { name: "Log it" });
@@ -130,6 +134,7 @@ describe("double taps", () => {
   it("Enter twice asks once", async () => {
     await show();
     slow();
+    click("Log food");
     click("Say it");
     const box = screen.getByRole("textbox", { name: "What did you eat?" });
     fireEvent.change(box, { target: { value: "dal" } });

@@ -68,6 +68,7 @@ test("a logged meal: fix one food, then add its photo once", async ({ page }) =>
   const { dal } = await twoFoods(page);
   const answers = [[item("dal", dal)], [item("dal", null, { item: 0, grams: 300, rough: false })]];
   await page.route(ROUTE, (route) => route.fulfill({ json: { items: answers.shift() } }));
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByRole("button", { name: "Say it" }).click();
   await page.getByRole("textbox", { name: "What did you eat?" }).fill("dal");
   await page.getByRole("button", { name: "Send" }).click();
@@ -102,6 +103,7 @@ test("say it: typed words become a meal", async ({ page }) => {
   await openFood(page);
   const { dal, rice } = await twoFoods(page);
   await page.route(ROUTE, (route) => route.fulfill({ json: { items: [item("dal", dal), item("white rice", rice)] } }));
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByRole("button", { name: "Say it" }).click();
   await page.getByRole("textbox", { name: "What did you eat?" }).fill("dal and rice, one bowl");
   await page.getByRole("button", { name: "Send" }).click();
@@ -112,6 +114,7 @@ test("say it: typed words become a meal", async ({ page }) => {
 
 test("without an AI key or offline it says so, and search still works", async ({ page, context }) => {
   await openFood(page);
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByRole("button", { name: "Say it" }).click();
   await page.getByRole("textbox", { name: "What did you eat?" }).fill("dal");
   await page.getByRole("button", { name: "Send" }).click();

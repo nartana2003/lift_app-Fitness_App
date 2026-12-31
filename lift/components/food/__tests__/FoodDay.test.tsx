@@ -73,9 +73,12 @@ async function search(text: string) {
 }
 
 describe("Food day", () => {
-  it("shows the empty day with every way to log, and no targets without goals", async () => {
+  it("shows the empty day, with every way to log behind the plus button, and no targets without goals", async () => {
     show();
     expect(await screen.findByText("Log your first meal")).toBeInTheDocument();
+    expect(screen.getByText("Tap the plus button to add food.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Food database" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Log food" }));
     expect(screen.getByRole("button", { name: "Food database" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Say it" })).toBeInTheDocument();
     expect(screen.getByLabelText("Photo")).toHaveAttribute("accept", "image/*");
