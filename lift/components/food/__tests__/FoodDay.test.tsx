@@ -368,8 +368,14 @@ describe("Food day", () => {
     expect(screen.getByText("Protein left")).toBeInTheDocument();
     // Worked out from the calorie goal; no sex is set here, so fibre has no target, and tofu lists no sugar or sodium.
     for (const label of ["Carbs left", "Fat left", "Sodium", "Sugar", "Fibre"]) expect(screen.getByText(label)).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Calories left"));
-    expect(screen.getByText("Calories eaten")).toBeInTheDocument();
+    // A tap on any card switches them all; those without a target or a value stay as they are.
+    const card = (name: RegExp) => screen.getByRole("button", { name });
+    fireEvent.click(card(/Protein left/));
+    expect(card(/Calories eaten/)).toHaveTextContent("288 / 2,000");
+    expect(card(/Protein eaten/)).toHaveTextContent(/^\d+ \/ 120 g/);
+    for (const label of ["Sodium", "Sugar", "Fibre"]) expect(screen.getByText(label)).toBeInTheDocument();
+    fireEvent.click(card(/Calories eaten/));
+    expect(card(/Protein left/)).toBeInTheDocument();
     click("Vitamins and minerals");
     // 200 g of tofu (5.32 mg) and the 5 mg tablet; only the tracked one is listed.
     const vitamins = dialog("Vitamins and minerals");

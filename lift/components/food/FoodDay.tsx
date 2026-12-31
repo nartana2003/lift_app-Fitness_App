@@ -133,6 +133,9 @@ export function FoodDay() {
   const draftId = draft?.id;
   const hasPhoto = useLiveQuery(async () => !!draftId && !!((await db.meal_photos.get(draftId)) || (await db.meals.get(draftId))?.photo_path), [draftId]);
   const [vitamins, setVitamins] = useState(false);
+  /** The day's cards show what was eaten out of the goal instead of what is left: one tap switches them all. */
+  const [eaten, setEaten] = useState(false);
+  const switchCards = () => setEaten(!eaten);
   const [tab, setTab] = useState<SearchTab>("all");
   const [manual, setManual] = useState(false);
   const [dish, setDish] = useState<DishDraft | null>(null);
@@ -681,7 +684,7 @@ export function FoodDay() {
 
       {history !== undefined && (
         <div className="space-y-3">
-          <CaloriesCard total={shownTotal(totals, "kcal", foods)} goal={goals.kcal} note={missingNote(totals, "kcal")} />
+          <CaloriesCard total={shownTotal(totals, "kcal", foods)} goal={goals.kcal} note={missingNote(totals, "kcal")} eaten={eaten} onSwitch={switchCards} />
           {food?.loaded && date === today && <GoalSuggestion check={goalCheck} own={settings.kcal_goal !== null} today={today} onUse={(kcal_goal) => saveFoodSettings({ kcal_goal })} />}
 
           {meals.length === 0 ? (
@@ -709,7 +712,7 @@ export function FoodDay() {
                 right={vitaminsLink}
                 pages={[
                   ...[["protein", "carbs", "fat"] as const, ...threes(["fibre", "sugar", "sodium", ...tracked] as const)].map((page) =>
-                    page.map((k) => <RingCard key={k} totals={totals} k={k} foods={foods} target={dayTargets[k]} />),
+                    page.map((k) => <RingCard key={k} totals={totals} k={k} foods={foods} target={dayTargets[k]} eaten={eaten} onSwitch={switchCards} />),
                   ),
                 ]}
               />
@@ -766,23 +769,24 @@ export function FoodDay() {
   );
 }
 
-function CaloriesCard({ total, goal, note }: { total: number | undefined; goal: number | null; note: string }) {
-  const [showEaten, setShowEaten] = useState(false);
-  const left = goal && total !== undefined && !showEaten ? goal - total : null;
+function CaloriesCard({ total, goal, note, eaten, onSwitch }: { total: number | undefined; goal: number | null; note: string; eaten: boolean; onSwitch: () => void }) {
+  const left = goal && total !== undefined && !eaten ? goal - total : null;
   const value = left === null ? total : Math.abs(left);
   const label = left === null ? "Calories eaten" : left < 0 ? "Calories over" : "Calories left";
   const body = (
     <span className="min-w-0 flex-1">
-      <span className={`block font-bold ${value === undefined ? "text-2xl" : "text-4xl"}`}>{fmtValue("kcal", value)}</span>
+      <span className={`block font-bold ${value === undefined ? "text-2xl" : "text-4xl"}`}>
+        {fmtValue("kcal", value)}
+        {goal && left === null ? <span className="whitespace-nowrap text-base font-normal text-muted"> / {fmtValue("kcal", goal)}</span> : null}
+      </span>
       <span className="block text-sm text-muted">{label}</span>
-      {goal && left === null ? <span className="block text-xs text-muted">Goal {fmtNutrient("kcal", goal)}</span> : null}
       {note && <span className="block text-xs text-muted">{note}</span>}
     </span>
   );
   if (!goal) return <div className="card flex p-4">{body}</div>;
   const fraction = (total ?? 0) / goal;
   return (
-    <button type="button" className="card flex w-full items-center gap-3 p-4 text-left" onClick={() => setShowEaten(!showEaten)}>
+    <button type="button" className="card flex w-full items-center gap-3 p-4 text-left" onClick={onSwitch}>
       {body}
       <Ring fraction={fraction} size={88} stroke={8}>
         <span className="text-sm font-semibold">{Math.round(fraction * 100)}%</span>
