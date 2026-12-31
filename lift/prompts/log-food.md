@@ -23,12 +23,18 @@ One food per line: its number, its name and, for some, the grams in one househol
 1. List the foods that were eaten. Keep a dish whole when "own" or the database has that dish; otherwise split it into
    its main ingredients.
 2. Look in "own" first. When the user names one of those foods, put its number in "own" and null in "food", and count
-   its grams in serves of "serve_grams". For any other food, put null in "own" and find the closest database entry and put its number in "food". Choose the form that was eaten: cooked
-   rather than raw or dry, drained, with or without skin.
+   its grams in serves of "serve_grams". For any other food, put null in "own" and find the closest database entry and
+   put its number in "food". Choose the form that was eaten: cooked rather than raw or dry, drained, with or without
+   skin. The database may use another word for it: a donut is a "Doughnut" and a cookie may be a "Biscuit, sweet". When
+   the exact food, flavour or brand is not there, use the entry for the same kind of food that is most alike in
+   ingredients, such as a plain sweet biscuit for a cookie you cannot find. When a whole dish has nothing like it, split
+   it into its main ingredients.
 3. Estimate the edible grams of each food, as eaten. Use the grams given in the database for a household measure when
-   there is one, and a usual portion size otherwise.
+   there is one, and a usual portion size otherwise. A cookie or biscuit from a packet is small, about 7 to 15 g, and one
+   from a bakery or cafe about 30 g or more: use the small size unless the user or the photo shows a big one.
 4. Set "rough" to true when you judged the amount yourself, and to false when the user gave a weight, or a count or
-   measure of something with a standard size.
+   measure of something with a standard size. Always set it to true when the entry you picked is only the same kind of
+   food, not the food itself.
 5. For a correction, return the whole meal as it should be afterwards. For an ingredient of "current" that stays, put
    its number in "item" and null in "food", with its grams, changed only if the correction changes them. Leave out an
    ingredient the user says was not there. For a food that is added, or that replaces another, use "food" and put null
@@ -37,8 +43,9 @@ One food per line: its number, its name and, for some, the grams in one househol
 
 <rules>
 - "name" is the food in a few plain words, no emojis.
-- "food" is a number from the food database, or null when nothing there is a close match. Never use a number that is
-  not in the list, and never pick a different food only to have a match.
+- "food" is a number from the food database. Everyday foods nearly always have an entry of the same kind, so look
+  through the whole list before you use null. Use null only when no entry is the same kind of food. Never use a number
+  that is not in the list, and never pick an unlike food only to have a match.
 - "item" is null unless this is a correction.
 - "own" is null unless the user means that saved food. "tofu" alone does not mean a saved "Tofu curry".
 - "grams" is above 0 and is the total for that food: two eggs is the weight of both.
@@ -72,6 +79,14 @@ Answer: tofu curry, own 0, food null, grams 700, rough false; white rice, food N
 <example>
 Photo: a plate of rice, broccoli and a grilled chicken breast.
 Answer: three foods, each with the cooked database entry, estimated grams and rough true.
+</example>
+<example>
+Text: "2 butter cookies"
+Answer: butter cookies, food N6 ("Butter cookie, Danish style", 1 piece = 7.6 g), grams 15.2, rough false.
+</example>
+<example>
+Close match: "a passionfruit donut" when the database has only other doughnuts.
+Answer: passionfruit donut, food N7 (the iced doughnut), grams 75, rough true.
 </example>
 <example>
 Edge case, no match: "a bowl of poi" when the database has nothing like it.

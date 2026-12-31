@@ -75,6 +75,7 @@ describe("buildPrompt", () => {
     expect(buildPrompt(text).system).toEqual([{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]);
     expect(SYSTEM_PROMPT).toContain(`\n${DAL} Dal`);
     expect(SYSTEM_PROMPT).toMatch(/Rice, white, boiled[^\n]*\(1 cup = 158 g\)/);
+    expect(SYSTEM_PROMPT).toMatch(/\n\d+ Butter cookie, Danish style, from a packet \(1 piece = 7.6 g\)/);
     expect(SYSTEM_PROMPT).not.toMatch(/kcal|\{\{/);
     expect(JSON.stringify(LOG_FOOD_SCHEMA)).not.toMatch(/kcal|protein|calor/i);
   });

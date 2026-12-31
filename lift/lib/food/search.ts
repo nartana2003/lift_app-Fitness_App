@@ -21,6 +21,14 @@ const SAME_AS: readonly [RegExp, string][] = [
   [/\baubergines?\b/g, "eggplant"],
   [/\bshrimps?\b/g, "prawn"],
   [/\bgarbanzos?( beans?)?\b/g, "chickpea"],
+  [/\bdonuts?\b/g, "doughnut"],
+  [/\bbutter (cookie|biscuit)s?\b/g, "butter cookie"],
+  // The database's name for it is "Cookie, butter or sugar".
+  [/\bsugar (cookie|biscuit)s?\b/g, "butter sugar cookie"],
+  [/^(hot )?fries$/g, "french fries"],
+  [/\bmilkshakes?\b/g, "milk shake"],
+  [/\bketchup\b/g, "tomato sauce"],
+  [/\bmac (and|n) cheese\b/g, "macaroni cheese"],
   [/\bground (beef|lamb|pork|chicken|turkey)\b/g, "$1 mince"],
 ];
 
@@ -95,10 +103,10 @@ function nearly(a: string, b: string): boolean {
  * a name that starts with a query word, the plain food ("Rice, white") over a dish
  * ("Rice pilaf"), the form usually eaten, plain over
  * made up, common foods (those with a household measure), standard over reduced fat,
- * the words side by side, then the shorter name. A word found nowhere is taken as a
+ * the words side by side, Australian over American, then the shorter name. A word found nowhere is taken as a
  * typing mistake. An empty query finds nothing.
  */
-export function searchFoods<T extends { name: string; units?: Record<string, number> | null }>(foods: readonly T[], query: string): T[] {
+export function searchFoods<T extends { id?: string; name: string; units?: Record<string, number> | null }>(foods: readonly T[], query: string): T[] {
   const typed = wantedWords(query);
   if (typed.length === 0) return [];
   const named = foods.map((food) => ({ food, name: words(food.name) }));
@@ -128,6 +136,7 @@ export function searchFoods<T extends { name: string; units?: Record<string, num
         food.units ? 1 : 0,
         without(CHANGED, name) ? 1 : 0,
         name.join(" ").includes(phrase) ? 1 : 0,
+        food.id?.startsWith("usda:") ? 0 : 1,
         -food.name.length,
       ],
     });

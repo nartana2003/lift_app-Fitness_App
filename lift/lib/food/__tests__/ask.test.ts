@@ -10,8 +10,9 @@ const foods: Food[] = [
   { id: "afcd:rice", name: "Rice, white, boiled", per100: { kcal: 130 }, units: { cup: 158 } },
 ];
 const loadFoods = vi.hoisted(() => vi.fn());
+const freshFoods = vi.hoisted(() => vi.fn());
 const userFoods = vi.hoisted(() => vi.fn());
-vi.mock("../load", () => ({ loadFoods }));
+vi.mock("../load", () => ({ loadFoods, freshFoods }));
 vi.mock("../log", () => ({ userFoods }));
 const net = { onLine: true };
 vi.stubGlobal("navigator", net);
@@ -26,6 +27,7 @@ const rice: MealIngredient = { food_id: "afcd:rice", name: "Rice, white, boiled"
 beforeEach(() => {
   fetched.mockReset();
   loadFoods.mockReset().mockResolvedValue({ attribution: [], foods });
+  freshFoods.mockReset().mockResolvedValue(null);
   userFoods.mockReset().mockResolvedValue([]);
   net.onLine = true;
 });
@@ -108,6 +110,19 @@ describe("findFoods", () => {
     expect(fetched).not.toHaveBeenCalled();
     answer({ error: "invalid_request" }, 400);
     expect(await findFoods({ text: "x" }, [{ ...rice, name: "<b>rice" }])).toMatchObject({ noFood: false, message: MSG_REFUSED });
+  });
+
+  it("fetches the database again for a food this device's copy lacks, and only then", async () => {
+    const newer = { attribution: [], foods: [...foods, { id: "usda:cookie", name: "Cookie, butter or sugar", per100: { kcal: 480 } }] };
+    const cookie = () => answer({ items: [item({ name: "butter cookies", food_id: "usda:cookie", grams: 60 })] });
+    answer({ items: [item(), item({ name: "poi", food_id: null })] });
+    await findFoods({ text: "dal and poi" });
+    expect(freshFoods).not.toHaveBeenCalled();
+    freshFoods.mockResolvedValueOnce(newer);
+    cookie();
+    expect(await findFoods({ text: "2 butter cookies" })).toMatchObject({ ok: true, missing: [], ingredients: [{ name: "Cookie, butter or sugar", grams: 60 }] });
+    cookie();
+    expect(await findFoods({ text: "2 butter cookies" })).toMatchObject({ noFood: true, message: expect.stringContaining("butter cookies") });
   });
 
   it("sends a photo as its type and data", async () => {

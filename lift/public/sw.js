@@ -39,7 +39,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(req, SHELL));
     return;
   }
-  // Exercise catalogue and food database: stale-while-revalidate.
+  // Exercise catalogue and food database: stale-while-revalidate. "/foods.json?fresh"
+  // (lib/food/load.ts) wants the server's own copy.
+  if (url.pathname === "/foods.json" && url.search) return;
   if (url.pathname === "/exercises.json" || url.pathname === "/foods.json") {
     event.respondWith(staleWhileRevalidate(req, DATA));
     return;

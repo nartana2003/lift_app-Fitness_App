@@ -105,5 +105,30 @@ describe("searchFoods", () => {
     expect(first("tofu")).toContain("firm");
     expect(first("greek yoghurt")).toBe("Yoghurt, natural, regular fat (~3%)");
     expect(first("chiken")).toMatch(/^Chicken/);
+    expect(first("bread")).toMatch(/^Bread, mixed grain/);
+    expect(first("peanut butter")).toMatch(/^Peanut butter/);
+  });
+
+  it("finds everyday foods in the real database by the words people type", () => {
+    const { foods } = JSON.parse(readFileSync("public/foods.json", "utf8")) as FoodFile;
+    const first = (q: string) => searchFoods(foods, q)[0]?.name;
+    for (const q of ["donut", "Donuts", "doughnut"]) expect(first(q), q).toMatch(/^Doughnut/);
+    for (const q of ["butter cookies", "butter cookie", "butter biscuit", "danish butter cookies"]) expect(first(q), q).toMatch(/^Butter cookie, Danish style/);
+    expect(first("sugar cookies")).toBe("Cookie, butter or sugar");
+    expect(first("peanut butter cookies")).toBe("Cookie, peanut butter");
+    expect(first("biscuit")).toBe("Biscuit, sweet, plain");
+    expect(first("fries")).toMatch(/^Potato, french fries/);
+    expect(first("ketchup")).toMatch(/^Sauce,.*tomato/);
+    expect(first("mac and cheese")).toMatch(/^Macaroni & cheese/);
+    for (const q of ["cookies", "brownie", "waffles", "big mac", "cheeseburger", "hot dog", "pretzels", "candy", "granola bar", "milkshake", "hot chocolate", "nuggets", "cheesecake", "margarita"])
+      expect(first(q), q).toBeDefined();
+  });
+
+  it("puts the Australian food before an American one that fits as well", () => {
+    const foods = [
+      { id: "usda:1", name: "Bread, nut" },
+      { id: "afcd:1", name: "Bread, mixed grain" },
+    ];
+    expect(searchFoods(foods, "bread").map((f) => f.id)).toEqual(["afcd:1", "usda:1"]);
   });
 });

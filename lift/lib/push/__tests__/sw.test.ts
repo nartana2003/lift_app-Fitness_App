@@ -74,3 +74,13 @@ describe("data files while offline", () => {
     expect(await worker({ cached: [file] }).fire("fetch", { request })).toBe(file);
   });
 });
+
+describe("the food database", () => {
+  const get = (url: string) => worker({ cached: ["/foods.json"] }).fire("fetch", { request: { method: "GET", mode: "cors", url: ORIGIN + url, headers: new Headers() } });
+
+  it("comes from the kept copy, unless the app asks for the server's own", async () => {
+    expect(await get("/foods.json")).toBe("/foods.json");
+    // Not answered here, so the browser fetches it.
+    expect(await get("/foods.json?fresh")).toBeUndefined();
+  });
+});
