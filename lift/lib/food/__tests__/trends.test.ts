@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, MealRow } from "../../offline/db";
 import { dailyTargets } from "../targets";
-import { dailyAverage, HIGH_IN, intakeByDay, LOW, nearGoal, nutrientAverages, topSources, unlistedFoods } from "../trends";
+import { chartScale, countedDays, dailyAverage, HIGH_IN, intakeByDay, isNear, LOW, macroShares, nearGoal, nutrientAverage, nutrientAverages, topSources, unlistedFoods } from "../trends";
 import { VITAMINS_AND_MINERALS } from "../types";
 
 const ing = (name: string, grams: number, per100: MealIngredient["per100"]): MealIngredient => ({
@@ -145,7 +145,92 @@ describe("topSources", () => {
 });
 
 describe("HIGH_IN", () => {
-  it("has a list for every vitamin and mineral", () => {
-    expect(Object.keys(HIGH_IN).sort()).toEqual([...VITAMINS_AND_MINERALS].sort());
+  it("has a list for every vitamin and mineral, and for fibre, sugar and sodium", () => {
+    expect(Object.keys(HIGH_IN).sort()).toEqual([...VITAMINS_AND_MINERALS, "fibre", "sugar", "sodium"].sort());
+  });
+});
+
+describe("countedDays", () => {
+  it("leaves today out once another day has food", () => {
+    const out = intakeByDay(days, [meal(days[0], [tofu(100)]), meal(days[2], [tofu(100)])], none);
+    expect(countedDays(out, days[2]).map((d) => d.date)).toEqual(days.slice(0, 2));
+  });
+
+  it("keeps today while it is all there is", () => {
+    const out = intakeByDay(days, [meal(days[2], [tofu(100)])], none);
+    expect(countedDays(out, days[2])).toBe(out);
+  });
+});
+
+describe("isNear", () => {
+  it("is within 10% either side for calories, and at least 90% for the rest", () => {
+    expect([1799, 1800, 2200, 2201].map((v) => isNear("kcal", v, 2000))).toEqual([false, true, true, false]);
+    expect([89, 90, 300].map((v) => isNear("protein", v, 100))).toEqual([false, true, true]);
+  });
+});
+
+describe("nutrientAverage", () => {
+  const salted = (sodium?: number) => ing("Soup", 100, { kcal: 100, ...(sodium === undefined ? {} : { sodium, sugar: 4 }) });
+  const of = (key: "sodium" | "sugar", foods: MealIngredient[], target?: number) => {
+    const meals = [meal(days[0], foods)];
+    return nutrientAverage(intakeByDay(days, meals, none), meals, key, target);
+  };
+
+  it("has no target or fraction for sugar", () => {
+    expect(of("sugar", [salted(900)])).toMatchObject({ average: 4, target: undefined, fraction: 0, unsure: false });
+  });
+
+  it("stays unsure about a limit even when the listed foods come close to it", () => {
+    expect(of("sodium", [salted(1900), salted()], 2000)).toMatchObject({ average: 1900, unsure: true });
+    expect(of("sodium", [salted(1900)], 2000)).toMatchObject({ unsure: false });
+  });
+
+  it("is undefined when no food listed it", () => {
+    expect(of("sodium", [salted()], 2000)).toBeUndefined();
+  });
+});
+
+describe("macroShares", () => {
+  it("splits the calories 4, 4 and 9 a gram", () => {
+    const s = macroShares({ kcal: 340, protein: 20, carbs: 20, fat: 20 })!;
+    expect(s.protein).toBeCloseTo(80 / 340);
+    expect(s.fat).toBeCloseTo(180 / 340);
+    expect(s.other).toBe(0);
+  });
+
+  it("fills the bar when labels are only a little out, either way", () => {
+    for (const kcal of [310, 370]) {
+      const s = macroShares({ kcal, protein: 20, carbs: 20, fat: 20 })!;
+      expect(s.other).toBe(0);
+      expect(s.protein + s.carbs + s.fat).toBeCloseTo(1);
+    }
+  });
+
+  it("shows what the macros do not explain", () => {
+    expect(macroShares({ kcal: 200, protein: 25 })).toEqual({ protein: 0.5, carbs: 0, fat: 0, other: 0.5 });
+    expect(macroShares({ kcal: 200 })!.other).toBe(1);
+  });
+
+  it("is undefined with no calories", () => {
+    expect(macroShares({ protein: 5 })).toBeUndefined();
+    expect(macroShares({ kcal: 0 })).toBeUndefined();
+  });
+});
+
+describe("chartScale", () => {
+  it("leaves room over the goal and drops the number that would sit on it", () => {
+    const { top, ticks } = chartScale([328, 640], 2070);
+    expect(top).toBeGreaterThan(2070);
+    expect(ticks).toEqual([0, 1000]);
+  });
+
+  it("grows for a day over the goal", () => {
+    expect(chartScale([3000], 2070).top).toBeGreaterThan(3000);
+  });
+
+  it("uses round numbers at any size, with or without a goal", () => {
+    expect(chartScale([48, 71]).ticks).toEqual([0, 20, 40, 60]);
+    expect(chartScale([0.7], 1.2).ticks).toEqual([0, 0.5, 1]);
+    expect(chartScale([0, 0]).ticks[0]).toBe(0);
   });
 });
