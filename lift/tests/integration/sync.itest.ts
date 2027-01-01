@@ -111,8 +111,10 @@ describe("sync with a real database", () => {
     await db.workout_exercises.bulkPut(wes);
     await db.sets.bulkPut(sets);
     await pull();
-    expect((await db.sets.toArray()).map((s) => s.id)).toEqual([ids.set]);
-    expect((await db.workout_exercises.toArray()).map((e) => e.id)).toEqual([ids.we]);
+    // This workout's rows only: the pull also brings the workouts of the tests above.
+    expect(await db.workout_exercises.where("workout_id").equals(ids.workout).primaryKeys()).toEqual([ids.we]);
+    expect(await db.sets.where("workout_exercise_id").anyOf(wes.map((e) => e.id)).primaryKeys()).toEqual([ids.set]);
+    expect(await db.sets.bulkGet([extra, lone])).toEqual([undefined, undefined]);
     expect(await db.workouts.get(ids.workout)).toBeTruthy();
   });
 
