@@ -58,6 +58,26 @@ test("photo: no food, retake, check, fix, log, and the photo is kept", async ({ 
 
   await page.reload();
   await page.waitForLoadState("networkidle");
+  // The AI's first guess is kept as it was before the fix.
+  const meals = await page.evaluate(
+    () =>
+      new Promise<{ ingredients: { grams: number }[]; ai_guess?: { ingredients: { grams: number }[]; missing: { name: string }[] } }[]>((resolve, reject) => {
+        const open = indexedDB.open("lift");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const all = open.result.transaction("meals").objectStore("meals").getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            open.result.close();
+            resolve(all.result);
+          };
+        };
+      }),
+  );
+  expect(meals).toHaveLength(1);
+  expect(meals[0].ingredients.map((i) => i.grams)).toEqual([300]);
+  expect(meals[0].ai_guess?.ingredients.map((i) => i.grams)).toEqual([200, 200]);
+  expect(meals[0].ai_guess?.missing.map((m) => m.name)).toEqual(["poi"]);
   await expect(page.getByRole("button", { name: /^Dal/ }).locator("img")).toBeVisible();
   await page.getByRole("button", { name: /^Dal/ }).click();
   await expect(page.getByRole("dialog", { name: "Edit ingredient" }).getByRole("img", { name: "Your meal" })).toBeVisible();

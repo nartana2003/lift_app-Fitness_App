@@ -56,7 +56,7 @@ import { VITAMINS_AND_MINERALS, type NutrientKey } from "@/lib/food/types";
 import { dataUrlToBlob } from "@/lib/dataExport";
 import { shrinkPhoto } from "@/lib/exerciseMedia";
 import { useGoals } from "@/lib/goals";
-import { db, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
+import { db, type AiGuess, type MealIngredient, type MealRow, type MealSource, type UserFoodRow } from "@/lib/offline/db";
 import { syncMealPhotos } from "@/lib/offline/mealPhotoSync";
 import { useRestActive } from "@/lib/restTimer";
 import { useToday } from "@/lib/useToday";
@@ -225,14 +225,14 @@ export function FoodDay() {
   };
 
   /** Adds to the dish being built or the meal being checked, or starts one for the day on screen. */
-  const add = (ingredients: MealIngredient[], source: MealSource) => {
+  const add = (ingredients: MealIngredient[], source: MealSource, ai_guess?: AiGuess) => {
     setSearching(false);
     setEditor(null);
     setLogged(null);
     setManual(false);
     if (dish) return setDish({ ...dish, ingredients: [...dish.ingredients, ...ingredients] });
     if (draft) return setDraft(withIngredients(draft, [...draft.ingredients, ...ingredients]));
-    const next = withIngredients(newDraft(date, source), ingredients);
+    const next = withIngredients({ ...newDraft(date, source), ai_guess }, ingredients);
     setDraft(next);
     setOpened("");
     setError("");
@@ -244,7 +244,7 @@ export function FoodDay() {
     setSaying(false);
     setPhoto(blob);
     setMissing(found.missing);
-    add(found.ingredients, source);
+    add(found.ingredients, source, { ingredients: found.ingredients, missing: found.missing });
   };
 
   /** Those the user has not added by hand since. */
@@ -316,7 +316,7 @@ export function FoodDay() {
     }
   }
 
-  const stored = ({ id, date: day, eaten_at, name, serves, source, ingredients }: MealDraft) => ({ id, date: day, eaten_at, name, serves, source, ingredients });
+  const stored = ({ id, date: day, eaten_at, name, serves, source, ingredients, ai_guess }: MealDraft) => ({ id, date: day, eaten_at, name, serves, source, ingredients, ai_guess });
 
   /** A scanned product, as many grams as the user chose, logged at once. */
   const logProduct = (product: Product, grams: number) => {

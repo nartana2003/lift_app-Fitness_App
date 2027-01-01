@@ -25,6 +25,7 @@ import { normalizeTheme, THEME_LABELS, THEME_PREFS } from "@/lib/theme";
 import { cmToFtIn, dispNum, fromDisplay, ftInToCm } from "@/lib/units";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { nothingUnsent } from "@/lib/offline/owner";
+import { useCoachAccess } from "@/lib/useCoachAccess";
 
 const ICONS = {
   body: "M12 3.5a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zM7 9h10M9.5 9v4l-1 7.5M14.5 9v4l1 7.5",
@@ -33,6 +34,7 @@ const ICONS = {
   split: "M4 6h7M4 12h7M4 18h7M15 6h5M15 12h5M15 18h5",
   bell: "M6 16V11a6 6 0 1112 0v5l1.5 2h-15L6 16zM10 20.5a2 2 0 004 0",
   chat: "M4 5h16v11H9l-5 4V5zM8 9.5h8M8 12.5h5",
+  apple: "M12 8c-2-2-7-1.5-7 4 0 4.5 3 8.5 5 8.5 1 0 1.2-.5 2-.5s1 .5 2 .5c2 0 5-4 5-8.5 0-5.5-5-6-7-4zM12 8c0-2 1-4 3-4.5",
 } as const;
 
 const Icon = ({ d }: { d: string }) => (
@@ -43,6 +45,7 @@ const Icon = ({ d }: { d: string }) => (
 
 export default function ProfilePage() {
   const router = useRouter();
+  const foodAi = useCoachAccess();
   // Everything shown from this device, read in one live query so it all appears at once.
   const today = localDateKey(new Date());
   const local = useLiveQuery(() => loadProfileLocal(today), [today]);
@@ -353,6 +356,20 @@ export default function ProfilePage() {
           </label>
         </PrefGroup>
       </Collapsible>
+
+      {foodAi && (
+        <Collapsible grouped title="Food AI" icon={<Icon d={ICONS.apple} />} subtitle="What you correct">
+          <Link href="/profile/food-ai" className="flex min-h-[52px] items-center justify-between gap-3 rounded-xl border border-border px-3.5 py-2">
+            <span>
+              <span className="block text-sm font-semibold">Fixes</span>
+              <span className="block text-[11px] text-muted">What you correct most</span>
+            </span>
+            <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="m9 5 7 7-7 7" />
+            </svg>
+          </Link>
+        </Collapsible>
+      )}
 
       <Collapsible key={feedbackOpen ? "open" : "closed"} defaultOpen={feedbackOpen} grouped flag={newReply ? "new reply" : undefined} title="Feedback" icon={<Icon d={ICONS.chat} />} subtitle="Ideas, bugs or anything else">
         <FeedbackForm />
