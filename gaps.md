@@ -10,7 +10,7 @@ Found in the 22 December 2026 check. Items 1 to 4 were rechecked by reading the 
 
 ## Smaller
 
-4. **Two leftovers around backup.** The Photos tab still says "Cloud backup comes with the online setup", but photos already sync when signed in (`lift/components/progress/PhotosTab.tsx`). The backup file screen (`lift/components/DataBackup.tsx`) is built but not shown in Profile.
+4. **The Photos tab has an outdated line.** It still says "Cloud backup comes with the online setup", but photos already sync when signed in (`lift/components/progress/PhotosTab.tsx`).
 
 ## Not finished or not tested
 
