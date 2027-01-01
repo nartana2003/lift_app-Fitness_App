@@ -207,6 +207,12 @@ describe("FinishPhotos with save as routine", () => {
 // ---------- gallery viewer ----------
 
 describe("PhotosTab viewer", () => {
+  it("says photos are backed up when signed in", async () => {
+    render(<PhotosTab />);
+    expect(await screen.findByText("Your photos are backed up when you're signed in.")).toBeTruthy();
+    expect(screen.queryByText(/stay on this device for now/)).toBeNull();
+  });
+
   beforeEach(async () => {
     await db.photos.put(finishPhotoRow({ id: "p1", workoutId: "w1", pose: "front", blob: jpeg("f"), takenAt: "2026-10-01T09:00:00.000Z" }));
     await db.photos.put({ id: "g1", taken_at: "2026-10-02T09:00:00.000Z", pose: "back", blob: jpeg("b") });

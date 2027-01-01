@@ -779,7 +779,7 @@ export function PhotosTab() {
         </div>
       )}
       {photos.length > 0 && <MonthlyAnalysis photos={photos} unit={unit} />}
-      <p className="text-xs text-muted mt-4">Photos stay on this device for now. Cloud backup comes with the online setup.</p>
+      <p className="text-xs text-muted mt-4">Your photos are backed up when you&apos;re signed in.</p>
 
       {view && (
         <div className="fixed inset-0 z-[60] bg-black flex flex-col" onClick={() => setView(null)}>
