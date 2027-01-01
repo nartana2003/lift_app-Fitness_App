@@ -104,6 +104,8 @@ describe("the database rules", () => {
     ["ingredients that are not a list", { ingredients: { a: 1 } }],
     ["too many ingredients", { ingredients: Array(101).fill(tofu) }],
     ["too much data", { ingredients: [{ ...tofu, name: "x".repeat(300_000) }] }],
+    ["an AI guess that is not an object", { ai_guess: [tofu] }],
+    ["an AI guess with too much data", { ai_guess: { ingredients: [], missing: [{ name: "x".repeat(500_000), grams: 1 }] } }],
     ["a photo in another user's folder", { photo_path: `${randomUUID()}/a.jpg` }],
   ])("refuses a meal with %s", async (_n, o) => {
     expect((await alice.client.from("meals").insert(meal(o))).error?.code).toBe("23514");
@@ -159,6 +161,20 @@ describe("sync with a real database", () => {
     expect(await foodSettings()).toEqual(s);
   });
 
+  it("the AI's first guess reaches a second device, and an older client's edit keeps it", async () => {
+    const ai_guess = { ingredients: [{ ...tofu, grams: 150 }], missing: [{ name: "Poi", grams: 80 }] };
+    const m = await saveMeal({ date: "2026-12-24", eaten_at: NOON, name: "Lunch", serves: 1, source: "photo", ingredients: [tofu], ai_guess });
+    await goOnlineAndFlush();
+    expect(await deadLetters()).toEqual([]);
+    await Promise.all(db.tables.map((t) => t.clear()));
+    await pullFood();
+    expect(await mealsOn("2026-12-24")).toEqual([m]);
+    // An older client sends every column but this one.
+    const { ai_guess: _none, ...older } = m;
+    expect((await alice.client.from("meals").upsert({ ...older, name: "Edited", updated_at: "2099-01-01T00:00:00Z", user_id: alice.id })).error).toBeNull();
+    expect((await admin.from("meals").select("name, ai_guess").eq("id", m.id)).data).toEqual([{ name: "Edited", ai_guess }]);
+  });
+
   it("a delete reaches the other device, and an older copy sent later cannot bring the meal back", async () => {
     const m = await saveMeal({ date: "2026-12-24", eaten_at: NOON, name: "Lunch", serves: 1, source: "search", ingredients: [tofu] });
     await goOnlineAndFlush();
@@ -179,7 +195,7 @@ describe("sync with a real database", () => {
     const nutrients = Object.fromEntries(Object.keys(NUTRIENTS).map((k) => [k, 123456.78901234567]));
     const big = { food_id: wide(100), name: wide(200), grams: 12345.678901234567, unit: wide(40), amount: 12345.678901234567, rough: true, per100: nutrients };
     const ingredients = Array(100).fill(big);
-    await saveMeal({ date: "2026-12-24", eaten_at: NOON, name: wide(200), serves: 1, source: "photo", ingredients });
+    await saveMeal({ date: "2026-12-24", eaten_at: NOON, name: wide(200), serves: 1, source: "photo", ingredients, ai_guess: { ingredients, missing: Array(100).fill({ name: wide(200), grams: 12345.678901234567 }) } });
     await saveUserFood({ kind: "dish", name: wide(200), serves: 1, ingredients, per100: null, units: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`${wide(38)}${i}`, 12345.678901234567])) });
     await saveUserFood({ kind: "manual", name: "x", serves: null, ingredients: null, per100: nutrients, units: null });
     // The longest log: many past changes, still under the cap.

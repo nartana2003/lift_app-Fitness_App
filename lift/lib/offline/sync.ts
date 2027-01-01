@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, foodSettingsFromRemote, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mealFromRemote, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow, userFoodFromRemote } from "./remote";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, foodSettingsFromRemote, isMissingAiGuess, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mealFromRemote, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow, userFoodFromRemote } from "./remote";
 import { db, FOOD_SETTINGS_ID, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -63,7 +63,9 @@ import { reportFailure } from "../monitoring/report";
  * - The food log (meals, foods and food_settings, migration 0013) follows the
  *   same rules: later change wins, a deleted meal or food is a row with
  *   deleted_at set, and a server without 0013 leaves them queued without holding
- *   back anything. pullFood brings them down on its own, after the rest.
+ *   back anything. pullFood brings them down on its own, after the rest. A server
+ *   without meals.ai_guess (0015) leaves the meals queued from the first one that
+ *   has a guess, so the guess is never lost, and is still pulled from.
  */
 
 const now = () => new Date().toISOString();
@@ -517,7 +519,7 @@ async function flushOnce(): Promise<number> {
     const row = await guardForeignKeys(item.table, toRemoteRow(item.table, item.row, uid));
     const { error, status } = await send(supabase, item, row);
     if (error) {
-      if (isPerExercise(item.table) && isMissingTable(error, status)) {
+      if ((isPerExercise(item.table) && isMissingTable(error, status)) || (item.table === "meals" && isMissingAiGuess(error))) {
         skipped.add(item.table);
         continue;
       }
@@ -873,7 +875,9 @@ export const FOOD_BATCH = 100;
  * The meals or foods that are missing here or changed later on the server than
  * here. A food log grows by thousands of rows a year, so it is listed page by
  * page and only the rows that differ are downloaded. After a failed request it
- * returns what it has: rows merge one by one, so the next pull gets the rest.
+ * returns what it has: rows merge one by one, so the next pull gets the rest. A
+ * server without meals.ai_guess (migration 0015 not applied) still returns the
+ * rest of each meal; only that missing column falls back.
  */
 async function pullChanged(supabase: Client, table: "meals" | "foods", columns: string) {
   const ids: string[] = [];
@@ -889,9 +893,11 @@ async function pullChanged(supabase: Client, table: "meals" | "foods", columns: 
   const rows: Record<string, unknown>[] = [];
   for (let i = 0; i < ids.length; i += FOOD_BATCH) {
     const batch = ids.slice(i, i + FOOD_BATCH);
-    const got = await selectAll(supabase, table, columns, (q) => q.in("id", batch));
-    if (!got) break;
-    rows.push(...got);
+    const get = (c: string) => supabase.from(table).select(c).in("id", batch);
+    let { data, error } = await get(columns);
+    if (isMissingAiGuess(error)) ({ data, error } = await get(columns.replace(", ai_guess", "")));
+    if (error || !Array.isArray(data)) break;
+    rows.push(...(data as unknown as Record<string, unknown>[]));
   }
   return rows;
 }
@@ -922,7 +928,7 @@ export async function pullFood(): Promise<void> {
   }
 
   const [mealRows, foodRows] = await Promise.all([
-    pullChanged(supabase, "meals", "id, date, eaten_at, name, serves, source, photo_path, ingredients, updated_at, deleted_at"),
+    pullChanged(supabase, "meals", "id, date, eaten_at, name, serves, source, photo_path, ingredients, ai_guess, updated_at, deleted_at"),
     pullChanged(supabase, "foods", "id, kind, name, serves, ingredients, per100, units, updated_at, deleted_at"),
   ]);
   const meals = clean(mealRows, mealFromRemote) ?? [];
@@ -933,7 +939,9 @@ export async function pullFood(): Promise<void> {
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return;
     // Compared with the local rows as they are now: an edit made during the download still wins.
     const localMeals = await db.meals.bulkGet(meals.map((r) => r.id));
-    await db.meals.bulkPut(meals.filter((r, i) => isNewerRename(r, localMeals[i])));
+    // A guess the server does not have (yet) stays here.
+    const kept = meals.map((r, i) => (r.ai_guess || !localMeals[i]?.ai_guess ? r : { ...r, ai_guess: localMeals[i].ai_guess }));
+    await db.meals.bulkPut(kept.filter((r, i) => isNewerRename(r, localMeals[i])));
     const localFoods = await db.foods.bulkGet(foods.map((r) => r.id));
     await db.foods.bulkPut(foods.filter((r, i) => isNewerRename(r, localFoods[i])));
   });

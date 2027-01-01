@@ -150,6 +150,9 @@ export type MealIngredient = {
 /** How a meal was logged: from the food database, a saved food, typed in by hand, a sentence, a photo or a barcode. */
 export type MealSource = "search" | "saved" | "manual" | "text" | "photo" | "barcode";
 
+/** What the AI answered for a meal before the user changed anything. `missing`: foods that matched nothing. */
+export type AiGuess = { ingredients: MealIngredient[]; missing: { name: string; grams: number }[] };
+
 /**
  * A logged meal (lib/food/log.ts). `deleted_at` set means deleted: the row is kept so
  * the delete syncs and an older copy cannot return. `updated_at` is when it last
@@ -167,6 +170,8 @@ export type MealRow = {
   /** Storage path of its photo, or null. */
   photo_path: string | null;
   ingredients: MealIngredient[];
+  /** Left out when the meal was not logged from a photo or by words, or before this was kept. Edits never change it. */
+  ai_guess?: AiGuess;
   updated_at: string;
   deleted_at: string | null;
 };

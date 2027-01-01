@@ -1,5 +1,5 @@
 // What the Food screens work out from logged meals. Pure: no Dexie, no React.
-import type { MealIngredient, MealRow, MealSource, SupplementPeriod, UserFoodRow } from "../offline/db";
+import type { AiGuess, MealIngredient, MealRow, MealSource, SupplementPeriod, UserFoodRow } from "../offline/db";
 import { dayKey } from "../planner";
 import { dayTotal, gramsFor, mealTotal, nutrientsFor, type Totals } from "./maths";
 import { NUTRIENTS, type Food, type NutrientKey } from "./types";
@@ -15,6 +15,8 @@ export type MealDraft = {
   serves: number;
   source: MealSource;
   ingredients: MealIngredient[];
+  /** The AI's answer a new meal started from. A logged meal keeps its own (saveMeal). */
+  ai_guess?: AiGuess;
 };
 
 export const NUTRIENT_LABEL: Record<NutrientKey, string> = {

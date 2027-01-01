@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { FoodDay } from "@/components/food/FoodDay";
 import { MSG_NO_FOOD, MSG_UNAVAILABLE } from "@/lib/food/ask";
+import { duplicateOf, repeatDraft } from "@/lib/food/day";
 import { deleteMeal, photoMealId, saveMeal, type MealInput } from "@/lib/food/log";
 import type { FoodFile } from "@/lib/food/types";
 import { db } from "@/lib/offline/db";
@@ -189,6 +190,47 @@ describe("the photo of a saved food logged again", () => {
   });
 });
 
+describe("the AI's first guess", () => {
+  const guessed = { ingredients: [{ name: "Dal", grams: 200 }, { name: "Rice, white, boiled", grams: 200 }], missing: [] };
+
+  it("is stored as it was before Fix it, and a later edit leaves it alone", async () => {
+    await show();
+    answer([item("dal", "afcd:dal"), item("rice", "afcd:rice")]);
+    await say("dal and rice");
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Fix it");
+    answer([item("dal", null, { item: 0, grams: 300, rough: false })]);
+    fixWith("no rice, 300 g of dal");
+    await screen.findByRole("button", { name: /^Dal.*300 g/ });
+    click("Log it");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await stored())[0]).toMatchObject({ ingredients: [{ grams: 300 }], ai_guess: guessed });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Dal/ }));
+    fireEvent.change(await screen.findByLabelText("Amount per serve"), { target: { value: "250" } });
+    click("Save");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const [meal] = await stored();
+    expect(meal).toMatchObject({ ingredients: [{ grams: 250 }], ai_guess: guessed });
+    expect(meal.ai_guess!.ingredients).toHaveLength(2);
+  });
+
+  it("is not copied to a duplicate, which the AI did not guess again", async () => {
+    await show();
+    answer([item("dal", "afcd:dal")]);
+    await say("dal");
+    await screen.findByRole("dialog", { name: "Check and log" });
+    click("Log it");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const [meal] = await stored();
+    await saveMeal(duplicateOf(meal, meal.date, meal.date));
+    const all = await stored();
+    expect(all).toHaveLength(2);
+    expect(all.filter((m) => m.ai_guess).map((m) => m.id)).toEqual([meal.id]);
+    expect(repeatDraft(meal, meal.date)).not.toHaveProperty("ai_guess");
+  });
+});
+
 describe("photo", () => {
   it("shows no image when the photo address is not a blob address", async () => {
     URL.createObjectURL = vi.fn(() => "https://example.com/x.jpg");
@@ -216,6 +258,7 @@ describe("photo", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const [meal] = await stored();
     expect(meal).toMatchObject({ source: "photo", name: "Dal", photo_path: null, ingredients: [{ grams: 200, per100: { kcal: 100 } }] });
+    expect(meal.ai_guess).toEqual({ ingredients: meal.ingredients, missing: [{ name: "poi", grams: 200 }] });
     expect(await db.meal_photos.get(meal.id)).toBeDefined();
     expect(syncMealPhotos).toHaveBeenCalledTimes(1);
     const row = await screen.findByRole("button", { name: /^Dal/ });

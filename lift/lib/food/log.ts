@@ -14,7 +14,7 @@ import { dayKey } from "../planner";
 import type { GoalAnswer } from "./learn";
 import { VITAMINS_AND_MINERALS } from "./types";
 
-/** A meal to log, or with `id` the changed version of one. Leaving photo_path out keeps the photo it has. */
+/** A meal to log, or with `id` the changed version of one. Leaving photo_path or ai_guess out keeps the one it has. */
 export type MealInput = Omit<MealRow, "id" | "photo_path" | "updated_at" | "deleted_at"> & { id?: string; photo_path?: string | null };
 /** A food to add to the user's own, or with `id` the changed version of one. */
 export type UserFoodInput = Omit<UserFoodRow, "id" | "updated_at" | "deleted_at"> & { id?: string };
@@ -47,7 +47,8 @@ export async function saveMeal(input: MealInput, now = new Date(), photo?: Blob)
     const id = input.id ?? uuid();
     const prev = await db.meals.get(id);
     const photo_path = input.photo_path === undefined ? (prev?.photo_path ?? null) : input.photo_path;
-    const clean = mealFromRemote({ ...input, id, photo_path, updated_at: after(prev?.updated_at, now), deleted_at: null });
+    const ai_guess = input.ai_guess ?? prev?.ai_guess;
+    const clean = mealFromRemote({ ...input, id, photo_path, ai_guess, updated_at: after(prev?.updated_at, now), deleted_at: null });
     if (!clean) throw new Error("Not a usable meal");
     row = clean;
     await db.meals.put(row);
