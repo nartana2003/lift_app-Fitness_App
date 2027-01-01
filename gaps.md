@@ -15,4 +15,3 @@ Found in the 22 December 2026 check. Items 1 to 4 were rechecked by reading the 
 ## Not finished or not tested
 
 - **Coach is still in beta**, open only to invited accounts.
-- **Fix it on food** still needs a try with the real AI.

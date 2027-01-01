@@ -29,7 +29,9 @@ vi.mock("@/lib/profile", () => ({
 }));
 
 const today = dayKey(new Date());
-const known = { name: "Sam", email: "", phone: "", gender: "male", birth_date: "1996-01-01" };
+/** Always 30 years old, so the worked-out numbers do not change when the year does. */
+const BORN = `${new Date().getFullYear() - 30}-01-01`;
+const known = { name: "Sam", email: "", phone: "", gender: "male", birth_date: BORN };
 const blank = { name: "Sam", email: "", phone: "", gender: "", birth_date: "" };
 const tofu: MealIngredient = { food_id: "afcd:tofu", name: "Tofu, firm", grams: 200, unit: "g", amount: 200, rough: false, per100: FILE.foods[0].per100 };
 
@@ -75,7 +77,7 @@ describe("first-time setup", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2490"));
     expect(screen.getByRole("textbox", { name: "Protein a day" })).toHaveValue("112");
     expect(screen.queryByText("About you")).toBeNull();
-    expect(screen.getByText(/From your Lift details: 70 kg, 175 cm, male, born 1 Jan 1996/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`From your Lift details: 70 kg, 175 cm, male, born 1 Jan ${BORN.slice(0, 4)}`))).toBeInTheDocument();
     click("Active");
     expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2810");
     click("Start logging");
@@ -93,12 +95,12 @@ describe("first-time setup", () => {
     type("Weight", "70");
     type("Height", "175");
     fireEvent.change(screen.getByRole("combobox", { name: "Sex" }), { target: { value: "male" } });
-    fireEvent.change(screen.getByLabelText("Birth date"), { target: { value: "1996-01-01" } });
+    fireEvent.change(screen.getByLabelText("Birth date"), { target: { value: BORN } });
     expect(screen.getByRole("textbox", { name: "Calories a day" })).toHaveValue("2490");
     click("Start logging");
     await gone();
     expect((await db.measurements.toArray()).map((m) => [m.type, m.value]).sort()).toEqual([["body_weight", 70], ["height", 175]]);
-    expect(profile.save).toHaveBeenCalledWith({ ...blank, gender: "male", birth_date: "1996-01-01" }, blank);
+    expect(profile.save).toHaveBeenCalledWith({ ...blank, gender: "male", birth_date: BORN }, blank);
     expect(await settings()).toMatchObject({ activity: "light", kcal_goal: null, protein_goal: null });
   });
 
