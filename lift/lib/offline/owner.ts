@@ -110,7 +110,7 @@ export const ACCOUNT_META_PREFIXES = ["photo_analysis:", "evidence-picks:"] as c
  * it, not of an account (unit, week start, theme, reminder times, the gym's
  * equipment, picks per muscle, rest timers) and the owner key itself.
  */
-export const DEVICE_META_KEYS = ["settings", "reminders", "equipment", "today_picks_per_muscle", "default_rest_sec", "sync:owner"] as const;
+export const DEVICE_META_KEYS = ["settings", "reminders", "equipment", "today_picks_per_muscle", "default_rest_sec", "sync:owner", "outbox:workout_sends"] as const;
 export const DEVICE_META_PREFIXES = ["rest:"] as const;
 
 /**

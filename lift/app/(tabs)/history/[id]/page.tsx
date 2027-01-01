@@ -33,7 +33,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   const { unit } = useSettings();
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
-  // Sets added in this edit: they can be removed again, and the ones left blank go when it ends.
+  // Sets added in this edit: they are removed without asking, and the ones left blank go when it ends.
   const [added, setAdded] = useState<string[]>([]);
   const addedRef = useRef<string[]>([]);
   const [menu, setMenu] = useState(false);
@@ -87,6 +87,9 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   // Same count as each exercise card: working sets, or all sets if every one is a warm-up.
   const setCount = w.exercises.reduce((n, e) => n + (e.sets.filter((x) => !x.is_warmup).length || e.sets.length), 0);
 
+  // The last set has no remove button: Delete workout in the menu covers that.
+  const canRemove = editing && w.exercises.reduce((n, e) => n + e.sets.length, 0) > 1;
+
   const start = new Date(w.started_at);
   const dur = (Date.parse(w.ended_at!) - start.getTime()) / 1000;
   const muscles = new Map<string, number>();
@@ -132,6 +135,21 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     setPicking(false);
     const setIds = await addPastExercises(w!.id, exerciseIds);
     setAdded((cur) => [...cur, ...setIds]);
+  }
+
+  async function removeSet(s: SetRow, only: boolean) {
+    saveTyping();
+    const ok =
+      added.includes(s.id) ||
+      (await confirmDialog({
+        title: "Remove this set?",
+        body: only
+          ? "It is the only set of this exercise, so the exercise is removed too. Both are removed from your history for good."
+          : "It is removed from your history for good.",
+        confirmLabel: "Remove",
+        destructive: true,
+      }));
+    if (ok) await removePastSets([s.id]);
   }
 
   function finishEditing() {
@@ -271,8 +289,9 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                 {e.sets.map((s, i) => {
                   const gains = earned?.[i]?.filter((g) => shown(g.type)) ?? [];
                   // Flex with wrap: the badge is pushed right by ml-auto and drops to its own line when the row is too narrow.
+                  // The X sits in the right padding, beside the inputs (44px with the row's padding) even when the badge drops.
                   return (
-                    <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[34px] rounded-[10px] px-2 ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
+                    <li key={s.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[34px] rounded-[10px] ${canRemove ? "relative py-[5px] pl-2 pr-10" : "px-2"} ${i % 2 === 1 ? "bg-surface-2" : ""}`}>
                       <span className="w-6 shrink-0 text-sm font-semibold text-muted">{s.is_warmup ? "W" : i + 1}</span>
                       <div>
                         {asCardio(s) ? (
@@ -319,11 +338,11 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                           {badgeText(gains, unit)}
                         </p>
                       )}
-                      {editing && added.includes(s.id) && (
+                      {canRemove && (
                         <button
-                          className={`-mr-2 grid size-11 shrink-0 place-items-center text-muted ${gains.length > 0 ? "" : "ml-auto"}`}
-                          aria-label={`Remove set ${i + 1}`}
-                          onClick={() => void removePastSets([s.id])}
+                          className="absolute right-0 top-0 grid size-11 place-items-center text-muted"
+                          aria-label={`Remove set ${i + 1} of ${name}`}
+                          onClick={() => void removeSet(s, e.sets.length === 1)}
                         >
                           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
                             <path d="M6 6l12 12M18 6L6 18" />

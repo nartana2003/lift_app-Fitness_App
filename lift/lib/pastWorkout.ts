@@ -1,6 +1,6 @@
 "use client";
 
-// Adding missed sets and exercises to a finished workout (the history detail page's Edit).
+// Adding missed sets and exercises to a finished workout, and removing sets (the history detail page's Edit).
 import { db, uuid, type SetRow, type WorkoutExerciseRow } from "./offline/db";
 import { writeAndQueue } from "./offline/sync";
 
@@ -60,11 +60,19 @@ export async function addPastExercises(workoutId: string, exerciseIds: string[])
   return ids;
 }
 
-/** Removes the given sets, and any exercise left with none. With `blankOnly`, sets with something logged are kept. */
+/**
+ * Removes the given sets of one workout, and any exercise left with none. With `blankOnly`, sets with
+ * something logged are kept. The workout's last set always stays: deleting the workout is its own action.
+ */
 export async function removePastSets(setIds: string[], blankOnly = false): Promise<void> {
   if (!setIds.length) return;
   await writeAndQueue(TABLES, async () => {
     const gone = (await db.sets.bulkGet(setIds)).filter((s): s is SetRow => !!s && (!blankOnly || isBlank(s)));
+    const first = gone[0] && (await db.workout_exercises.get(gone[0].workout_exercise_id));
+    if (first) {
+      const weIds = await db.workout_exercises.where("workout_id").equals(first.workout_id).primaryKeys();
+      if ((await db.sets.where("workout_exercise_id").anyOf(weIds).count()) <= gone.length) gone.shift();
+    }
     await db.sets.bulkDelete(gone.map((s) => s.id));
     const empty: string[] = [];
     for (const weId of new Set(gone.map((s) => s.workout_exercise_id))) {

@@ -86,6 +86,36 @@ describe("removePastSets", () => {
     expect((await queue()).slice(-2)).toEqual([["sets", "delete", blank], ["workout_exercises", "delete", blankWe]]);
   });
 
+  it("removes a set saved earlier", async () => {
+    await removePastSets(["s1"]);
+    expect((await detail()).exercises[0].sets.map((s) => s.id)).toEqual(["s2"]);
+    expect(await queue()).toEqual([["sets", "delete", "s1"]]);
+  });
+
+  it("never removes the workout's last set, also with two quick taps", async () => {
+    await Promise.all([removePastSets(["s1"]), removePastSets(["s2"])]);
+    expect((await detail()).exercises[0].sets).toHaveLength(1);
+    expect(await queue()).toHaveLength(1);
+    await removePastSets([(await db.sets.toArray())[0].id]);
+    expect(await db.sets.count()).toBe(1);
+    expect(await db.workout_exercises.count()).toBe(1);
+  });
+
+  it("the blank clean-up keeps one set when nothing else is left", async () => {
+    const blanks = await addPastExercises("w1", ["curl", "row"]);
+    await removePastSets(["s1", "s2"]);
+    await removePastSets(blanks, true);
+    expect((await detail()).exercises.map((e) => [e.exercise_id, e.sets.length])).toEqual([["curl", 1]]);
+  });
+
+  it("does not count another workout's sets", async () => {
+    await db.workouts.put({ id: "w2", started_at: START, ended_at: END, notes: null, routine_id: null });
+    await db.workout_exercises.put({ id: "we9", workout_id: "w2", exercise_id: "bench", position: 0 });
+    await db.sets.put({ ...(await db.sets.get("s1"))!, id: "s9", workout_exercise_id: "we9" });
+    await removePastSets(["s9"]);
+    expect(await db.sets.get("s9")).toBeTruthy();
+  });
+
   it("ignores ids that are already gone", async () => {
     await removePastSets(["nope"]);
     await removePastSets([]);

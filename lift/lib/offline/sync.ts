@@ -17,7 +17,8 @@ import { reportFailure } from "../monitoring/report";
  *   The whole row is uploaded, so a device with a stale copy of a planned day can
  *   overwrite another device's change to it, its own reminder time included.
  * - Deletes: a delete made on this device is queued and sent. A delete made on
- *   another device removes local workouts in the pulled window (pull), but not
+ *   another device removes local workouts in the pulled window, and the
+ *   exercises and sets of the workouts that are in the response (pull), but not
  *   planned days, routines or measurements (pullTables is upsert only; there
  *   are no server tombstones). Custom exercises are the exception: a delete is
  *   sent as a soft delete (exercises.deleted_at, migration 0010, see send), so
@@ -283,6 +284,9 @@ async function deadLetter(items: OutboxItem[], error: { code?: unknown; message?
       });
     }
     await db.meta.put({ key: DEAD_LETTER_KEY, value: list.slice(-MAX_DEAD_LETTERS) });
+    // Letters pushed out by the cap: this device still has the only copy, so pull must keep those workouts.
+    const pushedOut = list.slice(0, -MAX_DEAD_LETTERS).filter((d) => d.op === "upsert" && WORKOUT_TABLES.includes(d.table));
+    if (pushedOut.length) await db.meta.put({ key: DISMISSED_KEY, value: [...(await dismissedRows()), ...pushedOut.map((d) => ({ table: d.table, op: d.op, row: idsOnly(d.row) }))] });
     await db.outbox.bulkDelete(items.map((i) => i.seq!));
   });
   // Table and code only: error.message and the row can hold the user's data.
@@ -444,8 +448,15 @@ const NEXT_TARGETS: SyncTable = "next_targets";
  */
 const unsentForPull = () => db.outbox.filter((i) => !isPerExercise(i.table)).count();
 
-/** Workout ids uploaded by flush, with the time, so a pull in flight never deletes them. */
-const sentWorkouts = new Map<string, string>();
+/**
+ * Workout, exercise and set writes (deletes too) the server has accepted from
+ * here, counted in meta so every open tab shares it. When it moves while a pull
+ * request is in flight, the response may predate one of them, so pull asks
+ * again instead of applying it.
+ */
+export const WORKOUT_SENDS_KEY = "outbox:workout_sends";
+const workoutSends = async () => Number((await db.meta.get(WORKOUT_SENDS_KEY))?.value) || 0;
+const WORKOUT_TABLES: readonly SyncTable[] = ["workouts", "workout_exercises", "sets"];
 
 /** planned_days / workouts pointing at a routine deleted on this device: send no link (FK). */
 async function guardForeignKeys(table: SyncTable, row: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -532,11 +543,11 @@ async function flushOnce(): Promise<number> {
       break;
     }
     attempts.delete(item.seq!);
-    if (item.table === "workouts" && item.op === "upsert" && typeof item.row.id === "string") {
-      sentWorkouts.set(item.row.id, now());
-      if (sentWorkouts.size > 500) sentWorkouts.delete(sentWorkouts.keys().next().value!);
-    }
-    await db.outbox.delete(item.seq!);
+    // Together, so a pull sees either the queued item or the new count.
+    await db.transaction("rw", db.outbox, db.meta, async () => {
+      if (WORKOUT_TABLES.includes(item.table)) await db.meta.put({ key: WORKOUT_SENDS_KEY, value: (await workoutSends()) + 1 });
+      await db.outbox.delete(item.seq!);
+    });
     // A delete reached the server: its own and its children's dead letters are moot.
     if (item.op === "delete") await dropDeadLettersFor([item]).catch(() => 0);
     sent++;
@@ -595,7 +606,7 @@ export function setFromRemote(s: SetRow): SetRow {
 }
 
 /** Pull the user's recent history from Supabase into the local store. */
-export async function pull(days = 365) {
+export async function pull(days = 365): Promise<void> {
   if (!supabaseConfigured || !navigator.onLine) return;
   await flush(); // never overwrite unsent local edits
   if ((await unsentForPull()) > 0) return;
@@ -607,6 +618,7 @@ export async function pull(days = 365) {
   const since = new Date(Date.now() - days * 864e5).toISOString();
   // Workouts started after this moment cannot be in the response: never delete them.
   const fetchStart = now();
+  const sendsAtStart = await workoutSends();
   const fetchWorkouts = (setColumns: string) =>
     supabase
       .from("workouts")
@@ -638,21 +650,31 @@ export async function pull(days = 365) {
     if ((await unsentForPull()) > 0) return false;
     // Another account took the device over while the request was in flight.
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return false;
+    // Something was uploaded meanwhile: the response may lack a new row or still hold a deleted one.
+    if ((await workoutSends()) !== sendsAtStart) return "again";
     const local = await db.workouts.where("started_at").aboveOrEqual(since).toArray();
     const remote = new Set(ws.map((w) => w.id));
     // Never delete: workouts the server rejected (dead letters: the only copy is
-    // here), and workouts finished or uploaded while the request was in flight.
+    // here), and workouts finished while the request was in flight.
     const keep = await deadLetterWorkoutIds();
-    const sentDuringFetch = (id: string) => (sentWorkouts.get(id) ?? "") >= fetchStart;
     const removed = local
-      .filter((w) => !remote.has(w.id) && !keep.has(w.id) && !sentDuringFetch(w.id) && (w.ended_at ?? w.started_at) <= fetchStart)
+      .filter((w) => !remote.has(w.id) && !keep.has(w.id) && (w.ended_at ?? w.started_at) <= fetchStart)
       .map((w) => w.id);
     if (removed.length) await deleteWorkoutsLocal(removed);
+    // Exercises and sets removed on another device, in the workouts the server sent.
+    const pulledIds = ws.map((w) => w.id).filter((id) => !keep.has(id));
+    const localWes = (await db.workout_exercises.where("workout_id").anyOf(pulledIds).primaryKeys()) as string[];
+    const localSets = (await db.sets.where("workout_exercise_id").anyOf(localWes).primaryKeys()) as string[];
+    const remoteWes = new Set(wes.map((we) => we.id));
+    const remoteSets = new Set(ss.map((s) => s.id));
+    await db.workout_exercises.bulkDelete(localWes.filter((id) => !remoteWes.has(id)));
+    await db.sets.bulkDelete(localSets.filter((id) => !remoteSets.has(id)));
     await db.workouts.bulkPut(ws);
     await db.workout_exercises.bulkPut(wes);
     await db.sets.bulkPut(ss);
     return true;
   });
+  if (applied === "again") return pull(days);
   if (!applied) return;
   await db.meta.put({ key: "lastPull", value: now() });
   // This device is now up to date with the server: work that must not run on a stale copy may start.

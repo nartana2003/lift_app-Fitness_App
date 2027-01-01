@@ -51,6 +51,8 @@ async function startEdit(page: Page) {
 type Box = { x: number; y: number; width: number; height: number };
 // The row padding is px-2 (8px).
 const PAD = 8;
+// In Edit the right padding holds the remove button (pr-10).
+const EDIT_PAD = 40;
 
 // True when the two boxes share a horizontal band (same visual line).
 function sameLine(a: { y: number; height: number }, b: { y: number; height: number }) {
@@ -108,7 +110,7 @@ for (const [label, viewport] of [
         expect(be.y).toBeGreaterThanOrEqual(reps.y + reps.height);
       }
       expect(be.height).toBeLessThan(26);
-      expect(Math.abs(re.x + re.width - PAD - (be.x + be.width))).toBeLessThanOrEqual(1);
+      expect(Math.abs(re.x + re.width - EDIT_PAD - (be.x + be.width))).toBeLessThanOrEqual(1);
       await page.locator("header").getByRole("button", { name: "Done" }).click();
       await expect(card.getByRole("textbox")).toHaveCount(0);
     });
@@ -142,7 +144,7 @@ test.describe("record badges with long weights at 390px", () => {
         expect(r.x, `${mode}: row inside card`).toBeGreaterThanOrEqual(c.x);
         expect(r.x + r.width, `${mode}: row inside card`).toBeLessThanOrEqual(c.x + c.width);
         expect(b.height, `${mode}: badge on one line`).toBeLessThan(26);
-        expect(Math.abs(r.x + r.width - PAD - (b.x + b.width)), `${mode}: badge flush right`).toBeLessThanOrEqual(1);
+        expect(Math.abs(r.x + r.width - (mode === "edit" ? EDIT_PAD : PAD) - (b.x + b.width)), `${mode}: badge flush right`).toBeLessThanOrEqual(1);
         rights.push(b.x + b.width);
         // The weight and reps (text or inputs) never overlap the badge.
         const left = await box(mode === "edit" ? rows[i].getByRole("textbox").last() : rows[i].getByText(/kg ×/));

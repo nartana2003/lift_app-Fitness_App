@@ -2,6 +2,7 @@
 import { Suspense } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { db } from "@/lib/offline/db";
 import WorkoutDetailPage from "@/app/(tabs)/history/[id]/page";
 
@@ -38,6 +39,7 @@ async function openEdit() {
     view = render(
       <Suspense fallback={null}>
         <WorkoutDetailPage params={Promise.resolve({ id: "w1" })} />
+        <ConfirmDialogHost />
       </Suspense>,
     );
   });
@@ -69,13 +71,64 @@ describe("workout detail: add missed sets and exercises", () => {
     expect(await db.sets.count()).toBe(2);
   });
 
-  it("only a set added in this edit can be removed", async () => {
+  it("removes a set added in this edit without asking; the last set has no remove button", async () => {
     await openEdit();
     expect(screen.queryByRole("button", { name: /Remove set/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add set to bench" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Remove set 2" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove set 2 of bench" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /Remove set/ })).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect((await db.sets.toArray()).map((s) => s.id)).toEqual(["s1"]);
+  });
+
+  it("asks before removing a set saved earlier: Cancel keeps it, Remove deletes it and a typed value does not bring it back", async () => {
+    await db.sets.put({ ...(await db.sets.get("s1"))!, id: "s2", set_no: 2, reps: 6 });
+    await openEdit();
+    expect(screen.getAllByRole("button", { name: /^Remove set/ })).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove set 2 of bench" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove this set?" });
+    expect(dialog.textContent).toContain("removed from your history for good");
+    expect(dialog.textContent).not.toContain("exercise");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await db.sets.count()).toBe(2);
+
+    const reps = screen.getByRole("textbox", { name: "Reps, set 2" });
+    act(() => reps.focus());
+    fireEvent.change(reps, { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove set 2 of bench" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Reps, set 2" })).toBeNull());
+    expect((await db.sets.toArray()).map((s) => s.id)).toEqual(["s1"]);
+    expect((await db.outbox.orderBy("seq").last())).toMatchObject({ table: "sets", op: "delete", row: { id: "s2" } });
+    expect(screen.queryByRole("button", { name: /Remove set/ })).toBeNull();
+  });
+
+  it("a late save of a set that is already gone does not bring it back", async () => {
+    await db.sets.put({ ...(await db.sets.get("s1"))!, id: "s2", set_no: 2 });
+    await openEdit();
+    const reps = screen.getByRole("textbox", { name: "Reps, set 2" });
+    fireEvent.change(reps, { target: { value: "9" } });
+    const gone = db.sets.delete("s2");
+    fireEvent.blur(reps);
+    await gone;
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Reps, set 2" })).toBeNull());
+    expect((await db.sets.toArray()).map((s) => s.id)).toEqual(["s1"]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  it("says the exercise goes too when its only set is removed", async () => {
+    await db.workout_exercises.put({ id: "we2", workout_id: "w1", exercise_id: "row", position: 1 });
+    await db.sets.put({ ...(await db.sets.get("s1"))!, id: "s2", workout_exercise_id: "we2" });
+    await openEdit();
+    const card = screen.getByRole("region", { name: "row" });
+    fireEvent.click(within(card).getByRole("button", { name: "Remove set 1 of row" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("the exercise is removed too");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "row" })).toBeNull());
+    expect((await db.workout_exercises.toArray()).map((e) => e.id)).toEqual(["we1"]);
   });
 
   it("adds an exercise with a blank set to fill in", async () => {
