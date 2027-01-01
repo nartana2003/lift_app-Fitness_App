@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmDialogHost } from "@/components/ConfirmDialog";
 import { FoodDay } from "@/components/food/FoodDay";
 import { lastDays } from "@/lib/food/day";
@@ -308,6 +308,8 @@ describe("Food day", () => {
     }
     expect(new Set(meals.map((m) => m.id)).size).toBe(3);
     expect(meals.some((m) => m.id === meal.id)).toBe(true);
+    // Close the screen first: a photo that loads late must still get the fake address.
+    cleanup();
     url.mockRestore();
   });
 
