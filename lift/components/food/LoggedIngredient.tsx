@@ -7,7 +7,7 @@ import { describeAmount, ingredientOf, round2, typedNumber, type PickedFood } fr
 import { GRAMS_PER_OZ, nutrientsFor, sumNutrients } from "@/lib/food/maths";
 import type { NutrientKey, VitaminOrMineral } from "@/lib/food/types";
 import type { MealIngredient } from "@/lib/offline/db";
-import { Icon, NutrientCard, roundButton, Screen, SwipePages, threes } from "./parts";
+import { DaySheet, Icon, NutrientCard, roundButton, Screen, SwipePages, threes } from "./parts";
 
 const UNIT_LABEL: Record<string, string> = { g: "g", oz: "Oz", cup: "Cup", piece: "Piece", tbsp: "Tbsp", tsp: "Tsp", slice: "Slice", bowl: "Bowl", serve: "Serve" };
 const MAX_SERVES = 100;
@@ -66,7 +66,6 @@ export function LoggedIngredient({
   const [retyped, setRetyped] = useState(false);
   const [menu, setMenu] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [day, setDay] = useState(today);
 
   /** The open menu or sheet. Focus moves into it, and back to the dots when it closes. */
   const panel = useRef<HTMLDivElement>(null);
@@ -249,7 +248,6 @@ export function LoggedIngredient({
               disabled={!ok}
               onClick={() => {
                 setMenu(false);
-                setDay(today);
                 setCopying(true);
               }}
             >
@@ -275,32 +273,19 @@ export function LoggedIngredient({
       )}
 
       {copying && (
-        <div role="dialog" aria-modal="true" aria-label="Copy to day" className="fixed inset-0 z-[60] flex items-end bg-black/40" onClick={() => setCopying(false)}>
-          <div ref={panel} className="pb-safe mx-auto w-full max-w-lg space-y-3 rounded-t-2xl bg-bg px-4 pt-4" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-bold">Copy to day</h2>
-              <button type="button" aria-label="Close" className={roundButton} onClick={() => setCopying(false)}>
-                <Icon name="close" />
-              </button>
-            </div>
-            <label className="block">
-              <span className="mb-1 block text-xs text-muted">Day</span>
-              <input type="date" max={today} className="field min-w-0 appearance-none" value={day} onChange={(e) => setDay(e.target.value)} />
-            </label>
-            <button
-              type="button"
-              className="btn-primary w-full"
-              disabled={busy || !ok || !day || day > today}
-              onClick={() => {
-                if (!ok) return;
-                setCopying(false);
-                onCopy(made, day);
-              }}
-            >
-              Copy
-            </button>
-          </div>
-        </div>
+        <DaySheet
+          title="Copy to day"
+          action="Copy"
+          panel={panel}
+          today={today}
+          disabled={busy || !ok}
+          onClose={() => setCopying(false)}
+          onPick={(day) => {
+            if (!ok) return;
+            setCopying(false);
+            onCopy(made, day);
+          }}
+        />
       )}
     </>
   );

@@ -25,6 +25,7 @@ const PATHS = {
     </g>
   ),
   calendar: <path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" />,
+  copy: <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
   trash: <path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13" />,
   bookmark: <path d="M7 4h10v16l-5-3.5L7 20Z" />,
   camera: (
@@ -277,4 +278,45 @@ export function threes<T>(list: readonly T[]): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += 3) out.push(list.slice(i, i + 3));
   return out;
+}
+
+/** Picks the day a food or a meal is copied to, starting on today. */
+export function DaySheet({
+  title,
+  action,
+  panel,
+  today,
+  disabled,
+  onClose,
+  onPick,
+}: {
+  title: string;
+  /** What the button says. */
+  action: string;
+  panel: React.Ref<HTMLDivElement>;
+  today: string;
+  disabled: boolean;
+  onClose: () => void;
+  onPick: (date: string) => void;
+}) {
+  const [day, setDay] = useState(today);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex items-end bg-black/40" onClick={onClose}>
+      <div ref={panel} className="pb-safe mx-auto w-full max-w-lg space-y-3 rounded-t-2xl bg-bg px-4 pt-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold">{title}</h2>
+          <button type="button" aria-label="Close" className={roundButton} onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs text-muted">Day</span>
+          <input type="date" max={today} className="field min-w-0 appearance-none" value={day} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <button type="button" className="btn-primary w-full" disabled={disabled || !day || day > today} onClick={() => onPick(day)}>
+          {action}
+        </button>
+      </div>
+    </div>
+  );
 }

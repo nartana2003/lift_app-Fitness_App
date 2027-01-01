@@ -2,7 +2,7 @@
 
 // The Food tab: the day view, and the screens opened over it (database, ingredient,
 // check and log, photo, say it, manual add, dish, goal, supplements, vitamins). No meal is stored until
-// a button says so: Log it, Save, Delete, Copy, Add photo, Save and log or a saved food's plus.
+// a button says so: Log it, Save, Delete, Copy, Duplicate, Add photo, Save and log or a saved food's plus.
 import { useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -10,6 +10,7 @@ import { confirmDialog } from "@/components/ConfirmDialog";
 import { findFoods, type Found } from "@/lib/food/ask";
 import {
   dayTotals,
+  duplicateOf,
   eatenAt,
   editableFood,
   editDraft,
@@ -42,6 +43,7 @@ import {
   foodSettings,
   foodSettingsLoaded,
   mealsBetween,
+  photoMealId,
   saveFoodSettings,
   saveMeal,
   saveUserFood,
@@ -67,6 +69,7 @@ import { GoalScreen, useBody } from "./GoalScreen";
 import { IngredientEditor } from "./IngredientEditor";
 import { LoggedIngredient } from "./LoggedIngredient";
 import { ManualAdd } from "./ManualAdd";
+import { MealMenu } from "./MealMenu";
 import { NewDish, type DishDraft } from "./NewDish";
 import { Icon, missingNote, NutrientRing, Ring, RingCard, Screen, shownTotal, SwipePages, threes } from "./parts";
 import { Supplements } from "./Supplements";
@@ -198,6 +201,7 @@ export function FoodDay() {
     setDish(null);
     setPhoto(null);
     setMissing([]);
+    setStatus("");
     setError("");
   };
 
@@ -405,15 +409,38 @@ export function FoodDay() {
     );
   };
 
+  const copiedTo = (day: string) =>
+    day === today ? "Copied to today." : `Copied to ${new Date(`${day}T12:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}.`;
+
   /** This food alone, as a meal of its own on `day`, at the same time of day. */
   const copyTo = (made: MealIngredient, day: string) => {
     setStatus("");
     return write(
       () => saveMeal({ date: day, eaten_at: eatenAt(day, new Date(draft!.eaten_at)), name: made.name, serves: 1, source: draft!.source, ingredients: [made] }),
-      () => setStatus(day === today ? "Copied to today." : `Copied to ${new Date(`${day}T12:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}.`),
+      () => setStatus(copiedTo(day)),
       "Could not copy this food. Try again.",
     );
   };
+
+  /** The whole meal as a new one on `day`, with the photo its card shows. */
+  const duplicate = (meal: MealRow, day: string) => {
+    setStatus("");
+    return write(
+      async () => {
+        const photo = await db.meal_photos.get(await photoMealId(meal.id));
+        await saveMeal(duplicateOf(meal, day, today), new Date(), photo?.blob);
+        if (photo) void syncMealPhotos();
+      },
+      () => setStatus(copiedTo(day)),
+      "Could not duplicate this meal. Try again.",
+    );
+  };
+
+  async function removeMeal(meal: MealRow) {
+    setStatus("");
+    if (!(await confirmDialog({ title: "Delete this meal?", body: meal.name, confirmLabel: "Delete", destructive: true }))) return;
+    write(() => deleteMeal(meal.id), () => {}, "Could not delete this meal. Try again.");
+  }
 
   /** Fix it on one food. It stays unsaved; more than one food in the answer goes back to the meal. */
   async function fixOne(text: string, signal: AbortSignal): Promise<string | null> {
@@ -569,7 +596,10 @@ export function FoodDay() {
       file={file}
       onRetry={retry}
       recent={recentMeals(history ?? [])}
-      onBack={() => setSearching(false)}
+      onBack={() => {
+        setError("");
+        setSearching(false);
+      }}
       onFood={(f) => setEditor({ index: null, food: f, start: f.units?.serve && own.some((o) => o.id === f.id) ? { amount: 1, unit: "serve" } : { amount: 100, unit: "g" } })}
       onDish={pickDish}
       error={error}
@@ -622,7 +652,10 @@ export function FoodDay() {
         setScanning(false);
         setShot(file);
       }}
-      onBack={() => setScanning(false)}
+      onBack={() => {
+        setError("");
+        setScanning(false);
+      }}
     />
   ) : shot ? (
     <PhotoScreen file={shot} onRetake={setShot} onFound={(found, blob) => check(found, "photo", blob)} onSay={openSay} onSearch={openSearch} onBack={() => setShot(null)} />
@@ -667,7 +700,11 @@ export function FoodDay() {
               aria-pressed={on}
               aria-label={d.toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" })}
               className={`flex w-[calc(100%/7)] min-w-11 shrink-0 snap-start flex-col items-center gap-1 rounded-2xl py-1.5 ${on ? "bg-surface-2" : ""}`}
-              onClick={() => setPicked(day === today ? null : day)}
+              onClick={() => {
+                setPicked(day === today ? null : day);
+                setStatus("");
+                setError("");
+              }}
             >
               <span className="text-xs text-muted">{d.toLocaleDateString("en-AU", d.getDate() === 1 ? { month: "short" } : { weekday: "short" })}</span>
               {goals.kcal ? (
@@ -717,12 +754,22 @@ export function FoodDay() {
                 ]}
               />
               <h2 className="font-bold">Logged</h2>
+              {!overlay && status && (
+                <p role="status" className="text-sm text-muted">
+                  {status}
+                </p>
+              )}
+              {!overlay && error && (
+                <p role="alert" className="text-sm text-bad">
+                  {error}
+                </p>
+              )}
               <ul className="space-y-3">
                 {meals.map((m) => {
                   const t = mealTotals(m).total;
                   return (
-                    <li key={m.id}>
-                      <button type="button" className="flex min-h-25 w-full overflow-hidden rounded-2xl border border-border text-left" onClick={() => openMeal(m)}>
+                    <li key={m.id} className="flex min-h-25 overflow-hidden rounded-2xl border border-border">
+                      <button type="button" className="flex min-w-0 flex-1 text-left" onClick={() => openMeal(m)}>
                         {/* The photo fills the side however tall a long name makes the card. */}
                         <span className="relative w-25 shrink-0 bg-surface-2">
                           <span className="absolute inset-0 grid place-items-center">
@@ -731,15 +778,16 @@ export function FoodDay() {
                             </LoggedThumb>
                           </span>
                         </span>
-                        <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-3 py-3">
+                        <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 py-3 pl-3">
                           <span className="flex items-baseline justify-between gap-2">
-                            <span className="min-w-0 break-words text-sm font-semibold">{m.name}</span>
+                            <span id={`meal-${m.id}`} className="min-w-0 break-words text-sm font-semibold">{m.name}</span>
                             <span className="shrink-0 text-xs text-muted">{new Date(m.eaten_at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" })}</span>
                           </span>
                           <span className="text-sm font-semibold">{t.kcal === undefined ? "Calories not listed" : fmtNutrient("kcal", t.kcal)}</span>
                           <span className="text-xs text-muted">{t.protein === undefined ? "Protein not listed" : `${fmtNutrient("protein", t.protein)} protein`}</span>
                         </span>
                       </button>
+                      <MealMenu nameId={`meal-${m.id}`} today={today} busy={busy} onDuplicate={(day) => duplicate(m, day)} onDelete={() => removeMeal(m)} />
                     </li>
                   );
                 })}

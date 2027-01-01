@@ -96,6 +96,41 @@ test("log a searched food, edit it, copy it and delete it", async ({ page }) => 
   await expect(renamed).toHaveCount(1);
 });
 
+test("duplicate a meal from its card, to today and to another day, then delete one", async ({ page }) => {
+  await openFood(page);
+  await logTofu(page);
+  const cards = page.getByRole("button", { name: /Tofu lunch/ });
+  const dots = page.getByRole("button", { name: "Meal options" });
+  const sheet = page.getByRole("dialog", { name: "Duplicate meal" });
+
+  await dots.click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await sheet.getByRole("button", { name: "Duplicate" }).click();
+  await expect(page.getByText("Copied to today.")).toBeVisible();
+  await expect(cards).toHaveCount(2);
+
+  await dots.last().click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  const day = sheet.getByLabel("Day");
+  const [y, m, d] = (await day.inputValue()).split("-").map(Number);
+  await day.fill(new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10));
+  await sheet.getByRole("button", { name: "Duplicate" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Copied to" })).toBeVisible();
+  await expect(cards).toHaveCount(2);
+
+  await dots.last().click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(cards).toHaveCount(1);
+
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  await expect(cards).toHaveCount(1);
+  await page.getByRole("group", { name: "Days" }).getByRole("button").nth(-2).click();
+  await expect(cards).toHaveCount(1);
+});
+
 test("logs offline once the app has loaded, to a past day too", async ({ page, context }) => {
   await openFood(page);
   await context.setOffline(true);

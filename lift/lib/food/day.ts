@@ -149,6 +149,16 @@ export const repeatDraft = (meal: MealRow, date: string, now = new Date()): Meal
   ingredients: meal.ingredients,
 });
 
+/** A copy of a logged meal for `date`: eaten now when that is today, else at the meal's own time of day. */
+export const duplicateOf = ({ eaten_at, name, serves, source, ingredients }: MealRow, date: string, today: string, now = new Date()): Omit<MealDraft, "id" | "named"> => ({
+  date,
+  eaten_at: eatenAt(date, date === today ? now : new Date(eaten_at)),
+  name,
+  serves,
+  source,
+  ingredients,
+});
+
 export const withIngredients = (draft: MealDraft, ingredients: MealIngredient[]): MealDraft => ({
   ...draft,
   ingredients,

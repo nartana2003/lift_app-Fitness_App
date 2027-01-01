@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   dayTotals,
+  duplicateOf,
   describeAmount,
   draftOf,
   eatenAt,
@@ -113,6 +114,13 @@ describe("drafts", () => {
     const again = repeatDraft(m, "2026-12-24");
     expect(again.id).toBeUndefined();
     expect(again).toMatchObject({ date: "2026-12-24", serves: 2, name: "Lunch", named: true });
+  });
+  it("duplicates a meal as a new one: eaten now today, at its own time on another day", () => {
+    const m = meal("Lunch", new Date("2026-12-20T12:45:00").toISOString(), [ing("a"), ing("b")], 2);
+    const now = new Date("2026-12-24T18:20:00");
+    const copy = duplicateOf(m, "2026-12-24", "2026-12-24", now);
+    expect(copy).toEqual({ date: "2026-12-24", eaten_at: now.toISOString(), name: "Lunch", serves: 2, source: m.source, ingredients: m.ingredients });
+    expect(duplicateOf(m, "2026-12-22", "2026-12-24", now)).toMatchObject({ date: "2026-12-22", eaten_at: new Date("2026-12-22T12:45:00").toISOString() });
   });
   it("opens a logged meal for editing with its serves counted into each food", () => {
     const m = meal("Lunch", "2026-12-20T02:00:00Z", [{ ...ing("a"), grams: 100, amount: 2 }, { ...ing("b"), grams: 40, amount: 40, serves: 2 }], 3);

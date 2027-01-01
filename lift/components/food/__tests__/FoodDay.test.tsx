@@ -273,6 +273,83 @@ describe("Food day", () => {
     expect(meals.find((m) => m.id !== meal.id)).toMatchObject({ name: "Tofu lunch", ingredients: [{ grams: 200 }] });
   });
 
+  /** The dots on the only logged card, then one of its choices. */
+  const mealMenu = async (choice: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Meal options" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: choice }));
+  };
+
+  it("duplicates a whole meal from its card, to today unless another day is picked, with its photo", async () => {
+    // fake-indexeddb does not give a Blob back as one.
+    const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:photo");
+    const rice: MealIngredient = { ...tofu, food_id: "afcd:rice", name: "Rice, white, boiled", per100: FILE.foods[1].per100 };
+    const meal = await saveMeal({ date: today, eaten_at: new Date(`${today}T00:01:00`).toISOString(), name: "Tofu bowl", serves: 2, source: "text", ingredients: [tofu, rice] }, new Date(), new Blob(["x"], { type: "image/jpeg" }));
+    show();
+    expect(await screen.findByRole("button", { name: "Meal options" })).toHaveAccessibleDescription("Tofu bowl");
+    await mealMenu("Duplicate");
+    const sheet = within(dialog("Duplicate meal"));
+    expect(sheet.getByLabelText("Day")).toHaveValue(today);
+    fireEvent.change(sheet.getByLabelText("Day"), { target: { value: yesterday } });
+    fireEvent.click(sheet.getByRole("button", { name: "Duplicate" }));
+    expect(await screen.findByText(/^Copied to (?!today)/)).toBeInTheDocument();
+    // Still on today, where the copy is not shown.
+    expect(screen.getAllByRole("button", { name: /Tofu bowl/ })).toHaveLength(1);
+
+    await mealMenu("Duplicate");
+    fireEvent.click(within(dialog("Duplicate meal")).getByRole("button", { name: "Duplicate" }));
+    expect(await screen.findByText("Copied to today.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Tofu bowl/ })).toHaveLength(2));
+
+    const meals = await stored();
+    expect(meals.map((m) => m.date).sort()).toEqual([yesterday, today, today]);
+    for (const m of meals) {
+      expect(m).toMatchObject({ name: "Tofu bowl", serves: 2, ingredients: [{ grams: 200 }, { name: "Rice, white, boiled" }] });
+      expect(await db.meal_photos.get(m.id)).toBeTruthy();
+    }
+    expect(new Set(meals.map((m) => m.id)).size).toBe(3);
+    expect(meals.some((m) => m.id === meal.id)).toBe(true);
+    url.mockRestore();
+  });
+
+  it("deletes a whole meal from its card, only after confirming", async () => {
+    await saveMeal({ date: today, eaten_at: new Date().toISOString(), name: "Tofu twice", serves: 1, source: "search", ingredients: [tofu, tofu] });
+    show();
+    await mealMenu("Delete");
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(await stored()).toHaveLength(1);
+    await mealMenu("Delete");
+    const confirm = await screen.findByRole("alertdialog");
+    expect(confirm).toHaveTextContent("Delete this meal?");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
+    await waitFor(async () => expect(await stored()).toHaveLength(0));
+  });
+
+  it("closes the card's menu and day sheet without copying, and says when a copy fails", async () => {
+    await seed();
+    show();
+    const dots = await screen.findByRole("button", { name: "Meal options" });
+    fireEvent.click(dots);
+    fireEvent.keyDown(document, { key: "a" });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(dots).toHaveFocus();
+    fireEvent.click(dots);
+    click("Close menu");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await mealMenu("Duplicate");
+    fireEvent.click(within(dialog("Duplicate meal")).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await stored()).toHaveLength(1);
+
+    const put = vi.spyOn(db.meals, "put").mockRejectedValue(new Error("full"));
+    await mealMenu("Duplicate");
+    fireEvent.click(within(dialog("Duplicate meal")).getByRole("button", { name: "Duplicate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not duplicate this meal. Try again.");
+    put.mockRestore();
+  });
+
   it("opens the only food of a meal directly, and Back goes to the day", async () => {
     await seed();
     show();
