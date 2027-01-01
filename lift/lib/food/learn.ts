@@ -44,12 +44,15 @@ const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) /
 const nearest = (n: number, step: number) => Math.round(n / step) * step;
 
 /** The days logged in full: a day far below the usual one is most likely missing meals. */
-export function fullDays(days: LearnInput["days"]): number[] {
-  const logged = days.map((d) => d.kcal).filter((k): k is number => k !== undefined && k >= LEAST_KCAL);
-  const sorted = [...logged].sort((a, b) => a - b);
+export function loggedInFull<T extends { kcal: number | undefined }>(days: readonly T[]): (T & { kcal: number })[] {
+  const logged = days.filter((d): d is T & { kcal: number } => d.kcal !== undefined && d.kcal >= LEAST_KCAL);
+  const sorted = logged.map((d) => d.kcal).sort((a, b) => a - b);
   const usual = sorted[Math.floor(sorted.length / 2)] ?? 0;
-  return logged.filter((k) => k >= usual / 2);
+  return logged.filter((d) => d.kcal >= usual / 2);
 }
+
+/** The calories of those days. */
+export const fullDays = (days: LearnInput["days"]): number[] => loggedInFull(days).map((d) => d.kcal);
 
 /** Kilograms a day, by the straight line that fits the weights best. */
 function trend(weights: LearnInput["weights"]): number {

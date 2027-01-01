@@ -18,6 +18,7 @@ import { equipmentForAi, getEquipment } from "@/lib/equipment";
 import { GOAL_LABELS, type GoalType } from "@/lib/goals";
 import { listRoutines, updateRoutine, type RoutineExerciseInput } from "@/lib/routines";
 import { swapTarget } from "@/lib/cardio";
+import { FoodReasonNote, useFoodReason } from "./FoodReason";
 import type { Equipment } from "@/lib/muscles";
 
 /** A stalled lift with what the workout reads for its suggestion: the last 3 sessions (oldest first) and the rep target. */
@@ -28,6 +29,9 @@ export function PlateauCard() {
   const { get, exercises, loading } = useCatalogue();
   const { unit, weekStart, suggestions } = useSettings();
   const [open, setOpen] = useState<string | null>(null);
+  // Lifts whose workout advice is opened from behind the food reason.
+  const [changes, setChanges] = useState<string[]>([]);
+  const food = useFoodReason();
 
   const dismissedRaw = useLiveQuery(async () => ((await db.meta.get(PLATEAU_DISMISSED_KEY))?.value as string[] | undefined) ?? [], []);
   const dismissed = useMemo<string[]>(() => dismissedRaw ?? [], [dismissedRaw]);
@@ -54,7 +58,7 @@ export function PlateauCard() {
   const load = useMemo(() => (workouts ? weeklyLoad(workouts, (id) => get(id), weekStart) : undefined), [workouts, get, weekStart]);
 
   // The advice depends on the equipment, muscles and week, so wait for them instead of changing it on screen.
-  if (!plateaus || !load || !applied || loading || shown.length === 0) return null;
+  if (!plateaus || !load || !applied || food === undefined || loading || shown.length === 0) return null;
 
   /** The workout's suggestion reason when it changes the weight, so both screens say the same; else null. */
   function workoutReason(p: Stalled): string | null {
@@ -69,18 +73,31 @@ export function PlateauCard() {
     await db.meta.put({ key: PLATEAU_DISMISSED_KEY, value: [...dismissed, id] });
   }
 
+  const lifts = shown.map((p) => {
+    // Effort rising at the same weight (from logged RIR): the AI fix route can't see RIR, so no fix button.
+    const fatigue = p.advice === FATIGUE_ADVICE;
+    const followed = workoutReason(p);
+    // Low food comes before a workout change, unless the change is a lighter load, or is already made.
+    return { p, fatigue, followed, foodFirst: food?.status === "low" && !fatigue && !followed && !applied[p.exerciseId] };
+  });
+  // Food is the same for every lift, so with more than one it is said once, above them.
+  const shared = lifts.length > 1;
+
   return (
     <section className="card p-4">
       <h2 className="text-lg font-bold mb-1">Stalled lifts</h2>
       <p className="text-xs text-muted mb-3">These haven&apos;t improved for a few weeks.</p>
+      {food && shared && (
+        <div className="mb-2 rounded-xl bg-surface-2 p-3">
+          <FoodReasonNote reason={food} first={lifts.some((l) => l.foodFirst)} />
+        </div>
+      )}
       <ul className="space-y-2">
-        {shown.map((p) => {
+        {lifts.map(({ p, fatigue, followed, foodFirst }) => {
           const ex = get(p.exerciseId);
           const alts = ex ? swapOptions(exercises, ex, "variety", 3) : [];
           const done = applied?.[p.exerciseId];
-          // Effort rising at the same weight (from logged RIR): the AI fix route can't see RIR, so no fix button.
-          const fatigue = p.advice === FATIGUE_ADVICE;
-          const followed = workoutReason(p);
+          const showChanges = !foodFirst || changes.includes(p.exerciseId);
           return (
             <li key={p.exerciseId} className="rounded-xl bg-surface-2 p-3">
               <div className="flex items-start gap-2">
@@ -94,25 +111,40 @@ export function PlateauCard() {
                   Hide
                 </button>
               </div>
-              <p className="text-sm mt-2">{followed ?? p.advice}</p>
-              <button className="text-xs text-muted underline mt-1" onClick={() => setOpen(open === p.exerciseId ? null : p.exerciseId)}>
-                {open === p.exerciseId ? "Hide variations" : "Show variations to try"}
-              </button>
-              {open === p.exerciseId && (
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {alts.map((a) => (
-                    <Link key={a.id} href={`/exercises/${a.id}`} className="chip text-xs bg-surface">
-                      {a.name}
-                    </Link>
-                  ))}
-                </div>
+              {food && !shared && food.status !== "few" && <FoodReasonNote reason={food} first={foodFirst} className="mt-2" />}
+              {foodFirst && (
+                <button
+                  className="block text-xs text-muted underline mt-2"
+                  aria-expanded={showChanges}
+                  onClick={() => setChanges(showChanges ? changes.filter((id) => id !== p.exerciseId) : [...changes, p.exerciseId])}
+                >
+                  {showChanges ? "Hide workout changes" : "Show workout changes"}
+                </button>
               )}
-              {done && (
-                <p className="text-xs text-muted mt-2">
-                  Fix applied {fmtDay(done.applied_at)}: {done.headline}
-                </p>
+              {showChanges && (
+                <>
+                  <p className="text-sm mt-2">{followed ?? p.advice}</p>
+                  <button className="text-xs text-muted underline mt-1" onClick={() => setOpen(open === p.exerciseId ? null : p.exerciseId)}>
+                    {open === p.exerciseId ? "Hide variations" : "Show variations to try"}
+                  </button>
+                  {open === p.exerciseId && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {alts.map((a) => (
+                        <Link key={a.id} href={`/exercises/${a.id}`} className="chip text-xs bg-surface">
+                          {a.name}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  {done && (
+                    <p className="text-xs text-muted mt-2">
+                      Fix applied {fmtDay(done.applied_at)}: {done.headline}
+                    </p>
+                  )}
+                  {!fatigue && !followed && <PlateauFix exerciseId={p.exerciseId} byReps={!!p.reps} unit={unit} nameOf={(id) => get(id)?.name} />}
+                </>
               )}
-              {!fatigue && !followed && <PlateauFix exerciseId={p.exerciseId} byReps={!!p.reps} unit={unit} nameOf={(id) => get(id)?.name} />}
+              {food?.status === "few" && !shared && <FoodReasonNote reason={food} first={false} className="mt-3 border-t border-border pt-2" />}
             </li>
           );
         })}

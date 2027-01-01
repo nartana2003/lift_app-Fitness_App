@@ -12,6 +12,7 @@ import { cardioSummary, fmtDuration, fmtKm, isCardio, isCardioSet, minutesOf } f
 import { highLoadMuscle, type MuscleLoad } from "@/lib/trainingLoad";
 import { PLATEAU_APPLIED_KEY } from "@/lib/lighterWeek";
 import { nextTargetFor, nextTargetMap } from "@/lib/nextTarget";
+import { StallAdvice } from "@/components/progress/FoodReason";
 import { PLATEAU_DISMISSED_KEY, repTargetFor, stallLabel, workoutAdvice } from "@/lib/stallRule";
 import { listRoutines } from "@/lib/routines";
 import { restTimer } from "@/lib/restTimer";
@@ -261,10 +262,14 @@ export function ExerciseCard({
         <>
 
       {stall && !acted && (
-        <div className="mt-3 rounded-xl border border-border px-3 py-2">
-          <p className="text-[11px] uppercase tracking-wide text-muted">{stallLabel(stall)}</p>
-          <p className="text-sm">{stall.advice}</p>
-        </div>
+        <StallAdvice advice={stall.advice}>
+          {(text) => (
+            <div className="mt-3 rounded-xl border border-border px-3 py-2">
+              <p className="text-[11px] uppercase tracking-wide text-muted">{stallLabel(stall)}</p>
+              <p className="text-sm">{text}</p>
+            </div>
+          )}
+        </StallAdvice>
       )}
 
       {shown && !stall && !acted && (

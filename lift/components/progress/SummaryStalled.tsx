@@ -15,6 +15,7 @@ import { PLATEAU_DISMISSED_KEY, repTargetFor, workoutAdvice } from "@/lib/stallR
 import { stalledLifts, type StalledLift, type WeekStart } from "@/lib/summary";
 import { highLoadMuscle, weeklyLoad } from "@/lib/trainingLoad";
 import { dispNum, fmtWeight, type Unit } from "@/lib/units";
+import { StallAdvice } from "./FoodReason";
 import { Section } from "./SummaryParts";
 
 const kgText = (kg: number, unit: Unit) => `${dispNum(kg, unit)} ${unit}`;
@@ -149,7 +150,7 @@ function StalledRow({ lift, name, unit, done, offer }: { lift: StalledLift; name
         offer && (
           <div className="mt-2 flex items-center gap-2 border-t border-border pt-2 text-[13px]">
             {"advice" in offer ? (
-              <p>{offer.advice}</p>
+              <StallAdvice advice={offer.advice}>{(text) => <p>{text}</p>}</StallAdvice>
             ) : (
               <>
                 <div className="min-w-0 flex-1">
