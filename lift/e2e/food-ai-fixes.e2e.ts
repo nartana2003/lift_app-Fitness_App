@@ -17,7 +17,7 @@ test("a fixed AI meal shows under Profile, Food AI", async ({ page }) => {
   await page.getByRole("button", { name: "Send" }).click();
   const check = page.getByRole("dialog", { name: "Check and log" });
   await check.getByRole("button", { name: /^Dal/ }).click();
-  await page.getByLabel("Amount per serve").fill("300");
+  await page.getByLabel("Amount", { exact: true }).fill("300");
   await page.getByRole("button", { name: "Done" }).click();
   await check.getByRole("button", { name: "Log it" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
