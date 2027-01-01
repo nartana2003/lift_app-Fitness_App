@@ -15,6 +15,7 @@ vi.stubGlobal("window", new EventTarget());
 
 const { db } = await import("@/lib/offline/db");
 const { deadLetters, deleteWorkout, enqueue, flush, pendingCount, pull } = await import("@/lib/offline/sync");
+const { addPastExercises, addPastSet, removePastSets } = await import("@/lib/pastWorkout");
 
 let user: TestUser;
 const exerciseId = `it-${randomUUID()}`;
@@ -71,6 +72,26 @@ function newWorkout() {
 const serverNotes = async (id: string) => (await admin.from("workouts").select("notes").eq("id", id)).data;
 
 describe("sync with a real database", () => {
+  it("pushes sets and exercises added to a finished workout, and the removal of a blank one", async () => {
+    const { ids, items } = newWorkout();
+    await db.workouts.put(items[0].row as never);
+    await db.workout_exercises.put(items[1].row as never);
+    await db.sets.put(items[2].row as never);
+    await enqueue(items);
+    await goOnlineAndFlush();
+    net.onLine = false;
+    const added = await addPastSet(ids.we);
+    const [kept, blank] = await addPastExercises(ids.workout, [exerciseId, exerciseId]);
+    await goOnlineAndFlush();
+    const serverSets = async () => ((await user.client.from("sets").select("id")).data ?? []).map((s) => s.id);
+    expect(await serverSets()).toEqual(expect.arrayContaining([ids.set, added, kept, blank]));
+    await removePastSets([blank]);
+    await goOnlineAndFlush();
+    expect(await serverSets()).not.toContain(blank);
+    const { data } = await user.client.from("workout_exercises").select("position").eq("workout_id", ids.workout).order("position");
+    expect(data).toEqual([{ position: 0 }, { position: 1 }]);
+  });
+
   it("pushes a workout queued offline, with its exercise and set", async () => {
     const { ids, items } = newWorkout();
     await enqueue(items);

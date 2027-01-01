@@ -23,6 +23,8 @@ import { DELETE_WORKOUT, TrophyIcon } from "@/components/HistoryList";
 import { confirmDialog } from "@/components/ConfirmDialog";
 import { MuscleCharts } from "@/components/MuscleCharts";
 import { muscleTotals } from "@/lib/muscleSplit";
+import { addPastExercises, addPastSet, removePastSets } from "@/lib/pastWorkout";
+import { ExercisePicker } from "@/components/workout/ExercisePicker";
 
 export default function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -30,6 +32,10 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
   const { get } = useCatalogue();
   const { unit } = useSettings();
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
+  // Sets added in this edit: they can be removed again, and the ones left blank go when it ends.
+  const [added, setAdded] = useState<string[]>([]);
+  const addedRef = useRef<string[]>([]);
   const [menu, setMenu] = useState(false);
   const [saveRoutine, setSaveRoutine] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -44,6 +50,12 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     const all = await allWorkouts();
     return { perSet: recordGainsBySet(all) };
   }, []);
+
+  // Leaving the page without Done ends the edit too.
+  useEffect(() => {
+    addedRef.current = added;
+  }, [added]);
+  useEffect(() => () => void removePastSets(addedRef.current, true), []);
 
   // Open: focus the first item. Outside tap, Escape or focus leaving closes it; Escape returns focus to the button.
   useEffect(() => {
@@ -107,6 +119,28 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
     });
   }
 
+  // Reps save on blur, which a tap on a button does not always cause (iOS).
+  const saveTyping = () => (document.activeElement as HTMLElement | null)?.blur();
+
+  async function addSet(workoutExerciseId: string) {
+    saveTyping();
+    const setId = await addPastSet(workoutExerciseId);
+    if (setId) setAdded((cur) => [...cur, setId]);
+  }
+
+  async function addExercises(exerciseIds: string[]) {
+    setPicking(false);
+    const setIds = await addPastExercises(w!.id, exerciseIds);
+    setAdded((cur) => [...cur, ...setIds]);
+  }
+
+  function finishEditing() {
+    saveTyping();
+    setEditing(false);
+    setAdded([]);
+    void removePastSets(added, true);
+  }
+
   return (
     <>
       <PageHeader
@@ -115,7 +149,7 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
         right={
           <div className="flex items-center gap-2">
             {editing && (
-              <button className="btn-primary -my-1.5 min-h-11 py-2 text-sm" onClick={() => setEditing(false)}>
+              <button className="btn-primary -my-1.5 min-h-11 py-2 text-sm" onClick={finishEditing}>
                 Done
               </button>
             )}
@@ -265,12 +299,12 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                           <div className="flex items-center gap-2">
                             <WeightInput
                               className="field w-20 py-1 text-center"
-                              kg={s.weight}
+                              kg={s.weight || ""}
                               unit={unit}
                               onChangeKg={(kg) => void saveSet(s, { weight: kg === "" ? 0 : kg })}
                             />
                             <span className="text-muted">×</span>
-                            <input className="field w-16 py-1 text-center" inputMode="numeric" defaultValue={s.reps}
+                            <input className="field w-16 py-1 text-center" inputMode="numeric" aria-label={`Reps, set ${i + 1}`} placeholder="0" defaultValue={s.reps || ""}
                               onBlur={(ev) => saveSet(s, { reps: Number(ev.target.value) || 0 })} />
                           </div>
                         ) : (
@@ -285,13 +319,34 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
                           {badgeText(gains, unit)}
                         </p>
                       )}
+                      {editing && added.includes(s.id) && (
+                        <button
+                          className={`-mr-2 grid size-11 shrink-0 place-items-center text-muted ${gains.length > 0 ? "" : "ml-auto"}`}
+                          aria-label={`Remove set ${i + 1}`}
+                          onClick={() => void removePastSets([s.id])}
+                        >
+                          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                            <path d="M6 6l12 12M18 6L6 18" />
+                          </svg>
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
+              {editing && (
+                <button className="btn-ghost mb-1.5 mt-2 min-h-11 w-full py-2 text-sm" aria-label={`Add set to ${name}`} onClick={() => void addSet(e.id)}>
+                  + Add set
+                </button>
+              )}
             </section>
           );
         })}
+        {editing && (
+          <button className="btn-ghost w-full" onClick={() => { saveTyping(); setPicking(true); }}>
+            + Add exercises
+          </button>
+        )}
       </div>
 
       <MuscleCharts
@@ -300,6 +355,8 @@ export default function WorkoutDetailPage({ params }: { params: Promise<{ id: st
         totalVolume={w.volume}
         unit={unit}
       />
+
+      {picking && <ExercisePicker onAdd={(ids) => void addExercises(ids)} onClose={() => setPicking(false)} />}
 
       {saveRoutine && (
         <SaveRoutineSheet
