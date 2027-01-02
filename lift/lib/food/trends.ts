@@ -40,8 +40,8 @@ export const NEAR = 0.1;
 /** Within 10% either side of the goal for calories, at least 90% of it for anything else. */
 export const isNear = (key: NutrientKey, value: number, goal: number) => (key === "kcal" ? Math.abs(value - goal) <= goal * NEAR : value >= goal * (1 - NEAR));
 
-/** Sodium's figure is a most, not a target to reach. */
-export const isLimit = (key: NutrientKey) => key === "sodium";
+/** Sugar's and sodium's figures are a most, not a target to reach. */
+export const isLimit = (key: NutrientKey) => key === "sugar" || key === "sodium";
 
 /**
  * How many of the days with food logged were near the goal: within 10% either side

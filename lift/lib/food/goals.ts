@@ -84,16 +84,22 @@ export function dailyGoals(own: { kcal_goal: number | null; protein_goal: number
   return { kcal: own.kcal_goal ?? made.kcal ?? null, protein: own.protein_goal ?? made.protein ?? null };
 }
 
-export type OtherTargets = Partial<Record<"carbs" | "fat" | "fibre" | "sodium", number>>;
+/**
+ * Grams of total sugar a day: the reference value food labels use in Australia and New Zealand
+ * (Food Standards Code 1.2.8-8). The lower limit people know (WHO, 10% of calories) is for added
+ * and free sugars, and the foods only list total sugars, which count fruit and milk.
+ */
+export const SUGAR_LIMIT = 90;
+
+export type OtherTargets = Partial<Record<"carbs" | "fat" | "fibre" | "sugar" | "sodium", number>>;
 
 /**
  * The day's figures for what has no goal of its own: fat 30% of calories, carbs what is
- * left after protein and fat, sodium at most 2,000 mg and fibre 30 g (male) or 25 g
- * (female). Sugar has none: the limit people know (10% of calories) is for added and free
- * sugars, and the foods only list total sugars, which count fruit and milk. One with nothing to work from is left out.
+ * left after protein and fat, sodium at most 2,000 mg, sugar at most SUGAR_LIMIT and fibre
+ * 30 g (male) or 25 g (female). One with nothing to work from is left out.
  */
 export function otherTargets({ kcal, protein }: { kcal: number | null; protein: number | null }, gender: Gender | ""): OtherTargets {
-  const out: OtherTargets = { sodium: 2000 };
+  const out: OtherTargets = { sodium: 2000, sugar: SUGAR_LIMIT };
   if (gender === "male" || gender === "female") out.fibre = gender === "male" ? 30 : 25;
   if (!kcal) return out;
   out.fat = Math.round((kcal * 0.3) / 9);

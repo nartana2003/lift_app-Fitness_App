@@ -104,15 +104,16 @@ describe("activity level from logged workouts", () => {
 
 describe("targets for what has no goal of its own", () => {
   it("splits the calories and takes fibre from the sex", () => {
-    expect(otherTargets({ kcal: 2000, protein: 112 }, "male")).toEqual({ fat: 67, carbs: 237, fibre: 30, sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "male")).toEqual({ fat: 67, carbs: 237, fibre: 30, sugar: 90, sodium: 2000 });
     expect(otherTargets({ kcal: 2000, protein: 112 }, "female").fibre).toBe(25);
   });
   it("leaves out what it cannot work out", () => {
-    expect(otherTargets({ kcal: null, protein: 112 }, "")).toEqual({ sodium: 2000 });
-    expect(otherTargets({ kcal: 2000, protein: null }, "")).toEqual({ fat: 67, sodium: 2000 });
+    expect(otherTargets({ kcal: null, protein: 112 }, "")).toEqual({ sugar: 90, sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: null }, "")).toEqual({ fat: 67, sugar: 90, sodium: 2000 });
   });
-  it("sets no sugar limit: the foods list total sugars, not added ones", () => {
-    expect(otherTargets({ kcal: 2000, protein: 112 }, "female")).not.toHaveProperty("sugar");
+  it("keeps the sugar limit the same whatever the calories: it is for total sugars, not 10% of calories", () => {
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "female")).toHaveProperty("sugar", 90);
+    expect(otherTargets({ kcal: 3500, protein: 112 }, "male").sugar).toBe(90);
   });
   it("never goes below no carbs", () => {
     expect(otherTargets({ kcal: 1000, protein: 300 }, "female").carbs).toBe(0);

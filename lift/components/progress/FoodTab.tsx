@@ -66,7 +66,7 @@ export function FoodTab() {
   const low = averages.filter((n) => n.fraction < LOW && !n.unsure);
   const unsure = averages.filter((n) => n.unsure);
   const rest = averages.filter((n) => n.fraction >= LOW);
-  const facts = FOOD_FACTS.flatMap((k) => nutrientAverage(recentCounted, meals, k, k === "sugar" ? undefined : others[k]) ?? []);
+  const facts = FOOD_FACTS.flatMap((k) => nutrientAverage(recentCounted, meals, k, others[k]) ?? []);
 
   const week = weekOf(weeksAgo);
   const counted = countedDays(week, today);
@@ -330,7 +330,7 @@ function NutrientSheet({
           </span>
         </p>
         {shown.unsure && <p className="text-sm text-muted">{unlistedText(shown)}, so you may be getting more.</p>}
-        {nutrient === "sugar" && <p className="text-sm text-muted">This is all sugar, with what is in fruit and milk, so there is no target.</p>}
+        {nutrient === "sugar" && <p className="text-sm text-muted">This counts all sugar, with what is in fruit and milk. The limit is the daily amount food labels in Australia and New Zealand use.</p>}
         <FoodChart
           days={days}
           today={today}

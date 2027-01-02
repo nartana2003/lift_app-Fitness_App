@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, MealRow } from "../../offline/db";
 import { dailyTargets } from "../targets";
-import { chartScale, countedDays, dailyAverage, HIGH_IN, intakeByDay, isNear, LOW, macroShares, nearGoal, nutrientAverage, nutrientAverages, topSources, unlistedFoods } from "../trends";
-import { VITAMINS_AND_MINERALS } from "../types";
+import { chartScale, countedDays, dailyAverage, HIGH_IN, intakeByDay, isLimit, isNear, LOW, macroShares, nearGoal, nutrientAverage, nutrientAverages, topSources, unlistedFoods } from "../trends";
+import { NUTRIENTS, VITAMINS_AND_MINERALS, type NutrientKey } from "../types";
 
 const ing = (name: string, grams: number, per100: MealIngredient["per100"]): MealIngredient => ({
   food_id: `afcd:${name}`,
@@ -176,8 +176,12 @@ describe("nutrientAverage", () => {
     return nutrientAverage(intakeByDay(days, meals, none), meals, key, target);
   };
 
-  it("has no target or fraction for sugar", () => {
+  it("has no fraction without a target", () => {
     expect(of("sugar", [salted(900)])).toMatchObject({ average: 4, target: undefined, fraction: 0, unsure: false });
+  });
+
+  it("treats sugar and sodium as limits, and nothing else", () => {
+    expect((Object.keys(NUTRIENTS) as NutrientKey[]).filter(isLimit)).toEqual(["sugar", "sodium"]);
   });
 
   it("stays unsure about a limit even when the listed foods come close to it", () => {

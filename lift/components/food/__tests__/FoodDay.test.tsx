@@ -463,6 +463,19 @@ describe("Food day", () => {
     expect(await db.outbox.toArray()).toHaveLength(1);
   });
 
+  it("counts sugar down from its daily limit, and says when it is over", async () => {
+    const drink = (sugar: number): MealIngredient => ({ ...tofu, name: "Soft drink", per100: { kcal: 40, sugar } });
+    const log = (name: string, sugar: number) => saveMeal({ date: today, eaten_at: new Date(`${today}T12:00:00`).toISOString(), name, serves: 1, source: "search", ingredients: [drink(sugar)] });
+    await log("Small drink", 15);
+    show();
+    expect(await screen.findByRole("button", { name: /Sugar left/ })).toHaveTextContent("60 g");
+    await log("Big drink", 40);
+    const over = await screen.findByRole("button", { name: /Sugar over/ });
+    expect(over).toHaveTextContent("20 g");
+    fireEvent.click(over);
+    expect(screen.getByRole("button", { name: /Sugar eaten/ })).toHaveTextContent("110 / 90 g");
+  });
+
   it("searches the user's own foods and logs one serve of a saved dish", async () => {
     await saveUserFood({ kind: "dish", name: "My dal", serves: 2, ingredients: [tofu], per100: null, units: null });
     show();

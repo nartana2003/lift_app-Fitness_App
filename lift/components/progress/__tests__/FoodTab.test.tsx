@@ -230,7 +230,7 @@ describe("Food sub-tab", () => {
     expect(await screen.findByRole("heading", { name: "Fibre, sugar and sodium" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Fibre, details" })).toHaveTextContent("15 / 30 g"));
     expect(screen.getByRole("button", { name: "Sodium, details" })).toHaveTextContent("2,500 / 2,000 mg limit");
-    expect(screen.getByRole("button", { name: "Sugar, details" })).toHaveTextContent("Sugar12 g");
+    expect(screen.getByRole("button", { name: "Sugar, details" })).toHaveTextContent("Sugar12 / 90 g limit");
 
     fireEvent.click(screen.getByRole("button", { name: "Sodium, details" }));
     const sodium = screen.getByRole("dialog", { name: "Sodium" });
@@ -242,7 +242,9 @@ describe("Food sub-tab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Sugar, details" }));
     const sugar = screen.getByRole("dialog", { name: "Sugar" });
-    expect(sugar).toHaveTextContent("there is no target");
+    expect(sugar).toHaveTextContent("a day, 13% of limit");
+    expect(sugar).toHaveTextContent("Under limit");
+    expect(sugar).toHaveTextContent("This counts all sugar, with what is in fruit and milk.");
     expect(sugar).not.toHaveTextContent("Near target");
     expect(sugar).toHaveTextContent("Soup");
   });
