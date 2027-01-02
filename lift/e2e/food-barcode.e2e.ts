@@ -86,6 +86,23 @@ test("with no serving size listed, a rescan starts at the amount logged last tim
   await expect(amount).toHaveValue("7.6");
 });
 
+test("a kept copy with a serving of 100 g is looked up again and starts at the corrected serving", async ({ page }) => {
+  let serving = 100;
+  await page.route("**/api/food/barcode?*", (route) => route.fulfill({ json: { product: { ...product, serving } } }));
+  await openBarcode(page);
+  const lookUp = async () => {
+    await page.getByRole("textbox", { name: "Barcode number" }).fill(CODE);
+    await page.getByRole("button", { name: "Look up" }).click();
+  };
+  await lookUp();
+  await expect(page.getByText("1 serving is 100 g")).toBeVisible();
+  serving = 7.6;
+  await page.getByRole("button", { name: "Back" }).click();
+  await lookUp();
+  await expect(page.getByText("1 serving is 7.6 g")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("7.6");
+});
+
 test("a product that is not found says so and keeps the number box", async ({ page }) => {
   await page.route("**/api/food/barcode?*", (route) => route.fulfill({ status: 404, json: { error: "not_found" } }));
   await openBarcode(page);

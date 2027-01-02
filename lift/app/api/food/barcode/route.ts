@@ -3,7 +3,7 @@ import { cleanBarcode, productFromOff } from "@/lib/food/barcode";
 export const dynamic = "force-dynamic";
 
 const OFF = "https://world.openfoodfacts.org/api/v2/product";
-const FIELDS = "product_name,brands,serving_quantity,nutriments";
+const FIELDS = "product_name,brands,serving_size,serving_quantity,nutriments";
 
 /**
  * GET ?code=<barcode> -> 200 { product } from Open Food Facts, 404 { error: "not_found" } when

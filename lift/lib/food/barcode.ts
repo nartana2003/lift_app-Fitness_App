@@ -46,6 +46,23 @@ const num = (v: unknown): number | undefined => {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
+/** Measures that are not pieces: "3.5 oz (100 g)" does not say what one of the food weighs. */
+const MEASURES = /^(cups?|oz|onz|ounces?|fl|tbsps?|tsps?|tablespoons?|teaspoons?|g|gr|grams?|ml|cl|dl|l|lbs?)$/i;
+
+/**
+ * Grams in one serving. Some entries fill in 100 g and how many pieces that is, such as
+ * "13.15 Cookies (100 g)". No label has a serving of 13.15 cookies, so one piece is the serving.
+ */
+function servingGrams(size: unknown, quantity: unknown): number | null {
+  const grams = num(quantity);
+  if (!grams || grams < 1 || grams > 5000) return null;
+  const [, count, word] = (typeof size === "string" && size.trim().match(/^(\d+[.,]\d+)\s*(\p{L}+)/u)) || [];
+  const pieces = count ? Number(count.replace(",", ".")) : 1;
+  if (grams !== 100 || pieces <= 1 || Number.isInteger(pieces) || MEASURES.test(word)) return grams;
+  const one = Math.round((grams / pieces) * 10) / 10;
+  return one >= 1 ? one : grams;
+}
+
 /**
  * The product from an Open Food Facts answer, or undefined when there is none or it lists
  * no calories. A value the label does not list stays absent, never zero.
@@ -64,20 +81,22 @@ export function productFromOff(json: unknown, code: string): Product | undefined
     const v = num(n[`${off}_100g`]);
     if (v !== undefined) per100[key] = v * factor;
   }
-  const serving = num(p.serving_quantity);
   const brand = typeof p.brands === "string" ? p.brands.split(",")[0].trim().slice(0, 100) : "";
   return {
     id: `off:${code}`,
     name,
     brand,
     per100,
-    serving: serving && serving >= 1 && serving <= 5000 ? serving : null,
+    serving: servingGrams(p.serving_size, p.serving_quantity),
     listsVitamins: MICRO.some((k) => per100[k] !== undefined),
   };
 }
 
+/** Whether the database lists a real serving. 100 g is often only what the values are given for. */
+export const hasServing = ({ serving }: Pick<Product, "serving">) => serving !== null && serving !== 100;
+
 /** The amount a product starts at, in grams: one serving when the database lists one, else what was logged last time, else 100 g. */
-export const startGrams = (product: Pick<Product, "serving">, last?: number) => product.serving ?? last ?? 100;
+export const startGrams = (product: Pick<Product, "serving">, last?: number) => (hasServing(product) ? product.serving! : (last ?? 100));
 
 /** Grams in one serve of a food the last time it was logged. `meals` are oldest first. */
 export function lastGrams(meals: readonly Pick<MealRow, "ingredients">[], foodId: string): number | undefined {

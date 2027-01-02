@@ -2,9 +2,9 @@
 
 // Looks a barcode up: the copy kept on this phone first, else Open Food Facts through our
 // server (/api/food/barcode). Open Food Facts allows 15 lookups a minute per IP address, so
-// each product found is kept here and not asked for again, unless it had no serving size:
-// someone may have added it since.
-import { cleanBarcode, type Product } from "./barcode";
+// each product found is kept here and not asked for again, unless it had no serving size
+// or 100 g for one: it may have been corrected since.
+import { cleanBarcode, hasServing, type Product } from "./barcode";
 
 export type Lookup = { ok: true; product: Product } | { ok: false; reason: "invalid" | "not_found" | "busy" | "unavailable" };
 
@@ -36,7 +36,7 @@ export async function lookupBarcode(text: string): Promise<Lookup> {
   const code = cleanBarcode(text);
   if (!code) return { ok: false, reason: "invalid" };
   const kept = read()[code];
-  if (kept?.serving) return { ok: true, product: kept };
+  if (kept && hasServing(kept)) return { ok: true, product: kept };
   const asked = await askServer(code);
   return !asked.ok && kept ? { ok: true, product: kept } : asked;
 }

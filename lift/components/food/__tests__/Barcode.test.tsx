@@ -81,6 +81,16 @@ describe("Barcode", () => {
     expect(await screen.findByRole("button", { name: new RegExp(bar.name) })).toBeInTheDocument();
   });
 
+  it("shows a serving under 10 g with its decimal, and steps by it", async () => {
+    vi.stubGlobal("fetch", serve(200, { product: { ...bar, serving: 7.6 } }));
+    await open();
+    lookUp();
+    expect(await screen.findByText("Sample Co, 1 serving is 7.6 g")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("7.6");
+    click("More");
+    expect(screen.getByRole("textbox", { name: "Amount in grams" })).toHaveValue("15.2");
+  });
+
   it("warns when the numbers cannot be right, and still lets the user log it", async () => {
     vi.stubGlobal("fetch", serve(200, { product: { ...bar, per100: { kcal: 2500, protein: 300, carbs: 0, fat: 0 } } }));
     await open();

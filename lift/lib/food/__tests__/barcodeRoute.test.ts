@@ -26,6 +26,7 @@ describe("GET /api/food/barcode", () => {
     expect((await res.json()).product).toMatchObject({ id: "off:4006381333931", name: "Muesli bar", serving: 35 });
     const [url, init] = fetchSpy.mock.calls[0];
     expect(url).toContain("/api/v2/product/4006381333931.json");
+    expect(url).toContain("serving_size,serving_quantity");
     expect(init.headers["User-Agent"]).toMatch(/^Lift\//);
     expect(init.headers["User-Agent"]).not.toContain("@");
   });

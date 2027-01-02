@@ -85,12 +85,40 @@ describe("productFromOff", () => {
   });
 });
 
+describe("the serving of a product", () => {
+  const serving = (serving_size: unknown, serving_quantity: unknown) =>
+    productFromOff({ product: { product_name: "Cookies", serving_size, serving_quantity, nutriments: { "energy-kcal_100g": 502 } } }, "0077330345583")!.serving;
+
+  it("is one piece when 100 g is given as a part number of pieces", () => {
+    // As listed for Queen's Danish Butter Cookies, whose tin says 7.6 g (1 cookie).
+    expect(serving("13.15 Cookies (100 g)", 100)).toBe(7.6);
+    expect(serving("2,5 Kekse (100 g)", "100")).toBe(40);
+  });
+
+  it("is as listed for a whole number of pieces, a measure, plain grams or any other weight", () => {
+    expect(serving("2 patties (100 g)", 100)).toBe(100);
+    expect(serving("3.5 oz (100 g)", 100)).toBe(100);
+    expect(serving("0.5 pack (100 g)", 100)).toBe(100);
+    expect(serving("100.0g", 100)).toBe(100);
+    expect(serving("100 g", 100)).toBe(100);
+    expect(serving("1.5 bars (30 g)", 30)).toBe(30);
+    expect(serving("4 cookies (30 g)", 30)).toBe(30);
+    expect(serving(undefined, 35)).toBe(35);
+    expect(serving(7, 100)).toBe(100);
+    // Under 1 g a piece is not a serving.
+    expect(serving("250.5 sprinkles (100 g)", 100)).toBe(100);
+  });
+});
+
 describe("startGrams", () => {
   it("starts at one serving, else the amount logged last time, else 100 g", () => {
     expect(startGrams({ serving: 35 })).toBe(35);
     expect(startGrams({ serving: 35 }, 70)).toBe(35);
     expect(startGrams({ serving: null }, 7.6)).toBe(7.6);
     expect(startGrams({ serving: null })).toBe(100);
+    // A serving of 100 g is often only what the values are given for.
+    expect(startGrams({ serving: 100 }, 7.6)).toBe(7.6);
+    expect(startGrams({ serving: 100 })).toBe(100);
   });
 });
 
