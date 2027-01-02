@@ -39,9 +39,12 @@ export interface AiClient {
 
 export type AiClientFactory = (apiKey: string) => AiClient;
 
-/** Real SDK client. The key is passed explicitly so no other credential source is used. */
+/**
+ * Real SDK client. The key is passed explicitly so no other credential source is used.
+ * The SDK's own tracing stays off: failures are reported only by runAi().
+ */
 export const sdkClientFactory: AiClientFactory = (apiKey) => {
-  const sdk = new Anthropic({ apiKey, authToken: null });
+  const sdk = new Anthropic({ apiKey, openTelemetry: false });
   return { createMessage: (params) => sdk.beta.messages.create(params) };
 };
 
@@ -129,10 +132,12 @@ export async function runAi(client: AiClient | null, req: AiRequest, feature = "
     if (err instanceof Anthropic.APIConnectionError) return fail("unavailable", "no_connection");
     return fail("error");
   }
+  // A broken proxy can answer 200 with something that is not a message.
+  if (!Array.isArray(message?.content)) return fail("error");
   if (message.stop_reason === "refusal") return fail("refused");
   if (message.stop_reason === "max_tokens") return fail("truncated");
   // Newer models can give up on the JSON schema: the answer is unusable.
-  if ((message.stop_reason as string) === "schema_enforcement_failed") return fail("error", "schema_failed");
+  if (message.stop_reason === "schema_enforcement_failed") return fail("error", "schema_failed");
   record("ok");
   return { ok: true, text: messageText(message), message };
 }

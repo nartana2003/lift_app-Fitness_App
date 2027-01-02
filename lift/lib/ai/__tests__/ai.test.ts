@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AI_FALLBACK_BETA,
   AI_MAX_TOKENS,
@@ -10,6 +10,7 @@ import {
   runAi,
   sdkClientFactory,
   setAiClientFactory,
+  webSearchTool,
   type AiClient,
   type AiMessage,
   type AiParams,
@@ -95,6 +96,89 @@ describe("getAiClient", () => {
   });
 });
 
+// The real SDK against a stubbed fetch: what an SDK upgrade could change without a type error.
+describe("sdkClientFactory on the wire", () => {
+  const ask = { messages: [{ role: "user" as const, content: "hi" }] };
+  const OTEL = Symbol.for("opentelemetry.js.api.1");
+
+  /** Stub fetch with a fixed answer and record each request. */
+  function stubFetch(reply: () => Response | Promise<Response>) {
+    const sent: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit) => {
+      sent.push({ url: String(url), init });
+      return reply();
+    });
+    return sent;
+  }
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "x-should-retry": "false" } });
+  const apiError = (status: number, type: string, details?: unknown) => () =>
+    json(status, { type: "error", error: { type, message: `failed with ${KEY}`, details } });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    Reflect.deleteProperty(globalThis, OTEL);
+  });
+
+  it("posts to the messages endpoint with the key as the only credential",async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "other-key");
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "other-token");
+    const sent = stubFetch(() => json(200, msg()));
+    const r = await runAi(sdkClientFactory(KEY), ask);
+    expect(r.ok && r.text).toBe('{"ok":1}');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe("https://api.anthropic.com/v1/messages");
+    expect(sent[0].init.method?.toLowerCase()).toBe("post");
+    const headers = new Headers(sent[0].init.headers);
+    expect(headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    expect(headers.get("x-api-key")).toBeNull();
+    expect(headers.get("anthropic-beta")).toBe(AI_FALLBACK_BETA);
+    expect(headers.get("anthropic-version")).toBe("2026-10-21");
+  });
+
+  it("sends the fallback and the web search tool in the body, and the beta only as a header", async () => {
+    const sent = stubFetch(() => json(200, msg()));
+    await runAi(sdkClientFactory(KEY), { ...ask, system: "coach", tools: [webSearchTool(["nih.gov"], 2)] });
+    expect(JSON.parse(String(sent[0].init.body))).toEqual({
+      model: AI_MODEL,
+      max_tokens: AI_MAX_TOKENS,
+      fallbacks: "default",
+      system: "coach",
+      messages: ask.messages,
+      tools: [{ type: "web_search_20260209", name: "web_search", allowed_domains: ["nih.gov"], max_uses: 2 }],
+    });
+  });
+
+  it("maps real API error answers to reasons without leaking their text", async () => {
+    const cases = [
+      [apiError(429, "rate_limit_error"), "rate_limited"],
+      [apiError(429, "rate_limit_error", { error_code: "enforced_spend_limit_reached" }), "rate_limited"],
+      [apiError(401, "authentication_error"), "unavailable"],
+      [apiError(400, "invalid_request_error"), "error"],
+      [apiError(529, "overloaded_error"), "error"],
+    ] as const;
+    for (const [reply, reason] of cases) {
+      stubFetch(reply);
+      expect(await runAi(sdkClientFactory(KEY), ask)).toEqual({ ok: false, reason });
+    }
+  });
+
+  it("is unavailable when the network is down, after the SDK's two retries", async () => {
+    const sent = stubFetch(() => Promise.reject(new TypeError("fetch failed")));
+    expect(await runAi(sdkClientFactory(KEY), ask)).toEqual({ ok: false, reason: "unavailable" });
+    expect(sent).toHaveLength(3);
+  });
+
+  it("records no trace of a call when the app has a tracer registered", async () => {
+    const getTracer = vi.fn();
+    Reflect.set(globalThis, OTEL, { version: "1.10.0", trace: { getTracer } });
+    stubFetch(() => json(200, msg()));
+    expect((await runAi(sdkClientFactory(KEY), ask)).ok).toBe(true);
+    expect(getTracer).not.toHaveBeenCalled();
+  });
+});
+
 describe("buildParams", () => {
   it("pins the model, cap and refusal fallback", () => {
     const p = buildParams({ messages: [{ role: "user", content: "hi" }] });
@@ -150,8 +234,7 @@ describe("runAi", () => {
   });
 
   it("treats an answer that never matched the schema as an error", async () => {
-    const stop = "schema_enforcement_failed" as AiMessage["stop_reason"];
-    expect(await runAi(fake(msg({ stop_reason: stop })).client, req)).toEqual({ ok: false, reason: "error" });
+    expect(await runAi(fake(msg({ stop_reason: "schema_enforcement_failed" })).client, req)).toEqual({ ok: false, reason: "error" });
   });
 
   it("maps SDK errors to reasons and never throws", async () => {

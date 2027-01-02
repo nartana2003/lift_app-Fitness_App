@@ -118,6 +118,15 @@ describe("runAi", () => {
     expect(JSON.stringify(rows)).not.toContain("secret");
   });
 
+  it("saves a reply that is not a message as an error with no model or counts", async () => {
+    for (const reply of ["<html>proxy page</html>", undefined]) {
+      expect(await runAi(client(reply as unknown as AiMessage), ask, "summary")).toEqual({ ok: false, reason: "error" });
+    }
+    await saves();
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toMatchObject({ outcome: "error", model: null, input_tokens: null });
+  });
+
   it("does not wait for the save", async () => {
     mocks.supabaseAdmin.mockReturnValue(database(() => new Promise(() => {})));
     expect((await runAi(client(answer()), ask, "summary")).ok).toBe(true);
