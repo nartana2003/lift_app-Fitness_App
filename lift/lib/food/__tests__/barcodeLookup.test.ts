@@ -27,8 +27,8 @@ describe("lookupBarcode", () => {
     expect((await lookupBarcode("4006381333931")).ok).toBe(true);
   });
 
-  it("asks again for a kept product with no serving size, and keeps the copy when that fails", async () => {
-    const bare = { ...product("4006381333931"), serving: null };
+  it.each([null, 100])("asks again for a kept product with a serving of %s, and keeps the copy when that fails", async (serving) => {
+    const bare = { ...product("4006381333931"), serving };
     localStorage.setItem("lift:barcodes", JSON.stringify({ "4006381333931": bare }));
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     expect(await lookupBarcode("4006381333931")).toEqual({ ok: true, product: bare });

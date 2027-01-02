@@ -113,7 +113,7 @@ export function BarcodeScreen({
 
   const grams = typedNumber(amount);
   const valid = grams !== undefined && grams >= 1 && grams <= MAX_GRAMS;
-  const step = (by: number) => setAmount(String(Math.min(MAX_GRAMS, Math.max(1, Math.round((grams ?? 0) + by)))));
+  const step = (by: number) => setAmount(String(Math.min(MAX_GRAMS, Math.max(1, Math.round(((grams ?? 0) + by) * 10) / 10))));
 
   if (product) {
     const g = valid ? grams : 0;
@@ -127,7 +127,7 @@ export function BarcodeScreen({
               <h3 className="text-lg font-bold">{product.name}</h3>
               <p className="text-sm text-muted">
                 {product.brand && `${product.brand}, `}
-                {product.serving ? `1 serving is ${fmtValue("kcal", product.serving)} g` : "no serving size listed, check the pack"}
+                {product.serving ? `1 serving is ${Math.round(product.serving * 10) / 10} g` : "no serving size listed, check the pack"}
               </p>
             </div>
             <b className="whitespace-nowrap text-lg">{kcal === undefined ? "" : `${Math.round(kcal)} kcal`}</b>
