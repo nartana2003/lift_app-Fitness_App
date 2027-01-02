@@ -10,6 +10,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { aiConfiguredFrom, type AiEnv } from "./configured";
 import { reportFailure } from "../monitoring/report";
+import { recordAiCall } from "./usage";
 
 /** Model for every Lift AI feature that does not name its own. */
 export const AI_MODEL = "claude-sonnet-5-5";
@@ -32,6 +33,8 @@ export type AiRequest = Omit<AiParams, "model" | "max_tokens" | "betas" | "fallb
 /** The narrow seam routes depend on. A fake only has to implement this. */
 export interface AiClient {
   createMessage(params: AiParams): Promise<AiMessage>;
+  /** The signed-in user the calls are made for; set by withAiClient, used for cost tracking only. */
+  userId?: string;
 }
 
 export type AiClientFactory = (apiKey: string) => AiClient;
@@ -105,14 +108,19 @@ export type AiResult =
  * their messages are dropped, so nothing from the request (including the key)
  * can leak into a response. A failed call is reported to monitoring with the
  * reason and `feature` only; having no key (no client) is not a failure.
+ * Every call's token usage is saved for cost tracking (usage.ts).
  */
 export async function runAi(client: AiClient | null, req: AiRequest, feature = "unknown"): Promise<AiResult> {
   if (!client) return { ok: false, reason: "unavailable" };
+  const started = Date.now();
+  let message: AiMessage | undefined;
+  const record = (outcome: string) =>
+    recordAiCall({ feature, outcome, durationMs: Date.now() - started, userId: client.userId, message });
   const fail = (reason: AiFailureReason, reported: string = reason): AiResult => {
     reportFailure("ai", { feature, reason: reported });
+    record(reported);
     return { ok: false, reason };
   };
-  let message: AiMessage;
   try {
     message = await client.createMessage(buildParams(req));
   } catch (err) {
@@ -125,5 +133,6 @@ export async function runAi(client: AiClient | null, req: AiRequest, feature = "
   if (message.stop_reason === "max_tokens") return fail("truncated");
   // Newer models can give up on the JSON schema: the answer is unusable.
   if ((message.stop_reason as string) === "schema_enforcement_failed") return fail("error", "schema_failed");
+  record("ok");
   return { ok: true, text: messageText(message), message };
 }
