@@ -40,7 +40,7 @@ import { escapeForTag, isDateKey, isInt, isMuscle, isNum, isObj, onlyKeys, parse
 import { loadPrompt } from "../../prompts/load";
 
 /** Content block types derived from AiRequest, so the SDK is only imported by lib/ai/client.ts. */
-type ContentBlock = Exclude<AiRequest["messages"][number]["content"], string>[number];
+type ContentBlock = Exclude<AiRequest["messages"][number]["content"], string | undefined>[number];
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 type ImageMediaType = Extract<ImageBlock["source"], { type: "base64" }>["media_type"];
 
