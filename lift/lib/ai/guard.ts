@@ -130,9 +130,10 @@ export function aiRateLimited(retryAfterSec: number): Response {
 
 /**
  * null when the request may go ahead, else the response to send instead
- * (401 not signed in, 429 over the limit).
+ * (401 not signed in, 429 over the limit). `onUser` gets the signed-in user's id
+ * when the request may go ahead.
  */
-export async function guardAiRequest(env: AiEnv = process.env): Promise<Response | null> {
+export async function guardAiRequest(env: AiEnv = process.env, onUser?: (id: string) => void): Promise<Response | null> {
   if (!supabaseConfiguredFrom(env)) return null; // local-only mode: no accounts
   let user: AiUser | null;
   try {
@@ -143,5 +144,6 @@ export async function guardAiRequest(env: AiEnv = process.env): Promise<Response
   if (!user || typeof user.id !== "string" || user.id.trim().length === 0) return aiUnauthorized();
   const limited = limiter.check(user.id);
   if (!limited.ok) return aiRateLimited(limited.retryAfterSec);
+  onUser?.(user.id);
   return null;
 }

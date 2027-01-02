@@ -46,7 +46,10 @@ export async function withAiClient(
 ): Promise<Response> {
   const client = getAiClient(env);
   if (!client) return aiUnavailable();
-  const blocked = await guardAiRequest(env);
+  let userId: string | undefined;
+  const blocked = await guardAiRequest(env, (id) => {
+    userId = id;
+  });
   if (blocked) return blocked;
-  return fn(client);
+  return fn(userId ? { createMessage: (params) => client.createMessage(params), userId } : client);
 }

@@ -17,6 +17,7 @@ export const FAILURE_MESSAGES = {
   cron: "Cron job failed",
   push: "Reminder pushes failed",
   sync: "Sync item moved to dead letters",
+  usage: "AI usage not saved",
 } as const;
 export type FailureKind = keyof typeof FAILURE_MESSAGES;
 

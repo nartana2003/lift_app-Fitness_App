@@ -61,6 +61,16 @@ The `reminders` cron monitor appears in Sentry after the first reminder run. It 
 
 Privacy: `lib/monitoring/scrub.ts` keeps only the error type, stack, page path without ids, and fixed names, codes and counts. Error messages are removed unless they are known fixed texts. Emails, food, body, photo and workout contents, request bodies, headers, cookies and query strings are never sent. There is no session replay. Also turn on "Prevent Storing of IP Addresses" in the Sentry project settings (Security & Privacy).
 
+## AI costs
+
+Each Claude call saves its token counts in `ai_calls` (migration `0016_ai_calls.sql`), never the prompt or the answer. It needs `SUPABASE_SERVICE_ROLE_KEY`; without it nothing is saved. Apply the migration before the deploy; until then the AI features work but no usage is saved. Cost per feature per month, in the Supabase SQL editor:
+
+```sql
+select * from ai_cost_by_month order by month desc, cost_usd desc nulls last;
+```
+
+`cost_usd` leaves out calls to a model without a price: `unpriced_calls` counts them and `unpriced_models` names them. An empty `cost_usd` means no call has a price yet. When a price changes or the app moves to a new model, add a migration that recreates the view with the new price list. The figures are estimates; the Claude Console has the billed amounts.
+
 ## Deploy on Vercel
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
