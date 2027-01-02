@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import foodFile from "@/public/foods.json";
 import { POST } from "@/app/api/ai/log-food/route";
 import { setAiClientFactory, type AiMessage, type AiParams } from "../client";
-import { buildPrompt, LOG_FOOD_SCHEMA, MAX_BODY_BYTES, MAX_GRAMS, MAX_ITEMS, MAX_TEXT, parseResponse, parseResponseText, SYSTEM_PROMPT, validateInput, type LogFoodInput } from "../log-food";
+import { buildPrompt, FOOD_MODEL, LOG_FOOD_SCHEMA, MAX_BODY_BYTES, MAX_GRAMS, MAX_ITEMS, MAX_TEXT, parseResponse, parseResponseText, SYSTEM_PROMPT, validateInput, type LogFoodInput } from "../log-food";
 import { textField } from "../parse-log";
 
 const foods = foodFile.foods as { id: string; name: string }[];
@@ -63,10 +63,19 @@ describe("validateInput", () => {
 });
 
 describe("buildPrompt", () => {
+  it("uses the food model, with more effort for a photo than for words", () => {
+    const photo = buildPrompt({ photo: { media_type: "image/jpeg", data: "AAAA" } });
+    const words = buildPrompt({ text: "dal and rice" });
+    expect([photo.model, words.model]).toEqual([FOOD_MODEL, FOOD_MODEL]);
+    expect(FOOD_MODEL).toBe("claude-sonnet-5-6");
+    expect([photo.output_config?.effort, words.output_config?.effort]).toEqual(["medium", "low"]);
+  });
+
   it("gives the model every food name, cached, and no nutrient value", () => {
     expect(buildPrompt(text).system).toEqual([{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]);
     expect(SYSTEM_PROMPT).toContain(`\n${DAL} Dal`);
     expect(SYSTEM_PROMPT).toMatch(/Rice, white, boiled[^\n]*\(1 cup = 158 g\)/);
+    expect(SYSTEM_PROMPT).toMatch(/\n\d+ Butter cookie, Danish style, from a packet \(1 piece = 7.6 g\)/);
     expect(SYSTEM_PROMPT).not.toMatch(/kcal|\{\{/);
     expect(JSON.stringify(LOG_FOOD_SCHEMA)).not.toMatch(/kcal|protein|calor/i);
   });

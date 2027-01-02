@@ -33,12 +33,14 @@ test("leaving the photo screen early opens nothing later, and a double tap logs 
     await route.fulfill({ json: { items: [{ name: "dal", food_id: dal, item: null, grams: 200, rough: true }] } }).catch(() => {});
   });
 
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByLabel("Photo").setInputFiles(PHOTO);
   await expect.poll(() => calls).toBe(1);
   await page.getByRole("button", { name: "Back" }).click();
   release();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
+  await page.getByRole("button", { name: "Log food" }).click();
   await page.getByLabel("Photo").setInputFiles(PHOTO);
   await page.getByRole("dialog", { name: "Check and log" }).getByRole("button", { name: "Log it" }).dblclick();
   await expect(page.getByRole("dialog")).toHaveCount(0);

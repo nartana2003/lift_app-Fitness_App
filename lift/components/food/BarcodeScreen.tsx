@@ -5,7 +5,7 @@
 // values on the label are never guessed. Log it stores the meal at once.
 import { useEffect, useRef, useState } from "react";
 import { fmtValue, typedNumber } from "@/lib/food/day";
-import { startGrams, type Product } from "@/lib/food/barcode";
+import { labelProblem, startGrams, type Product } from "@/lib/food/barcode";
 import { lookupBarcode, type Lookup } from "@/lib/food/barcodeLookup";
 import { readCode } from "@/lib/food/scan";
 import { Icon, Screen } from "./parts";
@@ -27,12 +27,15 @@ const scaled = (product: Product, key: "kcal" | "protein" | "carbs" | "fat", gra
 export function BarcodeScreen({
   busy,
   error,
+  lastGrams,
   onLog,
   onWrongProduct,
   onBack,
 }: {
   busy: boolean;
   error: string;
+  /** Grams the product was logged at last time, if it was. */
+  lastGrams: (id: string) => number | undefined;
   onLog: (product: Product, grams: number) => void;
   onWrongProduct: (photo: File) => void;
   onBack: () => void;
@@ -55,7 +58,7 @@ export function BarcodeScreen({
     setLooking(false);
     if (found.ok) {
       setProduct(found.product);
-      setAmount(String(startGrams(found.product)));
+      setAmount(String(startGrams(found.product, lastGrams(found.product.id))));
     } else setMessage(REASON[found.reason]);
   }
 
@@ -110,11 +113,12 @@ export function BarcodeScreen({
 
   const grams = typedNumber(amount);
   const valid = grams !== undefined && grams >= 1 && grams <= MAX_GRAMS;
-  const step = (by: number) => setAmount(String(Math.min(MAX_GRAMS, Math.max(1, Math.round((grams ?? 0) + by)))));
+  const step = (by: number) => setAmount(String(Math.min(MAX_GRAMS, Math.max(1, Math.round(((grams ?? 0) + by) * 10) / 10))));
 
   if (product) {
     const g = valid ? grams : 0;
     const kcal = scaled(product, "kcal", g);
+    const problem = labelProblem(product.per100);
     return (
       <Screen title="Barcode" onBack={() => setProduct(null)}>
         <div className="space-y-3">
@@ -123,11 +127,17 @@ export function BarcodeScreen({
               <h3 className="text-lg font-bold">{product.name}</h3>
               <p className="text-sm text-muted">
                 {product.brand && `${product.brand}, `}
-                {product.serving ? `1 serving is ${fmtValue("kcal", product.serving)} g` : "values per 100 g"}
+                {product.serving ? `1 serving is ${Math.round(product.serving * 10) / 10} g` : "no serving size listed, check the pack"}
               </p>
             </div>
             <b className="whitespace-nowrap text-lg">{kcal === undefined ? "" : `${Math.round(kcal)} kcal`}</b>
           </div>
+          {problem && (
+            <p role="alert" className="card rounded-xl p-3 text-sm">
+              <b className="block">These numbers look wrong</b>
+              {problem} Check the pack before you log it, or take a photo instead.
+            </p>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {(["protein", "carbs", "fat"] as const).map((k) => (
               <div key={k} className="card rounded-xl p-3">

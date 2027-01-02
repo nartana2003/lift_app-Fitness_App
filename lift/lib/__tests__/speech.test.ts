@@ -3,9 +3,9 @@ import {
   MSG_MIC_BLOCKED,
   MSG_MIC_FAILED,
   appendSpoken,
-  finalText,
   getRecognition,
   speechError,
+  spokenText,
   type SpeechEventLike,
 } from "@/lib/speech";
 
@@ -38,13 +38,13 @@ describe("appendSpoken", () => {
   });
 });
 
-describe("finalText", () => {
-  it("keeps only final results from resultIndex on", () => {
-    const e: SpeechEventLike = { resultIndex: 1, results: [res("old", true), res("bench press", true), res("three", false)] };
-    expect(finalText(e)).toBe("bench press");
+describe("spokenText", () => {
+  it("keeps every result, final and still changing, whatever the resultIndex", () => {
+    const e: SpeechEventLike = { resultIndex: 1, results: [res("bench press", true), res("three", false)] };
+    expect(spokenText(e)).toBe("bench press three");
   });
-  it("is empty with only interim results", () => {
-    expect(finalText({ resultIndex: 0, results: [res("be", false)] })).toBe("");
+  it("is empty with no results", () => {
+    expect(spokenText({ resultIndex: 0, results: [] })).toBe("");
   });
 });
 

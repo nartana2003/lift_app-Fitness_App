@@ -50,7 +50,11 @@ export type Body = {
 export const weightOk = (kg: number | undefined): kg is number => kg !== undefined && kg >= 20 && kg <= 400;
 export const heightOk = (cm: number | undefined): cm is number => cm !== undefined && cm >= 100 && cm <= 250;
 
-export type WorkedOut = { resting?: number; kcal?: number; protein?: number };
+/** The least calories Lift suggests: common guidance for eating without medical supervision. */
+export const leastGoal = (gender: Gender | "") => (gender === "female" ? 1200 : 1500);
+
+/** `raised`: the formula gave less than leastGoal, so `kcal` is that. */
+export type WorkedOut = { resting?: number; kcal?: number; protein?: number; raised?: boolean };
 
 /**
  * What can be worked out: protein needs only the weight. Calories need male or female,
@@ -65,7 +69,11 @@ export function workedOut(body: Body, activity: ActivityLevel | null, goal: Goal
   const resting = 10 * weight + 6.25 * height - 5 * age + (gender === "male" ? 5 : -161);
   out.resting = Math.round(resting);
   const factor = ACTIVITY.find((a) => a.key === activity)?.factor;
-  if (factor) out.kcal = Math.round((resting * factor * (100 + goalPercent(goal))) / 100 / 10) * 10;
+  if (factor) {
+    const kcal = Math.round((resting * factor * (100 + goalPercent(goal))) / 100 / 10) * 10;
+    out.kcal = Math.max(leastGoal(gender), kcal);
+    if (kcal < out.kcal) out.raised = true;
+  }
   return out;
 }
 
@@ -74,4 +82,27 @@ export function dailyGoals(own: { kcal_goal: number | null; protein_goal: number
   // Nothing is worked out before the user has said how active they are.
   const made = own.activity ? workedOut(body, own.activity, goal, today) : {};
   return { kcal: own.kcal_goal ?? made.kcal ?? null, protein: own.protein_goal ?? made.protein ?? null };
+}
+
+/**
+ * Grams of total sugar a day: the reference value food labels use in Australia and New Zealand
+ * (Food Standards Code 1.2.8-8). The lower limit people know (WHO, 10% of calories) is for added
+ * and free sugars, and the foods only list total sugars, which count fruit and milk.
+ */
+export const SUGAR_LIMIT = 90;
+
+export type OtherTargets = Partial<Record<"carbs" | "fat" | "fibre" | "sugar" | "sodium", number>>;
+
+/**
+ * The day's figures for what has no goal of its own: fat 30% of calories, carbs what is
+ * left after protein and fat, sodium at most 2,000 mg, sugar at most SUGAR_LIMIT and fibre
+ * 30 g (male) or 25 g (female). One with nothing to work from is left out.
+ */
+export function otherTargets({ kcal, protein }: { kcal: number | null; protein: number | null }, gender: Gender | ""): OtherTargets {
+  const out: OtherTargets = { sodium: 2000, sugar: SUGAR_LIMIT };
+  if (gender === "male" || gender === "female") out.fibre = gender === "male" ? 30 : 25;
+  if (!kcal) return out;
+  out.fat = Math.round((kcal * 0.3) / 9);
+  if (protein !== null) out.carbs = Math.max(0, Math.round((kcal - protein * 4 - out.fat * 9) / 4));
+  return out;
 }

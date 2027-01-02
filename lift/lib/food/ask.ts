@@ -3,7 +3,7 @@
 // the user's own foods, never from the answer.
 import type { MealIngredient, UserFoodRow } from "../offline/db";
 import { ingredientOf, oneServe, round2 } from "./day";
-import { loadFoods } from "./load";
+import { freshFoods, loadFoods } from "./load";
 import { userFoods } from "./log";
 import type { Food } from "./types";
 
@@ -127,7 +127,10 @@ export async function findFoods(
     if (!res.ok) return failed(MESSAGES[res.status] ?? MSG_FAILED);
     const items = readItems(await res.json());
     if (!items || !file) return failed(MSG_FAILED);
-    const found = ingredientsFrom(items, file.foods, own, current, uncounted, offered);
+    // A food added to the database since this device kept its copy.
+    const unknown = items.some((i) => i.food_id && !file.foods.some((f) => f.id === i.food_id));
+    const { foods } = (unknown && (await freshFoods())) || file;
+    const found = ingredientsFrom(items, foods, own, current, uncounted, offered);
     if (found.ingredients.length) return { ok: true, ...found };
     return {
       ok: false,

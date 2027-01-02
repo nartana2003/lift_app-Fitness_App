@@ -99,26 +99,25 @@ describe("Weekly summary", () => {
     expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("You got stronger")).toBeNull();
     const totals = screen.getByRole("region", { name: "Totals" });
-    expect(totals).toHaveTextContent("2workouts");
-    expect(totals).toHaveTextContent("2h 0mtime");
-    expect(totals).toHaveTextContent("10,390kg");
-    expect(totals).not.toHaveTextContent("Compared");
-    expect(totals).not.toHaveTextContent("▲");
+    expect(totals).toHaveTextContent("2workouts▲ 1");
+    expect(totals).toHaveTextContent("2h 0mtime▲ 1h 0m");
+    expect(totals).toHaveTextContent("10,390kg▲ 5,815");
+    expect(totals).toHaveTextContent("Compared with the week before");
     expect(await card("Wins")).toHaveTextContent(/Record:Barbell Bench Press - Medium Grip\+2\.5 kgRecord:Barbell Squat\+5,120 kg totalUp on last time:Seated Cable Rows\+1 rep/);
     expect(await card("Primary muscles")).toHaveTextContent("Quads7,040 kg11/11 sets");
-    expect(await card("Secondary muscles")).toHaveTextContent("GlutesTarget not met3,520 kg5.5/11 sets");
+    expect(await card("Secondary muscles")).toHaveTextContent("Glutes3,520 kg5.5/11 sets");
     expect(screen.getByRole("img", { name: /^Muscles trained\. Primary: Chest, Back, Quads\. Secondary: / })).toBeInTheDocument();
     // Only trained muscles are on the body map.
     expect(screen.queryByRole("img", { name: /^Muscles trained.*Neck/ })).toBeNull();
   });
 
-  it("explains the muscle lists in a tooltip and marks muscles under target", async () => {
+  it("explains the muscle lists in a tooltip, with no label on muscles under target", async () => {
     open();
     const primary = await card("Primary muscles");
     fireEvent.click(within(primary).getByRole("button", { name: "About Primary muscles" }));
     expect(within(primary).getByRole("note")).toHaveTextContent("your weekly goal");
-    expect(within(primary).getAllByText("Target not met").length).toBeGreaterThan(0);
-    expect(within(primary).getAllByText("Target not met")[0]).toHaveClass("rounded-full", "bg-accent", "text-accent-ink");
+    expect(within(primary).getAllByTestId("sets-target")[0]).toHaveAttribute("data-met", "false");
+    expect(screen.queryByText("Target not met")).toBeNull();
   });
 
   it("shows each muscle's sets against its weekly target, black when met and grey when short", async () => {
@@ -170,15 +169,77 @@ describe("Weekly summary", () => {
     await waitFor(() => expect(primary).toHaveTextContent("Quads7,040 kg11 sets"));
     expect(within(primary).getAllByTestId("sets-target")).toHaveLength(2);
     const secondary = await card("Secondary muscles");
-    expect(secondary).toHaveTextContent("CalvesTarget not met");
+    expect(secondary).toHaveTextContent("Forearms0/7 sets");
     expect(secondary).toHaveTextContent("Neck0 sets");
+  });
+
+  /** The All, Met and Not met buttons, as shown. */
+  const filter = async () => within(await screen.findByRole("group", { name: "Show muscles" })).getAllByRole("button").map((b) => b.textContent);
+  const pickFilter = (name: RegExp) => fireEvent.click(within(screen.getByRole("group", { name: "Show muscles" })).getByRole("button", { name }));
+
+  it("filters the lists to the muscles whose target was met or not, opening on All", async () => {
+    await setTarget("Neck", 0);
+    open();
+    // Neck has no goal: it is under All only.
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 1", "Not met 14"]));
+    expect(screen.getByRole("button", { name: "All 16" })).toHaveAttribute("aria-pressed", "true");
+    expect(await card("Secondary muscles")).toHaveTextContent("Neck0 sets");
+    const bench = "2,000 kg4/11 sets";
+    expect(await card("Primary muscles")).toHaveTextContent(`Chest${bench}`);
+    const width = () => (screen.getByText("2,000 kg").previousElementSibling as HTMLElement).style.width;
+    const before = width();
+
+    pickFilter(/^Not met/);
+    expect(screen.getByRole("button", { name: "Not met 14" })).toHaveAttribute("aria-pressed", "true");
+    expect(order(await card("Primary muscles"))).toEqual(["Chest", "Back"]);
+    expect(order(await card("Secondary muscles"))).toHaveLength(12);
+    expect(screen.queryByText("Neck")).toBeNull();
+    // The bars keep their scale.
+    expect(await card("Primary muscles")).toHaveTextContent(`Chest${bench}`);
+    expect(width()).toBe(before);
+
+    pickFilter(/^Met/);
+    expect(order(await card("Primary muscles"))).toEqual(["Quads"]);
+    expect(screen.queryByRole("heading", { name: "Secondary muscles" })).toBeNull();
+
+    pickFilter(/^All/);
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
+  });
+
+  it("keeps the filter when moving to the month, and says so when no target was met", async () => {
+    open("?view=week&date=2026-12-07");
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 0", "Not met 16"]));
+    pickFilter(/^Met/);
+    expect(screen.getByText("No targets met this week.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Primary muscles" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    // December is running.
+    expect(await screen.findByText("No targets met yet this month.")).toBeInTheDocument();
+    expect(await filter()).toEqual(["All 16", "Met 0", "Not met 16"]);
+  });
+
+  it("says when every target was met, and has no filter without any target", async () => {
+    for (const m of MUSCLE_GROUPS) await setTarget(m, m === "Quads" ? 5 : 0);
+    const view = open();
+    await waitFor(async () => expect(await filter()).toEqual(["All 16", "Met 1", "Not met 0"]));
+    pickFilter(/^Not met/);
+    expect(screen.getByText("All targets met this week.")).toBeInTheDocument();
+    view.unmount();
+
+    await setTarget("Quads", 0);
+    open();
+    // The lists show with the default goals first, until the saved ones have loaded.
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Show muscles" })).toBeNull());
+    expect(screen.queryByTestId("sets-target")).toBeNull();
+    expect(order(await card("Secondary muscles"))).toContain("Neck");
   });
 
   it("has no Missed or Muscles Hit lists; the cards carry each target", async () => {
     await setTarget("Chest", 7);
     open();
     const primary = await card("Primary muscles");
-    await waitFor(() => expect(primary.textContent).toContain("ChestTarget not met2,000 kg4/7 sets"));
+    await waitFor(() => expect(primary.textContent).toContain("Chest2,000 kg4/7 sets"));
     for (const name of ["Missed", "Still to do", "Every muscle hit"]) expect(screen.queryByRole("heading", { name })).toBeNull();
     expect(screen.queryByRole("button", { name: /Muscles Hit/ })).toBeNull();
   });
@@ -198,14 +259,14 @@ describe("Weekly summary", () => {
     expect(screen.queryByRole("heading", { name: "Wins" })).toBeNull();
   });
 
-  it("the running week says what is still to do", async () => {
+  it("the running week compares with the same stretch of last week", async () => {
     await log(dec(21), { [BENCH]: [3, 8, 62.5] });
     open("?view=week&date=2026-12-21");
     await card("Primary muscles");
     expect(screen.queryByRole("heading", { name: "Still to do" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Missed" })).toBeNull();
-    expect(screen.queryByText(/Compared with/)).toBeNull();
-    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workout");
+    expect(screen.getByText("Compared with this point last week")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Totals" })).toHaveTextContent("1workoutsame");
   });
 
   it("follows the week start and unit settings", async () => {
@@ -241,14 +302,13 @@ describe("Monthly summary and Past", () => {
     expect(await card("Wins")).toBeInTheDocument();
     expect(screen.queryByText("Strong month")).toBeNull();
     expect(within(await card("Wins")).getAllByText("Record:")).toHaveLength(1);
-    expect(screen.queryByText(/Compared with/)).toBeNull();
+    expect(screen.getByText("Compared with this point in November")).toBeInTheDocument();
     expect(await card("Wins")).toHaveTextContent("+5 kg");
     expect(screen.queryByRole("list", { name: "Days trained" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Muscle targets" })).toBeNull();
     // The month's sets against the weekly target scaled to the month (11 x 31 / 7 = 49).
     const primary = await card("Primary muscles");
     expect(within(primary).getAllByTestId("sets-target").map((b) => b.textContent)).toContain("14/49 sets");
-    expect(primary).toHaveTextContent("Target not met");
   });
 
   it("switches between week and month in the screen", async () => {
@@ -445,7 +505,7 @@ describe("SummaryCard on Progress", () => {
     localStorage.removeItem("lift.summaryKind");
     open("?view=month");
     await screen.findByRole("heading", { name: "December 2026" });
-    expect(localStorage.getItem("lift.summaryKind")).toBe("month");
+    await waitFor(() => expect(localStorage.getItem("lift.summaryKind")).toBe("month"));
     await renderCard();
     const link = screen.getByRole("link", { name: /Summary/ });
     await waitFor(() => expect(link).toHaveAttribute("href", "/progress/summary?view=month"));

@@ -24,7 +24,7 @@ import {
   type WorkoutRow,
 } from "./offline/db";
 import { catchUpWeekFromRemote, weekTooBig, cleanMediaPhoto, cleanMediaThumbnail, cleanMediaVideo, foodSettingsFromRemote, hasMedia, legacyRenames, mealFromRemote, userFoodFromRemote } from "./offline/remote";
-import { enqueue, FOOD_SETTINGS_LOADED_KEY } from "./offline/sync";
+import { enqueue, FOOD_SETTINGS_LOADED_KEY, WORKOUT_SENDS_KEY } from "./offline/sync";
 import { MAX_DISTANCE_KM, MAX_DURATION_SEC } from "./cardio";
 
 export const BACKUP_FORMAT = "lift-backup";
@@ -32,9 +32,9 @@ export const BACKUP_VERSION = 1;
 
 /**
  * meta keys never written to (or restored from) a backup: the Lyfta API key is a
- * secret, and lastPull and the food settings mark are per-device sync state.
+ * secret, and lastPull, the upload count and the food settings mark are per-device sync state.
  */
-export const EXCLUDED_META_KEYS: readonly string[] = ["lyfta_key", "lastPull", FOOD_SETTINGS_LOADED_KEY];
+export const EXCLUDED_META_KEYS: readonly string[] = ["lyfta_key", "lastPull", FOOD_SETTINGS_LOADED_KEY, WORKOUT_SENDS_KEY];
 
 /**
  * A photo with its image inlined as a base64 data URL, so it fits in JSON.

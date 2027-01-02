@@ -17,6 +17,8 @@ const server = vi.hoisted(() => {
     refuse: new Set<string>(),
     /** Tables whose uploads fail for now. */
     unwell: new Set<string>(),
+    /** A server without meals.ai_guess (migration 0015 not applied). */
+    noGuess: false,
     selects: [] as string[],
     /** Runs before each answer, with the select's label. */
     onSelect: undefined as undefined | ((label: string) => unknown),
@@ -40,6 +42,7 @@ const server = vi.hoisted(() => {
       state.selects.push(label);
       if ((await state.onSelect?.(label)) === "fail") return ok({ data: null, error: { message: "network" } });
       if (state.missing.has(name)) return ok({ data: null, ...missing(name) });
+      if (state.noGuess && name === "meals" && columns.includes("ai_guess")) return ok({ data: null, error: { code: "42703", message: "column meals.ai_guess does not exist" }, status: 400 });
       let rows = [...table(name).values()];
       if (FOOD.includes(name)) {
         rows = rows
@@ -59,11 +62,12 @@ const server = vi.hoisted(() => {
       upsert: async (row: Record<string, unknown>) => {
         if (state.missing.has(name)) return missing(name);
         if (state.unwell.has(name)) return { error: { code: "57014", message: "timeout" }, status: 503 };
+        if (state.noGuess && name === "meals" && "ai_guess" in row) return { error: { code: "PGRST204", message: "Could not find the 'ai_guess' column of 'meals' in the schema cache" }, status: 400 };
         if (state.refuse.has(name)) return { error: { code: "23514", message: "check" }, status: 400 };
         const k = String(name === "food_settings" ? row.user_id : row.id);
         const cur = table(name).get(k);
         // Mirrors the food_log_keep_later trigger.
-        if (!FOOD.includes(name) || !cur || Date.parse(row.updated_at as string) > Date.parse(cur.updated_at as string)) table(name).set(k, { ...row });
+        if (!FOOD.includes(name) || !cur || Date.parse(row.updated_at as string) > Date.parse(cur.updated_at as string)) table(name).set(k, { ...cur, ...row });
         return { error: null, status: 201 };
       },
       delete: () => ({ eq: async () => ({ error: null, status: 204 }) }),
@@ -116,6 +120,7 @@ beforeEach(async () => {
   server.state.missing.clear();
   server.state.refuse.clear();
   server.state.unwell.clear();
+  server.state.noGuess = false;
   server.state.selects = [];
   server.state.onSelect = undefined;
   net.onLine = true;
@@ -445,6 +450,69 @@ describe("a server without migration 0013", () => {
     await settle();
     expect(await pendingCount()).toBe(0);
     expect(server.table("meals").size + server.table("foods").size + server.table("food_settings").size).toBe(3);
+  });
+});
+
+describe("the AI's first guess", () => {
+  const ai_guess = { ingredients: [{ ...tofu, grams: 150, amount: 150, rough: true }], missing: [{ name: "Poi", grams: 80 }] };
+  const photoMeal = { ...lunch, source: "photo" as const };
+
+  it("stays as it was through later edits, and reaches a second device", async () => {
+    const m = await saveMeal({ ...photoMeal, ai_guess }, NOW);
+    const edited = await saveMeal({ ...photoMeal, id: m.id, name: "Mine" }, LATER);
+    expect(edited).toMatchObject({ name: "Mine", ingredients: [{ grams: 200 }], ai_guess });
+    await settle();
+    await freshDevice();
+    await pullFood();
+    expect(await mealsOn(DAY)).toEqual([edited]);
+  });
+
+  it("is not lost when a device that does not have it edits the meal", async () => {
+    const m = await saveMeal({ ...photoMeal, ai_guess }, NOW);
+    await settle();
+    await freshDevice();
+    const { ai_guess: _none, ...older } = m;
+    await db.meals.put(older);
+    await saveMeal({ ...photoMeal, id: m.id, name: "Edited there" }, LATER);
+    await settle();
+    expect(server.table("meals").get(m.id)).toMatchObject({ name: "Edited there", ai_guess });
+  });
+
+  it("a server without the column keeps such meals queued, sends the rest, and gets them once migration 0015 is applied", async () => {
+    server.state.noGuess = true;
+    const first = await saveMeal(lunch, NOW);
+    const m = await saveMeal({ ...photoMeal, ai_guess }, NOW);
+    await saveUserFood(dal, NOW);
+    await settle();
+    expect(server.table("meals").has(first.id)).toBe(true);
+    expect(server.table("foods").size).toBe(1);
+    expect((await db.outbox.toArray()).map((o) => o.row.id)).toEqual([m.id]);
+    // Far past the retry caps it is still queued, never given up on.
+    for (let i = 0; i < 25; i++) await flush();
+    expect(await deadLetters()).toEqual([]);
+
+    server.state.noGuess = false;
+    await settle();
+    expect(await pendingCount()).toBe(0);
+    expect(server.table("meals").get(m.id)?.ai_guess).toEqual(ai_guess);
+  });
+
+  it("a server without the column is still pulled from, keeping a guess that is only here", async () => {
+    server.state.noGuess = true;
+    await db.meals.put({ ...photoMeal, id: id(1), photo_path: null, updated_at: NOW.toISOString(), deleted_at: null, ai_guess });
+    putServer("meals", serverMeal(1, { name: "Changed", updated_at: LATER.toISOString() }));
+    putServer("meals", serverMeal(2));
+    await pullFood();
+    expect(await db.meals.get(id(1))).toMatchObject({ name: "Changed", ai_guess });
+    expect(await db.meals.get(id(2))).toBeTruthy();
+  });
+
+  it("another failure while downloading does not fall back to a pull without it", async () => {
+    putServer("meals", serverMeal(1, { ai_guess }));
+    let asked = 0;
+    server.state.onSelect = (label) => (label === "meals in 1" && ++asked ? "fail" : undefined);
+    await pullFood();
+    expect([asked, await db.meals.count()]).toEqual([1, 0]);
   });
 });
 

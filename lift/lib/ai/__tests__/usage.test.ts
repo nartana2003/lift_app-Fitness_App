@@ -10,7 +10,7 @@ vi.mock("../../supabase/server", () => ({ supabaseAdmin: mocks.supabaseAdmin }))
 import { POST as logFood } from "@/app/api/ai/log-food/route";
 import { runAi, setAiClientFactory, type AiClient, type AiMessage } from "../client";
 import { setAiRateLimiter, setAiUserResolver } from "../guard";
-import { aiOk, withAiClient } from "../respond";
+import { aiOk, withAiClient, withCoachAiClient } from "../respond";
 import { aiCallRow } from "../usage";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -104,6 +104,7 @@ describe("runAi", () => {
       [answer(), "ok"],
       [answer({ stop_reason: "refusal" }), "refused"],
       [answer({ stop_reason: "max_tokens" }), "truncated"],
+      [answer({ stop_reason: "schema_enforcement_failed" }), "schema_failed"],
       [new Anthropic.RateLimitError(429, undefined, "x", new Headers()), "rate_limited"],
       [new Anthropic.AuthenticationError(401, undefined, "x", new Headers()), "key_rejected"],
       [new Anthropic.APIConnectionError({ message: "x" }), "no_connection"],
@@ -112,7 +113,7 @@ describe("runAi", () => {
     for (const [reply] of cases) await runAi(client(reply), ask, "summary");
     await saves();
     expect(rows.map((r) => r.outcome)).toEqual(cases.map(([, outcome]) => outcome));
-    expect(rows.map((r) => r.input_tokens)).toEqual([100, 100, 100, null, null, null, null]);
+    expect(rows.map((r) => r.input_tokens)).toEqual([100, 100, 100, 100, null, null, null, null]);
     expect(rows.every((r) => r.feature === "summary")).toBe(true);
     expect(JSON.stringify(rows)).not.toContain("secret");
   });
@@ -167,6 +168,18 @@ describe("routes", () => {
     await withAiClient(route, { ANTHROPIC_API_KEY: "sk-ant-test" });
     await saves();
     expect(rows.map((r) => r.user_id)).toEqual([USER, null]);
+  });
+
+  it("a Coach route saves its user, and nothing for an account outside the beta", async () => {
+    setAiClientFactory(() => client(answer()));
+    const route = async (c: AiClient) => aiOk((await runAi(c, ask, "review-setup")).ok);
+    const coachEnv = { ...env(), COACH_BETA_EMAILS: "in@example.com" };
+    setAiUserResolver(async () => ({ id: "outsider", email: "out@example.com" }));
+    expect((await withCoachAiClient(route, coachEnv)).status).toBe(403);
+    setAiUserResolver(async () => ({ id: USER, email: "in@example.com" }));
+    expect((await withCoachAiClient(route, coachEnv)).status).toBe(200);
+    await saves();
+    expect(rows.map((r) => r.user_id)).toEqual([USER]);
   });
 
   it("log-food is saved under its own name", async () => {

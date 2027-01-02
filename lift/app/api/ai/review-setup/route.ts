@@ -1,6 +1,6 @@
 import catalogueJson from "@/data/exercises.json";
 import { runAi } from "@/lib/ai/client";
-import { aiFailure, aiOk, withAiClient } from "@/lib/ai/respond";
+import { aiFailure, aiOk, withCoachAiClient } from "@/lib/ai/respond";
 import { invalidRequest, readJsonBody } from "@/lib/ai/request";
 import { MAX_BODY_BYTES, buildContext, buildPrompt, resolveResponse, validateInput } from "@/lib/ai/review-setup";
 import type { Exercise } from "@/lib/exercises";
@@ -22,7 +22,7 @@ const byId = new Map(catalogue.map((e) => [e.id, e]));
  * codes otherwise.
  */
 export async function POST(req: Request): Promise<Response> {
-  return withAiClient(async (client) => {
+  return withCoachAiClient(async (client) => {
     const body = await readJsonBody(req, MAX_BODY_BYTES);
     if (!body.ok) return invalidRequest(body.status);
     const checked = validateInput(body.value, byId);

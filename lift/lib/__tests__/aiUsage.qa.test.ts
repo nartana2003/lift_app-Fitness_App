@@ -15,6 +15,7 @@ vi.mock("../monitoring/report", () => ({ reportFailure: mocks.reportFailure }));
 
 import { AI_MODEL, runAi, setAiClientFactory, type AiClient, type AiMessage } from "../ai/client";
 import { createRateLimiter, setAiRateLimiter, setAiUserResolver } from "../ai/guard";
+import { FOOD_MODEL } from "../ai/log-food";
 import { aiOk, withAiClient } from "../ai/respond";
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -76,6 +77,7 @@ afterEach(() => {
 const failures: (AiMessage | Error)[] = [
   answer({ stop_reason: "refusal" }),
   answer({ stop_reason: "max_tokens" }),
+  answer({ stop_reason: "schema_enforcement_failed" }),
   new Anthropic.RateLimitError(429, { error: { message: SECRET } }, SECRET, new Headers()),
   new Anthropic.AuthenticationError(401, undefined, SECRET, new Headers()),
   new Anthropic.APIConnectionError({ message: SECRET }),
@@ -280,10 +282,10 @@ describe("migration 0016", () => {
     "claude-opus-4-8": [5, 6.25, 0.5, 25],
   };
 
-  it("prices match the published list and include the app's model", () => {
+  it("prices match the published list and include the app's models", () => {
     const rows = [...SQL.matchAll(/\('(claude-[a-z0-9-]+)', ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\)/g)];
     expect(Object.fromEntries(rows.map(([, m, ...n]) => [m, n.map(Number)]))).toEqual(PUBLISHED);
-    expect(PUBLISHED[AI_MODEL]).toBeDefined();
+    for (const model of [AI_MODEL, FOOD_MODEL]) expect(PUBLISHED[model], model).toBeDefined();
     // 10 dollars per 1,000 searches.
     expect(SQL).toContain("c.web_searches * 0.01");
   });

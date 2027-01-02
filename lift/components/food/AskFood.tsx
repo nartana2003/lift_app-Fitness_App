@@ -7,9 +7,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { dataUrlToBlob } from "@/lib/dataExport";
 import { shrinkPhoto } from "@/lib/exerciseMedia";
 import { findFoods, MAX_TEXT, type Found } from "@/lib/food/ask";
+import { photoMealId } from "@/lib/food/log";
 import { db } from "@/lib/offline/db";
 import { fetchMealPhoto } from "@/lib/offline/mealPhotoSync";
-import { appendSpoken, finalText, getRecognition, speechError, type Recognition } from "@/lib/speech";
+import { appendSpoken, getRecognition, speechError, spokenText, type Recognition } from "@/lib/speech";
 import { Icon, roundButton, Screen } from "./parts";
 
 /** Opens the phone's own choice of camera or photo library. */
@@ -33,7 +34,7 @@ function PhotoInput({ className, onPhoto, children }: { className: string; onPho
 
 type Ways = { onSay: () => void; onPhoto: (file: File) => void; onScan: () => void; onSearch: () => void };
 
-export function LogTiles({ onSay, onPhoto, onScan, onSearch }: Ways) {
+function LogTiles({ onSay, onPhoto, onScan, onSearch }: Ways) {
   const tile = "card flex flex-col items-center gap-2 p-5 text-sm font-semibold";
   return (
     <div className="grid grid-cols-2 gap-2">
@@ -108,11 +109,30 @@ export function MealPhoto({ blob }: { blob: Blob }) {
 
 /** A logged meal's photo, brought from the server when this device does not have it. */
 export function LoggedPhoto({ id }: { id: string }) {
-  const row = useLiveQuery(() => db.meal_photos.get(id), [id]);
+  const blob = useLoggedPhoto(id);
+  return blob ? <MealPhoto blob={blob} /> : null;
+}
+
+/** The same photo, filling its box in the logged list. Its source icon until there is one. */
+export function LoggedThumb({ id, children }: { id: string; children: React.ReactNode }) {
+  const blob = useLoggedPhoto(id);
+  if (!blob) return children;
+  // Hidden from screen readers: the row's button is named by the meal.
+  return (
+    <span aria-hidden className="size-full [&>img]:size-full [&>img]:rounded-none">
+      <MealPhoto blob={blob} />
+    </span>
+  );
+}
+
+function useLoggedPhoto(id: string) {
+  // A saved food logged again shows the photo it was last logged with.
+  const from = useLiveQuery(() => photoMealId(id), [id]);
+  const row = useLiveQuery(async () => (from ? db.meal_photos.get(from) : undefined), [from]);
   useEffect(() => {
-    void fetchMealPhoto(id);
-  }, [id]);
-  return row ? <MealPhoto blob={row.blob} /> : null;
+    if (from) void fetchMealPhoto(from);
+  }, [from]);
+  return row?.blob;
 }
 
 /** Works out the foods in a photo, or says why it could not and offers the other ways to log. */
@@ -228,8 +248,10 @@ function AskBar({ label, placeholder, hint, onSend }: { label: string; placehold
     const r = new Ctor();
     r.lang = navigator.language || "en-AU";
     r.continuous = true;
-    r.interimResults = false;
-    r.onresult = (e) => setText((t) => appendSpoken(t, finalText(e), MAX_TEXT));
+    r.interimResults = true;
+    // Words show as they are said, after what was already in the box.
+    const before = text;
+    r.onresult = (e) => setText(appendSpoken(before, spokenText(e), MAX_TEXT));
     r.onerror = (e) => setError(speechError(e.error));
     r.onend = () => setListening(false);
     rec.current = r;
@@ -242,9 +264,15 @@ function AskBar({ label, placeholder, hint, onSend }: { label: string; placehold
     }
   };
 
+  /** Stops the mic and ignores late words, so they cannot replace what is in the box. */
+  const hush = () => {
+    if (rec.current) rec.current.onresult = null;
+    rec.current?.stop();
+  };
+
   async function send() {
     if (busy || !text.trim()) return;
-    rec.current?.stop();
+    hush();
     const mine = new AbortController();
     stop.current = mine;
     setBusy(true);
@@ -273,7 +301,10 @@ function AskBar({ label, placeholder, hint, onSend }: { label: string; placehold
           className="min-w-0 flex-1 resize-none bg-transparent outline-none"
           value={text}
           readOnly={busy}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            hush();
+            setText(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
             e.preventDefault();

@@ -8,6 +8,7 @@ import { MUSCLE_GROUPS } from "../muscles";
 import { NUTRIENTS, VITAMINS_AND_MINERALS, type NutrientKey, type Nutrients } from "../food/types";
 import type {
   ActivityLevel,
+  AiGuess,
   CatchUpAddedDay,
   CatchUpPlanItem,
   CatchUpWeekData,
@@ -262,6 +263,11 @@ export function deletedCustomExerciseIds(rows: readonly Row[]): string[] {
 /** The server has no exercises.deleted_at yet (migration 0010 not applied): an error naming the column. */
 export function isMissingDeletedAt(error: { code?: unknown; message?: unknown } | null | undefined): boolean {
   return !!error && typeof error.message === "string" && /deleted_at/.test(error.message);
+}
+
+/** The server has no meals.ai_guess yet (migration 0015 not applied). A check that refuses the value also names it, so the code decides. */
+export function isMissingAiGuess(error: { code?: unknown; message?: unknown } | null | undefined): boolean {
+  return !!error && (error.code === "42703" || error.code === "PGRST204") && typeof error.message === "string" && /ai_guess/.test(error.message);
 }
 
 // ---------- Exercise renames ----------
@@ -623,9 +629,22 @@ function cleanIngredient(v: unknown): MealIngredient | null {
   const per100 = cleanNutrients(v.per100);
   const { grams, amount } = v;
   if (!food_id || !name || !unit || !per100 || !amountOk(grams, MAX_GRAMS, true) || !amountOk(amount, MAX_GRAMS, true)) return null;
-  return { food_id, name, grams, unit, amount, rough: v.rough === true, per100 };
+  const out: MealIngredient = { food_id, name, grams, unit, amount, rough: v.rough === true, per100 };
+  if (amountOk(v.serves, MAX_SERVES) && v.serves !== 1) out.serves = v.serves;
+  return out;
 }
 const cleanIngredients = (v: unknown) => cleanAll(v, MAX_INGREDIENTS, cleanIngredient);
+
+/** The AI's first guess, or null when there is none or any part of it is unusable. */
+function cleanGuess(v: unknown): AiGuess | null {
+  if (!isRow(v)) return null;
+  const ingredients = cleanIngredients(v.ingredients);
+  const missing = cleanAll(v.missing, MAX_INGREDIENTS, (m) => {
+    const name = isRow(m) ? foodText(m.name, MAX_FOOD_NAME) : null;
+    return name && isRow(m) && amountOk(m.grams, MAX_GRAMS, true) ? { name, grams: m.grams } : null;
+  });
+  return ingredients && missing ? { ingredients, missing } : null;
+}
 
 /** The change time and delete mark, or null when either is not a time. */
 function cleanTimes(r: Row): { updated_at: string; deleted_at: string | null } | null {
@@ -637,6 +656,7 @@ function cleanTimes(r: Row): { updated_at: string; deleted_at: string | null } |
 /**
  * A meal from the server, a backup or a screen in the local shape, or null when any
  * part of it is unusable: dropping one ingredient would quietly change the day's totals.
+ * Only an unusable AI guess is left out on its own: the meal does not depend on it.
  */
 export function mealFromRemote(r: Row): MealRow | null {
   const id = uuidOf(r.id);
@@ -649,7 +669,8 @@ export function mealFromRemote(r: Row): MealRow | null {
   // The round trip refuses days that do not exist, such as 31 February.
   if (!id || !d || isoTime(`${d}T00:00:00Z`)?.slice(0, 10) !== d || !eaten_at || !name || !source || !ingredients || !times || !amountOk(r.serves, MAX_SERVES)) return null;
   const photo_path = typeof r.photo_path === "string" && r.photo_path ? r.photo_path : null;
-  return { id, date: d, eaten_at, name, serves: r.serves, source, photo_path, ingredients, ...times };
+  const ai_guess = cleanGuess(r.ai_guess);
+  return { id, date: d, eaten_at, name, serves: r.serves, source, photo_path, ingredients, ...(ai_guess && { ai_guess }), ...times };
 }
 
 /** One of the user's own foods in the local shape, or null when unusable (as mealFromRemote). */

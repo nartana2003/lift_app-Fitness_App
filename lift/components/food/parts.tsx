@@ -2,7 +2,7 @@
 
 // Pieces shared by the Food screens.
 import { useEffect, useRef, useState } from "react";
-import { fmtNutrient, NUTRIENT_LABEL } from "@/lib/food/day";
+import { fmtNutrient, fmtValue, NUTRIENT_LABEL } from "@/lib/food/day";
 import type { Totals } from "@/lib/food/maths";
 import type { NutrientKey } from "@/lib/food/types";
 
@@ -17,6 +17,15 @@ const PATHS = {
       <path d="m20 20-3.5-3.5" />
     </>
   ),
+  dots: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="12" cy="5.5" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="12" cy="18.5" r="1.6" />
+    </g>
+  ),
+  calendar: <path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5" />,
+  copy: <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
   trash: <path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13" />,
   bookmark: <path d="M7 4h10v16l-5-3.5L7 20Z" />,
   camera: (
@@ -87,7 +96,7 @@ export function Screen({
 }
 
 /** A progress ring; `fraction` above 1 draws as full. */
-export function Ring({ fraction, size, stroke, children }: { fraction: number; size: number; stroke: number; children?: React.ReactNode }) {
+export function Ring({ fraction, size, stroke, round, children }: { fraction: number; size: number; stroke: number; round?: boolean; children?: React.ReactNode }) {
   const r = (size - stroke) / 2;
   const length = 2 * Math.PI * r;
   const part = Math.min(Math.max(fraction, 0), 1);
@@ -96,7 +105,7 @@ export function Ring({ fraction, size, stroke, children }: { fraction: number; s
       <svg width={size} height={size} className="absolute inset-0 -rotate-90" aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-surface-2" />
         {part > 0 && (
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-accent" strokeDasharray={`${part * length} ${length}`} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-accent" strokeLinecap={round ? "round" : undefined} strokeDasharray={`${part * length} ${length}`} />
         )}
       </svg>
       <span className="relative">{children}</span>
@@ -122,6 +131,100 @@ export function NutrientCard({ totals, k, foods }: { totals: Totals; k: Nutrient
       <p className="font-bold">{fmtNutrient(k, shownTotal(totals, k, foods))}</p>
       {note && <p className="text-[11px] leading-tight text-muted">{note}</p>}
     </div>
+  );
+}
+
+/** The picture inside a nutrient's ring: a drawing for the macros, a short symbol for the rest. */
+const NUTRIENT_DRAWINGS: Partial<Record<NutrientKey, React.ReactNode>> = {
+  protein: <path d="M14.5 3.5a6 6 0 0 1 2 10c-2 1.5-4 .5-5.5 2l-1.5 1.5-4-4L7 11.5c1.5-1.5.5-3.5 2-5.5a6 6 0 0 1 5.5-2.5ZM7.5 15 5 17.5M5 17.5a1.8 1.8 0 1 0-1.5 2.7 1.8 1.8 0 1 0 2.8-1.4Z" />,
+  carbs: <path d="M12 21V8M12 8c-2-1-2-4 0-5 2 1 2 4 0 5ZM12 13c-3 0-5-2-5-5 3 0 5 2 5 5Zm0 0c3 0 5-2 5-5-3 0-5 2-5 5Zm0 5c-3 0-5-2-5-5 3 0 5 2 5 5Zm0 0c3 0 5-2 5-5-3 0-5 2-5 5Z" />,
+  fat: <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z" />,
+  fibre: <path d="M5 19C5 9 11 5 20 4c0 10-5 15-13 15M5 20l9-10" />,
+  sugar: <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9" />,
+  sodium: <path d="M8 9h8l1 12H7ZM8 9a4 4 0 0 1 8 0M11 6.5h.01M13 6.5h.01" />,
+};
+const NUTRIENT_SYMBOL: Partial<Record<NutrientKey, string>> = {
+  iron: "Fe",
+  b12: "B12",
+  copper: "Cu",
+  zinc: "Zn",
+  calcium: "Ca",
+  magnesium: "Mg",
+  folate: "B9",
+  vitaminC: "C",
+  iodine: "I",
+  selenium: "Se",
+  vitaminA: "A",
+  potassium: "K",
+  omega3: "O3",
+};
+
+export function NutrientRing({ k, fraction, size, stroke }: { k: NutrientKey; fraction: number; size: number; stroke: number }) {
+  return (
+    <Ring fraction={fraction} size={size} stroke={stroke} round>
+      <span aria-hidden className="text-sm font-semibold">
+        {NUTRIENT_DRAWINGS[k] ? (
+          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+            {NUTRIENT_DRAWINGS[k]}
+          </svg>
+        ) : (
+          NUTRIENT_SYMBOL[k]
+        )}
+      </span>
+    </Ring>
+  );
+}
+
+/**
+ * A day card: what is left of the target (or the total with none), over its ring.
+ * With a target, a tap switches it to what was eaten out of the target.
+ */
+export function RingCard({
+  totals,
+  k,
+  foods,
+  target,
+  eaten,
+  onSwitch,
+}: {
+  totals: Totals;
+  k: NutrientKey;
+  foods: number;
+  target: number | undefined;
+  eaten: boolean;
+  onSwitch: () => void;
+}) {
+  const total = shownTotal(totals, k, foods);
+  const note = missingNote(totals, k);
+  const left = target !== undefined && total !== undefined ? target - total : undefined;
+  const out = `/ ${fmtNutrient(k, target)}`;
+  // Long amounts (sodium, potassium) are set smaller, so the card keeps one line and its height.
+  const long = fmtValue(k, total).length + out.length > 12;
+  const body = (
+    <>
+      {left !== undefined && eaten ? (
+        <span className={`block whitespace-nowrap font-bold leading-6 ${long ? "text-[13px] tracking-tight" : ""}`}>
+          {fmtValue(k, total)} <span className={`font-normal text-muted ${long ? "text-[10px]" : "text-xs"}`}>{out}</span>
+        </span>
+      ) : (
+        <span className="block font-bold">{fmtNutrient(k, left === undefined ? total : Math.abs(left))}</span>
+      )}
+      <span className={`block truncate text-muted ${left !== undefined && eaten ? "text-[11px] leading-4 tracking-tighter" : "text-xs"}`}>
+        {left !== undefined && eaten ? NUTRIENT_LABEL[k].replace("Vitamin B", "Vit. B") : NUTRIENT_LABEL[k]}
+        {left === undefined ? "" : eaten ? " eaten" : left < 0 ? " over" : " left"}
+      </span>
+      <span className="mt-2 flex justify-center">
+        <NutrientRing k={k} fraction={target ? (total ?? 0) / target : 0} size={72} stroke={6} />
+      </span>
+      {note && <span className="mt-1 block text-[11px] leading-tight text-muted">{note}</span>}
+    </>
+  );
+  const card = "card min-w-0 rounded-xl px-2.5 py-3";
+  if (left === undefined) return <div className={card}>{body}</div>;
+  return (
+    <button type="button" className={`${card} flex flex-col items-stretch text-left`} onClick={onSwitch}>
+      {body}
+    </button>
   );
 }
 
@@ -175,4 +278,45 @@ export function threes<T>(list: readonly T[]): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += 3) out.push(list.slice(i, i + 3));
   return out;
+}
+
+/** Picks the day a food or a meal is copied to, starting on today. */
+export function DaySheet({
+  title,
+  action,
+  panel,
+  today,
+  disabled,
+  onClose,
+  onPick,
+}: {
+  title: string;
+  /** What the button says. */
+  action: string;
+  panel: React.Ref<HTMLDivElement>;
+  today: string;
+  disabled: boolean;
+  onClose: () => void;
+  onPick: (date: string) => void;
+}) {
+  const [day, setDay] = useState(today);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex items-end bg-black/40" onClick={onClose}>
+      <div ref={panel} className="pb-safe mx-auto w-full max-w-lg space-y-3 rounded-t-2xl bg-bg px-4 pt-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold">{title}</h2>
+          <button type="button" aria-label="Close" className={roundButton} onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs text-muted">Day</span>
+          <input type="date" max={today} className="field min-w-0 appearance-none" value={day} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <button type="button" className="btn-primary w-full" disabled={disabled || !day || day > today} onClick={() => onPick(day)}>
+          {action}
+        </button>
+      </div>
+    </div>
+  );
 }

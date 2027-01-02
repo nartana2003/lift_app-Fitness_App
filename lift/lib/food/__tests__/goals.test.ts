@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MealIngredient, UserFoodRow } from "../../offline/db";
 import { describeAmount, manualFood, savedAs, typedNumber } from "../day";
-import { activityFromWorkouts, dailyGoals, goalPercent, workedOut, type Body } from "../goals";
+import { activityFromWorkouts, dailyGoals, goalPercent, otherTargets, workedOut, type Body } from "../goals";
 
 const TODAY = "2026-12-24";
 const man: Body = { gender: "male", birth_date: "1996-01-01", weight: 70, height: 175 };
@@ -99,5 +99,39 @@ describe("activity level from logged workouts", () => {
     expect(activityFromWorkouts([ago(1), ago(3), ago(5), ago(6)], ago(6), now)).toEqual({ level: "moderate", perWeek: 4 });
     expect(activityFromWorkouts([], ago(200), now)).toBeUndefined();
     expect(activityFromWorkouts([ago(40)], ago(200), now)).toBeUndefined();
+  });
+});
+
+describe("targets for what has no goal of its own", () => {
+  it("splits the calories and takes fibre from the sex", () => {
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "male")).toEqual({ fat: 67, carbs: 237, fibre: 30, sugar: 90, sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "female").fibre).toBe(25);
+  });
+  it("leaves out what it cannot work out", () => {
+    expect(otherTargets({ kcal: null, protein: 112 }, "")).toEqual({ sugar: 90, sodium: 2000 });
+    expect(otherTargets({ kcal: 2000, protein: null }, "")).toEqual({ fat: 67, sugar: 90, sodium: 2000 });
+  });
+  it("keeps the sugar limit the same whatever the calories: it is for total sugars, not 10% of calories", () => {
+    expect(otherTargets({ kcal: 2000, protein: 112 }, "female")).toHaveProperty("sugar", 90);
+    expect(otherTargets({ kcal: 3500, protein: 112 }, "male").sugar).toBe(90);
+  });
+  it("never goes below no carbs", () => {
+    expect(otherTargets({ kcal: 1000, protein: 300 }, "female").carbs).toBe(0);
+  });
+});
+
+describe("the least calories suggested", () => {
+  const small = { birth_date: "1976-01-01", weight: 45, height: 150 };
+  it("raises a worked-out goal that is too low, and says so", () => {
+    // Was 1,000 a day.
+    expect(workedOut({ ...small, gender: "female" }, "sedentary", "fat_loss", "2026-12-30")).toMatchObject({ kcal: 1200, raised: true });
+    expect(workedOut({ ...small, gender: "male" }, "sedentary", "fat_loss", "2026-12-30")).toMatchObject({ kcal: 1500, raised: true });
+    expect(dailyGoals({ kcal_goal: null, protein_goal: null, activity: "sedentary" }, { ...small, gender: "female" }, "fat_loss", "2026-12-30").kcal).toBe(1200);
+  });
+  it("leaves other goals and a typed goal alone", () => {
+    const usual = workedOut({ gender: "male", birth_date: "1996-01-01", weight: 70, height: 175 }, "light", "fat_loss", "2026-12-30");
+    expect(usual.kcal).toBeGreaterThan(1500);
+    expect(usual.raised).toBeUndefined();
+    expect(dailyGoals({ kcal_goal: 1000, protein_goal: null, activity: "sedentary" }, { ...small, gender: "female" }, "fat_loss", "2026-12-30").kcal).toBe(1000);
   });
 });

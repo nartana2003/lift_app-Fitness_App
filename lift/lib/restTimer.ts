@@ -36,6 +36,11 @@ function emit() {
 /** Must be called from a user gesture once so iOS lets us play sound later. */
 function unlockAudio() {
   try {
+    // Safari 17+: mix Lift's sounds with other audio (YouTube, music) instead of interrupting it.
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session && session.type !== "transient") session.type = "transient";
+  } catch {}
+  try {
     audio ??= new AudioContext();
     if (audio.state === "suspended") void audio.resume();
   } catch {}
@@ -142,9 +147,13 @@ export function alarmWav(lead: number): Uint8Array {
 // One audio element is reused, so a phone that unlocked it with the first tap keeps it unlocked.
 let el: HTMLAudioElement | null = null;
 let elUrl: string | undefined;
+/** Seconds of silence before the alarm in the file now playing; 0 when no file carries the alarm. */
+let fileLead = 0;
 
 function stopAlarmFile() {
+  fileLead = 0;
   try {
+    if (el) el.onpause = null;
     el?.pause();
     if (elUrl) URL.revokeObjectURL(elUrl);
     if (typeof navigator !== "undefined" && "mediaSession" in navigator) navigator.mediaSession.metadata = null;
@@ -153,9 +162,10 @@ function stopAlarmFile() {
 }
 
 /**
- * Play the whole rest as one audio file: silence for the rest, then the alarm. An audio element
- * is not muted by the phone's silent switch the way Web Audio is, keeps playing when the phone
- * locks or another app is in front, and needs no page timer to fire at the end.
+ * Play the whole rest as one audio file: silence for the rest, then the alarm, so no page timer
+ * is needed to fire at the end. With the "transient" audio session set in unlockAudio (Safari 17+)
+ * it mixes with other audio, so like Web Audio it follows the silent switch and may stop when the
+ * phone locks; the "rest over" notification covers that case.
  * Returns false when it cannot be used; true means it started (a blocked play falls back to the chime).
  */
 function playAlarmFile(seconds: number): boolean {
@@ -166,9 +176,19 @@ function playAlarmFile(seconds: number): boolean {
     elUrl = URL.createObjectURL(new Blob([alarmWav(Math.max(0, seconds)) as BlobPart], { type: "audio/wav" }));
     el.src = elUrl;
     el.loop = false;
-    el.onended = stopAlarmFile;
+    // Played to the end: the alarm has sounded, so the check at 0 must not chime again.
+    el.onended = () => {
+      fired = true;
+      stopAlarmFile();
+    };
+    el.onpause = onAlarmPause;
+    fileLead = Math.max(0, seconds);
+    const url = elUrl;
     void Promise.resolve(el.play()).catch(() => {
+      // A play for a file already replaced (time added) is not a failure of the current one.
+      if (elUrl !== url) return;
       // Blocked or unsupported: queue the chime on the audio clock instead.
+      fileLead = 0;
       if (state) scheduleChime((state.endsAt - Date.now()) / 1000);
     });
     if ("mediaSession" in navigator && typeof MediaMetadata !== "undefined") navigator.mediaSession.metadata = new MediaMetadata({ title: "Rest timer", artist: "Lift" });
@@ -176,6 +196,23 @@ function playAlarmFile(seconds: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** Another app (or the phone) paused the file before the rest ended: queue the chime for the time left instead. */
+function onAlarmPause() {
+  // A pause we caused before a new play() arrives late; the element is playing again.
+  if (!el || !el.paused || el.ended || !fileLead || !state) return;
+  const left = (state.endsAt - Date.now()) / 1000;
+  if (left <= 0) return;
+  // Unload the paused file so a later resume cannot sound the alarm late, after the chime.
+  stopAlarmFile();
+  scheduled = false;
+  scheduleChime(left);
+}
+
+/** True when the file is playing and has reached (or nearly reached) the alarm. */
+function alarmFilePlaying(): boolean {
+  return !!el && !el.paused && !el.ended && el.currentTime >= fileLead - 2;
 }
 
 /** Sound the end of the rest: the audio file where possible, else the chime queued on the audio clock. */
@@ -270,8 +307,15 @@ export function useRestTimer() {
   useEffect(() => {
     if (s && remaining === 0 && !fired) {
       fired = true;
-      // Already queued on the audio clock: only play now if that could not be done.
-      if (!scheduled) chime();
+      // Already in the playing file or queued on a running audio clock: nothing to do. Otherwise play
+      // now: the file was stopped or held back (another app took the audio), or the queued chime could
+      // not start or would play late after the audio clock was suspended.
+      const onTime = fileLead ? alarmFilePlaying() : scheduled && audio?.state === "running";
+      if (!onTime) {
+        stopAlarmFile();
+        cancelQueued();
+        chime();
+      }
       try {
         navigator.vibrate?.([200, 100, 200]);
       } catch {}

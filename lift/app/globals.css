@@ -13,6 +13,7 @@
   --warn: #d97706;
   --bad: #dc2626;
   --body: #d1d5db; /* muscle-icon silhouette */
+  --faint: #a9afba; /* third grey, for chart bars */
 }
 
 /* Dark theme: monochrome, set on <html data-theme="dark"> by lib/theme.ts.
@@ -30,6 +31,7 @@
   --warn: #f59e0b;
   --bad: #f87171;
   --body: #3f3f46;
+  --faint: #5f5f5f;
   color-scheme: dark;
 }
 
@@ -40,6 +42,7 @@
   --color-border: var(--border);
   --color-text: var(--text);
   --color-muted: var(--muted);
+  --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-good: var(--good);
@@ -101,6 +104,10 @@ textarea {
 }
 @utility field-compact {
   @apply w-auto shrink-0 rounded-lg bg-surface-2 border border-border px-3 py-1.5 text-base outline-none focus:border-accent;
+}
+/* Stripes over a chart bar that is not final yet (today so far). */
+@utility hatch {
+  mask-image: repeating-linear-gradient(135deg, #000 0 3px, #0003 3px 6px);
 }
 @utility no-scrollbar {
   scrollbar-width: none;

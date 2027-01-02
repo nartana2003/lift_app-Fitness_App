@@ -11,9 +11,10 @@ import { queueMealPhotoDelete } from "../offline/mealPhotoSync";
 import { foodSettingsFromRemote, MAX_SUPPLEMENT_PERIODS, mealFromRemote, userFoodFromRemote } from "../offline/remote";
 import { FOOD_SETTINGS_LOADED_KEY, writeAndQueue } from "../offline/sync";
 import { dayKey } from "../planner";
+import type { GoalAnswer } from "./learn";
 import { VITAMINS_AND_MINERALS } from "./types";
 
-/** A meal to log, or with `id` the changed version of one. Leaving photo_path out keeps the photo it has. */
+/** A meal to log, or with `id` the changed version of one. Leaving photo_path or ai_guess out keeps the one it has. */
 export type MealInput = Omit<MealRow, "id" | "photo_path" | "updated_at" | "deleted_at"> & { id?: string; photo_path?: string | null };
 /** A food to add to the user's own, or with `id` the changed version of one. */
 export type UserFoodInput = Omit<UserFoodRow, "id" | "updated_at" | "deleted_at"> & { id?: string };
@@ -22,6 +23,10 @@ export type FoodSettings = Omit<FoodSettingsRow, "id" | "updated_at">;
 /** meta key: the user closed the first-time setup without finishing it. */
 export const FOOD_SETUP_CLOSED_KEY = "food:setup_closed";
 export const closeFoodSetup = () => db.meta.put({ key: FOOD_SETUP_CLOSED_KEY, value: true });
+
+/** meta key: the last answer to a suggested calorie goal (GoalAnswer in learn.ts). */
+export const FOOD_GOAL_ANSWER_KEY = "food:goal_answer";
+export const answerGoal = (answer: GoalAnswer) => db.meta.put({ key: FOOD_GOAL_ANSWER_KEY, value: answer });
 
 /** The settings before the user has saved any. */
 export const DEFAULT_FOOD_SETTINGS: FoodSettings = {
@@ -42,7 +47,8 @@ export async function saveMeal(input: MealInput, now = new Date(), photo?: Blob)
     const id = input.id ?? uuid();
     const prev = await db.meals.get(id);
     const photo_path = input.photo_path === undefined ? (prev?.photo_path ?? null) : input.photo_path;
-    const clean = mealFromRemote({ ...input, id, photo_path, updated_at: after(prev?.updated_at, now), deleted_at: null });
+    const ai_guess = input.ai_guess ?? prev?.ai_guess;
+    const clean = mealFromRemote({ ...input, id, photo_path, ai_guess, updated_at: after(prev?.updated_at, now), deleted_at: null });
     if (!clean) throw new Error("Not a usable meal");
     row = clean;
     await db.meals.put(row);
@@ -69,6 +75,24 @@ export async function deleteMeal(id: string, now = new Date()): Promise<void> {
 export async function mealsOn(date: string): Promise<MealRow[]> {
   const rows = await db.meals.where("date").equals(date).toArray();
   return rows.filter((m) => !m.deleted_at).sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+}
+
+/**
+ * The id of the meal whose photo stands for this one: its own id, or for a saved food
+ * or a repeated photo meal without a photo, the latest earlier meal of the same name
+ * that has one. The photo is only shown, never copied. Works in useLiveQuery.
+ */
+export async function photoMealId(id: string): Promise<string> {
+  const meal = await db.meals.get(id);
+  if (!meal || meal.photo_path || (meal.source !== "saved" && meal.source !== "photo") || (await db.meal_photos.get(id))) return id;
+  const name = meal.name.trim().toLowerCase();
+  const here = new Set(await db.meal_photos.toCollection().primaryKeys());
+  const earlier = await db.meals
+    .where("date")
+    .belowOrEqual(meal.date)
+    .filter((m) => m.id !== id && !m.deleted_at && m.eaten_at <= meal.eaten_at && (!!m.photo_path || here.has(m.id)) && m.name.trim().toLowerCase() === name)
+    .toArray();
+  return earlier.reduce<MealRow | null>((last, m) => (last && last.eaten_at >= m.eaten_at ? last : m), null)?.id ?? id;
 }
 
 /** The meals of the days from `from` to `to` (YYYY-MM-DD, both counted), oldest first. */

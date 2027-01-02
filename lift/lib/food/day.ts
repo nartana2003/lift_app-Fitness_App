@@ -1,5 +1,5 @@
 // What the Food screens work out from logged meals. Pure: no Dexie, no React.
-import type { MealIngredient, MealRow, MealSource, SupplementPeriod, UserFoodRow } from "../offline/db";
+import type { AiGuess, MealIngredient, MealRow, MealSource, SupplementPeriod, UserFoodRow } from "../offline/db";
 import { dayKey } from "../planner";
 import { dayTotal, gramsFor, mealTotal, nutrientsFor, type Totals } from "./maths";
 import { NUTRIENTS, type Food, type NutrientKey } from "./types";
@@ -15,6 +15,8 @@ export type MealDraft = {
   serves: number;
   source: MealSource;
   ingredients: MealIngredient[];
+  /** The AI's answer a new meal started from. A logged meal keeps its own (saveMeal). */
+  ai_guess?: AiGuess;
 };
 
 export const NUTRIENT_LABEL: Record<NutrientKey, string> = {
@@ -127,6 +129,19 @@ export const draftOf = (meal: MealRow): MealDraft => ({
   ingredients: meal.ingredients,
 });
 
+/**
+ * A logged meal as Edit meal opens it: the meal's serves are counted into each
+ * ingredient, which is where they are now changed. A name made from the ingredients
+ * keeps following them; any other is kept.
+ */
+export function editDraft(meal: MealRow): MealDraft {
+  const by = meal.serves;
+  const ingredients =
+    by === 1 ? meal.ingredients : meal.ingredients.map((i) => ({ ...i, grams: i.grams * by, amount: i.amount * by, serves: (i.serves ?? 1) * by }));
+  const named = meal.name !== mealName(meal.ingredients);
+  return { ...draftOf(meal), serves: 1, ingredients, named };
+}
+
 /** A logged meal ready to be checked and logged again as a new one. */
 export const repeatDraft = (meal: MealRow, date: string, now = new Date()): MealDraft => ({
   ...newDraft(date, meal.source, now),
@@ -134,6 +149,16 @@ export const repeatDraft = (meal: MealRow, date: string, now = new Date()): Meal
   named: true,
   serves: meal.serves,
   ingredients: meal.ingredients,
+});
+
+/** A copy of a logged meal for `date`: eaten now when that is today, else at the meal's own time of day. */
+export const duplicateOf = ({ eaten_at, name, serves, source, ingredients }: MealRow, date: string, today: string, now = new Date()): Omit<MealDraft, "id" | "named"> => ({
+  date,
+  eaten_at: eatenAt(date, date === today ? now : new Date(eaten_at)),
+  name,
+  serves,
+  source,
+  ingredients,
 });
 
 export const withIngredients = (draft: MealDraft, ingredients: MealIngredient[]): MealDraft => ({
@@ -165,7 +190,8 @@ export function editableFood(ingredient: MealIngredient, known?: Pick<PickedFood
 /** One serve of a saved food or dish, as ingredients. */
 export function oneServe(food: Pick<UserFoodRow, "ingredients" | "serves">): MealIngredient[] {
   const serves = food.serves ?? 1;
-  return (food.ingredients ?? []).map((i) => ({ ...i, grams: i.grams / serves, amount: i.amount / serves }));
+  // An ingredient's own serves would no longer match a share of it.
+  return (food.ingredients ?? []).map(({ serves: own, ...i }) => ({ ...i, grams: i.grams / serves, amount: i.amount / serves, ...(serves === 1 && own ? { serves: own } : {}) }));
 }
 
 /**
@@ -200,7 +226,8 @@ export function manualFood(input: { name: string; weight: string; kcal: string; 
 /** The saved food or dish that is this meal: the same name and one serve of the same foods. */
 export function savedAs(foods: readonly UserFoodRow[], meal: Pick<MealDraft, "name" | "ingredients">): UserFoodRow | undefined {
   const name = meal.name.trim().toLowerCase();
-  const key = (list: readonly MealIngredient[]) => JSON.stringify(list.map((i) => [i.food_id, round2(i.grams)]));
+  // By one serve of each, so a meal whose serves were counted into its foods still matches.
+  const key = (list: readonly MealIngredient[]) => JSON.stringify(list.map((i) => [i.food_id, round2(i.grams / (i.serves ?? 1))]));
   return foods.find((f) => f.ingredients && f.name.toLowerCase() === name && key(oneServe(f)) === key(meal.ingredients));
 }
 

@@ -255,6 +255,17 @@ describe("backup and restore", () => {
     expect([server.table("meals").size, server.table("foods").size, server.table("food_settings").size]).toEqual([1, 1, 1]);
   });
 
+  it("keeps the AI's first guess of a meal", async () => {
+    const ai_guess = { ingredients: [{ ...tofu, grams: 90 }], missing: [{ name: "Poi", grams: 80 }] };
+    const m = await log.saveMeal({ ...lunch, source: "photo", ai_guess }, T1);
+    const parsed = parseBackup(serializeBackup(await exportBackup()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    await settle();
+    await freshDevice();
+    await importBackup(parsed.backup);
+    expect((await db.meals.get(m.id))?.ai_guess).toEqual(ai_guess);
+  });
+
   it("an old backup never brings back a meal deleted on the server, or replaces newer settings", async () => {
     const { m } = await seed();
     const parsed = parseBackup(serializeBackup(await exportBackup()));
@@ -325,6 +336,8 @@ describe("the client caps and migration 0013 agree", () => {
     const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
     const m = remote.mealFromRemote({ ...meal, ingredients: Array(remote.MAX_INGREDIENTS).fill(ing) })!;
     expect(bytes(m.ingredients)).toBeLessThan(262144);
+    const guess = { ingredients: m.ingredients, missing: Array(remote.MAX_INGREDIENTS).fill({ name: wide(500), grams: 99999.99999999999 }) };
+    expect(bytes(remote.mealFromRemote({ ...meal, ai_guess: guess })!.ai_guess)).toBeLessThan(393216);
     const units = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`${i}${wide(100)}`, 99999.99999999999]));
     const f = remote.userFoodFromRemote({ ...dal, id: id(1), kind: "manual", serves: null, ingredients: null, per100: nutrients, units, updated_at: T1.toISOString() })!;
     expect(bytes(f.per100)).toBeLessThan(4096);

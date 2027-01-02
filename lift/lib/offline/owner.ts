@@ -98,6 +98,8 @@ export const ACCOUNT_META_KEYS = [
   "food:settings_loaded",
   // FOOD_SETUP_CLOSED_KEY in lib/food/log.ts: the next account gets its own first-time setup.
   "food:setup_closed",
+  // FOOD_GOAL_ANSWER_KEY in lib/food/log.ts: the answer was to the previous account's suggestion.
+  "food:goal_answer",
 ] as const;
 
 /** meta key prefixes cleared on takeover: monthly photo analyses, evidence-picks cache (built from the goals). */
@@ -108,7 +110,7 @@ export const ACCOUNT_META_PREFIXES = ["photo_analysis:", "evidence-picks:"] as c
  * it, not of an account (unit, week start, theme, reminder times, the gym's
  * equipment, picks per muscle, rest timers) and the owner key itself.
  */
-export const DEVICE_META_KEYS = ["settings", "reminders", "equipment", "today_picks_per_muscle", "default_rest_sec", "sync:owner"] as const;
+export const DEVICE_META_KEYS = ["settings", "reminders", "equipment", "today_picks_per_muscle", "default_rest_sec", "sync:owner", "outbox:workout_sends"] as const;
 export const DEVICE_META_PREFIXES = ["rest:"] as const;
 
 /**

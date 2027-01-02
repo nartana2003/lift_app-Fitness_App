@@ -9,6 +9,8 @@
  *   there are no accounts, so neither check applies.
  * - Signed in: at most AI_RATE_LIMITS calls per window per user id, else 429
  *   {error:"rate_limited"} with a Retry-After header.
+ * - Routes that pass an `allow` rule (the Coach beta, lib/coachAccess.ts): a
+ *   signed-in user it refuses gets 403 {error:"forbidden"}, not counted above.
  *
  * The limiter is in memory, so on a multi-instance deployment each instance
  * counts separately. It still caps a single user's burst against one instance.
@@ -16,12 +18,17 @@
  */
 import type { AiEnv } from "./configured";
 
-export type AiUser = { id: string };
+/** `email` is set only when Supabase has confirmed the address. */
+export type AiUser = { id: string; email?: string };
 
 /** Resolves the signed-in user for the current request, or null. */
 export type AiUserResolver = () => Promise<AiUser | null>;
 
 export type AiUnauthorizedBody = { error: "unauthorized" };
+export type AiForbiddenBody = { error: "forbidden" };
+
+/** Extra per-route rule for a signed-in user. Not asked in local-only mode. */
+export type AiAccessRule = (user: AiUser, env: AiEnv) => boolean;
 
 /** Calls allowed per user in each window. All windows must have room. */
 export const AI_RATE_LIMITS: readonly { windowMs: number; max: number }[] = [
@@ -44,7 +51,8 @@ export const supabaseUserResolver: AiUserResolver = async () => {
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user?.id) return null;
-  return { id: data.user.id };
+  const { id, email, email_confirmed_at } = data.user;
+  return email && email_confirmed_at ? { id, email } : { id };
 };
 
 let resolver: AiUserResolver = supabaseUserResolver;
@@ -120,6 +128,11 @@ export function aiUnauthorized(): Response {
   return Response.json({ error: "unauthorized" } satisfies AiUnauthorizedBody, { status: 401 });
 }
 
+/** 403 {error:"forbidden"}: signed in, but this account may not use the route. */
+export function aiForbidden(): Response {
+  return Response.json({ error: "forbidden" } satisfies AiForbiddenBody, { status: 403 });
+}
+
 /** 429 {error:"rate_limited"} with Retry-After in seconds. */
 export function aiRateLimited(retryAfterSec: number): Response {
   return Response.json(
@@ -128,20 +141,31 @@ export function aiRateLimited(retryAfterSec: number): Response {
   );
 }
 
-/**
- * null when the request may go ahead, else the response to send instead
- * (401 not signed in, 429 over the limit). `onUser` gets the signed-in user's id
- * when the request may go ahead.
- */
-export async function guardAiRequest(env: AiEnv = process.env, onUser?: (id: string) => void): Promise<Response | null> {
-  if (!supabaseConfiguredFrom(env)) return null; // local-only mode: no accounts
+/** The signed-in user, or null when signed out or when the lookup fails (fail closed). */
+export async function currentAiUser(): Promise<AiUser | null> {
   let user: AiUser | null;
   try {
     user = await resolver();
   } catch {
-    user = null;
+    return null;
   }
-  if (!user || typeof user.id !== "string" || user.id.trim().length === 0) return aiUnauthorized();
+  return user && typeof user.id === "string" && user.id.trim().length > 0 ? user : null;
+}
+
+/**
+ * null when the request may go ahead, else the response to send instead
+ * (401 not signed in, 403 refused by `allow`, 429 over the limit).
+ * `onUser` gets the signed-in user's id when the request may go ahead.
+ */
+export async function guardAiRequest(
+  env: AiEnv = process.env,
+  allow?: AiAccessRule,
+  onUser?: (id: string) => void,
+): Promise<Response | null> {
+  if (!supabaseConfiguredFrom(env)) return null; // local-only mode: no accounts
+  const user = await currentAiUser();
+  if (!user) return aiUnauthorized();
+  if (allow && !allow(user, env)) return aiForbidden();
   const limited = limiter.check(user.id);
   if (!limited.ok) return aiRateLimited(limited.retryAfterSec);
   onUser?.(user.id);

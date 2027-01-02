@@ -20,6 +20,7 @@ lift/.claude/
 node_modules/
 .next/
 .next-e2e-*/
+.next-preview/
 test-results/
 *.tsbuildinfo
 .vercel

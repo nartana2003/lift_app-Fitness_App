@@ -1,0 +1,28 @@
+name: Sentry issues
+
+# Once a day, opens a GitHub issue for each new Sentry error, an hour before the daily issue workflow.
+# Nothing is fixed until the issue gets the "auto-fix" label.
+# Repository secret: SENTRY_READ_TOKEN (a Sentry token that can only read issues and events).
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sentry-issues
+  cancel-in-progress: false
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: node .github/scripts/sentry-issues.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          SENTRY_READ_TOKEN: ${{ secrets.SENTRY_READ_TOKEN }}

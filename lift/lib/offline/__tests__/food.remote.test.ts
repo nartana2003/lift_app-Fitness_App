@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foodSettingsFromRemote, isPerExercise, MAX_INGREDIENTS, mealFromRemote, obsoleteDeadLetters, perKeyColumn, toRemoteRow, userFoodFromRemote } from "../remote";
+import { foodSettingsFromRemote, isMissingAiGuess, isPerExercise, MAX_INGREDIENTS, mealFromRemote, obsoleteDeadLetters, perKeyColumn, toRemoteRow, userFoodFromRemote } from "../remote";
 
 // The food log's rows (migration 0013): what is accepted from the server, a backup
 // or a screen, and what is sent.
@@ -22,6 +22,12 @@ describe("mealFromRemote", () => {
     expect(mealFromRemote(meal)).toEqual(meal);
     expect(mealFromRemote({ ...meal, user_id: UID, eaten_at: "2026-12-24T12:00:00+10:00", updated_at: "2026-12-24T02:00:00+00:00", deleted_at: "2026-12-24T02:00:00+00:00" })).toEqual({ ...meal, deleted_at: AT });
     expect(mealFromRemote({ ...meal, ingredients: [] })?.ingredients).toEqual([]);
+  });
+
+  it("keeps an ingredient's serves, and leaves out one serve or a value that is not usable", () => {
+    const serves = (value: unknown) => mealFromRemote({ ...meal, ingredients: [{ ...tofu, serves: value }] })!.ingredients[0];
+    expect(serves(2.5)).toEqual({ ...tofu, serves: 2.5 });
+    for (const value of [1, 0, -2, 101, "2", null]) expect(serves(value)).toEqual(tofu);
   });
 
   it("a missing or unusable nutrient stays missing and a real zero stays zero", () => {
@@ -49,6 +55,34 @@ describe("mealFromRemote", () => {
     const long = mealFromRemote({ ...meal, name: "\u{20BB7}".repeat(300) })!.name;
     expect([...long]).toHaveLength(200);
     expect(long.isWellFormed()).toBe(true);
+  });
+});
+
+describe("the AI's first guess", () => {
+  const guess = { ingredients: [tofu], missing: [{ name: "Poi", grams: 80 }] };
+
+  it("is kept and sent when the meal has one, and left out when it has none", () => {
+    expect(mealFromRemote({ ...meal, ai_guess: { ...guess, junk: 1 } })).toEqual({ ...meal, ai_guess: guess });
+    expect(toRemoteRow("meals", { ...meal, ai_guess: guess }, UID).ai_guess).toEqual(guess);
+    // Left out of the upload too, so an edit by a device that has no guess never clears the stored one.
+    for (const none of [null, undefined]) expect(toRemoteRow("meals", { ...meal, ai_guess: none }, UID)).not.toHaveProperty("ai_guess");
+  });
+
+  it.each([
+    ["not an object", "x"], ["a list", [tofu]], ["without ingredients", { missing: [] }], ["without missing", { ingredients: [] }],
+    ["with a bad ingredient", { ...guess, ingredients: [{ ...tofu, grams: -1 }] }], ["with a bad missing food", { ...guess, missing: [{ name: "", grams: 1 }] }],
+    ["with a missing food that is no object", { ...guess, missing: [null] }], ["with too many foods", { ...guess, missing: Array(MAX_INGREDIENTS + 1).fill(guess.missing[0]) }],
+  ])("%s is left out without refusing the meal", (_n, ai_guess) => {
+    expect(mealFromRemote({ ...meal, ai_guess })).toEqual(meal);
+  });
+
+  it("only an unknown column counts as a server without it, not a refused value or another column", () => {
+    const message = "Could not find the 'ai_guess' column of 'meals' in the schema cache";
+    expect(isMissingAiGuess({ code: "PGRST204", message })).toBe(true);
+    expect(isMissingAiGuess({ code: "42703", message: "column meals.ai_guess does not exist" })).toBe(true);
+    expect(isMissingAiGuess({ code: "23514", message: 'violates check constraint "meals_ai_guess_check"' })).toBe(false);
+    expect(isMissingAiGuess({ code: "PGRST204", message: "Could not find the 'name' column" })).toBe(false);
+    expect(isMissingAiGuess(null)).toBe(false);
   });
 });
 

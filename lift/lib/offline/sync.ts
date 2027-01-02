@@ -2,7 +2,7 @@
 
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/configured";
-import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, foodSettingsFromRemote, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mealFromRemote, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow, userFoodFromRemote } from "./remote";
+import { catchUpWeekFromRemote, classifySyncError, customExerciseFromRemote, deletedCustomExerciseIds, foodSettingsFromRemote, isMissingAiGuess, isMissingDeletedAt, isMissingTable, isNewerRename, isPerExercise, isTransientServerError, mealFromRemote, mediaFromRemote, nextTargetFromRemote, obsoleteDeadLetters, measurementFromRemote, outboxChildren, renameFromRemote, splitPlannedDays, plannedDayFromRemote, routineExerciseFromRemote, routineFromRemote, toRemoteRow, userFoodFromRemote } from "./remote";
 import { db, FOOD_SETTINGS_ID, type OutboxItem, type SetRow, type SyncTable, type WorkoutExerciseRow, type WorkoutRow } from "./db";
 
 import Dexie from "dexie";
@@ -17,7 +17,8 @@ import { reportFailure } from "../monitoring/report";
  *   The whole row is uploaded, so a device with a stale copy of a planned day can
  *   overwrite another device's change to it, its own reminder time included.
  * - Deletes: a delete made on this device is queued and sent. A delete made on
- *   another device removes local workouts in the pulled window (pull), but not
+ *   another device removes local workouts in the pulled window, and the
+ *   exercises and sets of the workouts that are in the response (pull), but not
  *   planned days, routines or measurements (pullTables is upsert only; there
  *   are no server tombstones). Custom exercises are the exception: a delete is
  *   sent as a soft delete (exercises.deleted_at, migration 0010, see send), so
@@ -62,7 +63,9 @@ import { reportFailure } from "../monitoring/report";
  * - The food log (meals, foods and food_settings, migration 0013) follows the
  *   same rules: later change wins, a deleted meal or food is a row with
  *   deleted_at set, and a server without 0013 leaves them queued without holding
- *   back anything. pullFood brings them down on its own, after the rest.
+ *   back anything. pullFood brings them down on its own, after the rest. A server
+ *   without meals.ai_guess (0015) leaves the meals queued from the first one that
+ *   has a guess, so the guess is never lost, and is still pulled from.
  */
 
 const now = () => new Date().toISOString();
@@ -283,6 +286,9 @@ async function deadLetter(items: OutboxItem[], error: { code?: unknown; message?
       });
     }
     await db.meta.put({ key: DEAD_LETTER_KEY, value: list.slice(-MAX_DEAD_LETTERS) });
+    // Letters pushed out by the cap: this device still has the only copy, so pull must keep those workouts.
+    const pushedOut = list.slice(0, -MAX_DEAD_LETTERS).filter((d) => d.op === "upsert" && WORKOUT_TABLES.includes(d.table));
+    if (pushedOut.length) await db.meta.put({ key: DISMISSED_KEY, value: [...(await dismissedRows()), ...pushedOut.map((d) => ({ table: d.table, op: d.op, row: idsOnly(d.row) }))] });
     await db.outbox.bulkDelete(items.map((i) => i.seq!));
   });
   // Table and code only: error.message and the row can hold the user's data.
@@ -444,8 +450,15 @@ const NEXT_TARGETS: SyncTable = "next_targets";
  */
 const unsentForPull = () => db.outbox.filter((i) => !isPerExercise(i.table)).count();
 
-/** Workout ids uploaded by flush, with the time, so a pull in flight never deletes them. */
-const sentWorkouts = new Map<string, string>();
+/**
+ * Workout, exercise and set writes (deletes too) the server has accepted from
+ * here, counted in meta so every open tab shares it. When it moves while a pull
+ * request is in flight, the response may predate one of them, so pull asks
+ * again instead of applying it.
+ */
+export const WORKOUT_SENDS_KEY = "outbox:workout_sends";
+const workoutSends = async () => Number((await db.meta.get(WORKOUT_SENDS_KEY))?.value) || 0;
+const WORKOUT_TABLES: readonly SyncTable[] = ["workouts", "workout_exercises", "sets"];
 
 /** planned_days / workouts pointing at a routine deleted on this device: send no link (FK). */
 async function guardForeignKeys(table: SyncTable, row: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -506,7 +519,7 @@ async function flushOnce(): Promise<number> {
     const row = await guardForeignKeys(item.table, toRemoteRow(item.table, item.row, uid));
     const { error, status } = await send(supabase, item, row);
     if (error) {
-      if (isPerExercise(item.table) && isMissingTable(error, status)) {
+      if ((isPerExercise(item.table) && isMissingTable(error, status)) || (item.table === "meals" && isMissingAiGuess(error))) {
         skipped.add(item.table);
         continue;
       }
@@ -532,11 +545,11 @@ async function flushOnce(): Promise<number> {
       break;
     }
     attempts.delete(item.seq!);
-    if (item.table === "workouts" && item.op === "upsert" && typeof item.row.id === "string") {
-      sentWorkouts.set(item.row.id, now());
-      if (sentWorkouts.size > 500) sentWorkouts.delete(sentWorkouts.keys().next().value!);
-    }
-    await db.outbox.delete(item.seq!);
+    // Together, so a pull sees either the queued item or the new count.
+    await db.transaction("rw", db.outbox, db.meta, async () => {
+      if (WORKOUT_TABLES.includes(item.table)) await db.meta.put({ key: WORKOUT_SENDS_KEY, value: (await workoutSends()) + 1 });
+      await db.outbox.delete(item.seq!);
+    });
     // A delete reached the server: its own and its children's dead letters are moot.
     if (item.op === "delete") await dropDeadLettersFor([item]).catch(() => 0);
     sent++;
@@ -595,7 +608,7 @@ export function setFromRemote(s: SetRow): SetRow {
 }
 
 /** Pull the user's recent history from Supabase into the local store. */
-export async function pull(days = 365) {
+export async function pull(days = 365): Promise<void> {
   if (!supabaseConfigured || !navigator.onLine) return;
   await flush(); // never overwrite unsent local edits
   if ((await unsentForPull()) > 0) return;
@@ -607,6 +620,7 @@ export async function pull(days = 365) {
   const since = new Date(Date.now() - days * 864e5).toISOString();
   // Workouts started after this moment cannot be in the response: never delete them.
   const fetchStart = now();
+  const sendsAtStart = await workoutSends();
   const fetchWorkouts = (setColumns: string) =>
     supabase
       .from("workouts")
@@ -638,21 +652,31 @@ export async function pull(days = 365) {
     if ((await unsentForPull()) > 0) return false;
     // Another account took the device over while the request was in flight.
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return false;
+    // Something was uploaded meanwhile: the response may lack a new row or still hold a deleted one.
+    if ((await workoutSends()) !== sendsAtStart) return "again";
     const local = await db.workouts.where("started_at").aboveOrEqual(since).toArray();
     const remote = new Set(ws.map((w) => w.id));
     // Never delete: workouts the server rejected (dead letters: the only copy is
-    // here), and workouts finished or uploaded while the request was in flight.
+    // here), and workouts finished while the request was in flight.
     const keep = await deadLetterWorkoutIds();
-    const sentDuringFetch = (id: string) => (sentWorkouts.get(id) ?? "") >= fetchStart;
     const removed = local
-      .filter((w) => !remote.has(w.id) && !keep.has(w.id) && !sentDuringFetch(w.id) && (w.ended_at ?? w.started_at) <= fetchStart)
+      .filter((w) => !remote.has(w.id) && !keep.has(w.id) && (w.ended_at ?? w.started_at) <= fetchStart)
       .map((w) => w.id);
     if (removed.length) await deleteWorkoutsLocal(removed);
+    // Exercises and sets removed on another device, in the workouts the server sent.
+    const pulledIds = ws.map((w) => w.id).filter((id) => !keep.has(id));
+    const localWes = (await db.workout_exercises.where("workout_id").anyOf(pulledIds).primaryKeys()) as string[];
+    const localSets = (await db.sets.where("workout_exercise_id").anyOf(localWes).primaryKeys()) as string[];
+    const remoteWes = new Set(wes.map((we) => we.id));
+    const remoteSets = new Set(ss.map((s) => s.id));
+    await db.workout_exercises.bulkDelete(localWes.filter((id) => !remoteWes.has(id)));
+    await db.sets.bulkDelete(localSets.filter((id) => !remoteSets.has(id)));
     await db.workouts.bulkPut(ws);
     await db.workout_exercises.bulkPut(wes);
     await db.sets.bulkPut(ss);
     return true;
   });
+  if (applied === "again") return pull(days);
   if (!applied) return;
   await db.meta.put({ key: "lastPull", value: now() });
   // This device is now up to date with the server: work that must not run on a stale copy may start.
@@ -851,7 +875,9 @@ export const FOOD_BATCH = 100;
  * The meals or foods that are missing here or changed later on the server than
  * here. A food log grows by thousands of rows a year, so it is listed page by
  * page and only the rows that differ are downloaded. After a failed request it
- * returns what it has: rows merge one by one, so the next pull gets the rest.
+ * returns what it has: rows merge one by one, so the next pull gets the rest. A
+ * server without meals.ai_guess (migration 0015 not applied) still returns the
+ * rest of each meal; only that missing column falls back.
  */
 async function pullChanged(supabase: Client, table: "meals" | "foods", columns: string) {
   const ids: string[] = [];
@@ -867,9 +893,11 @@ async function pullChanged(supabase: Client, table: "meals" | "foods", columns: 
   const rows: Record<string, unknown>[] = [];
   for (let i = 0; i < ids.length; i += FOOD_BATCH) {
     const batch = ids.slice(i, i + FOOD_BATCH);
-    const got = await selectAll(supabase, table, columns, (q) => q.in("id", batch));
-    if (!got) break;
-    rows.push(...got);
+    const get = (c: string) => supabase.from(table).select(c).in("id", batch);
+    let { data, error } = await get(columns);
+    if (isMissingAiGuess(error)) ({ data, error } = await get(columns.replace(", ai_guess", "")));
+    if (error || !Array.isArray(data)) break;
+    rows.push(...(data as unknown as Record<string, unknown>[]));
   }
   return rows;
 }
@@ -900,7 +928,7 @@ export async function pullFood(): Promise<void> {
   }
 
   const [mealRows, foodRows] = await Promise.all([
-    pullChanged(supabase, "meals", "id, date, eaten_at, name, serves, source, photo_path, ingredients, updated_at, deleted_at"),
+    pullChanged(supabase, "meals", "id, date, eaten_at, name, serves, source, photo_path, ingredients, ai_guess, updated_at, deleted_at"),
     pullChanged(supabase, "foods", "id, kind, name, serves, ingredients, per100, units, updated_at, deleted_at"),
   ]);
   const meals = clean(mealRows, mealFromRemote) ?? [];
@@ -911,7 +939,9 @@ export async function pullFood(): Promise<void> {
     if ((await db.meta.get(OWNER_KEY))?.value !== uid) return;
     // Compared with the local rows as they are now: an edit made during the download still wins.
     const localMeals = await db.meals.bulkGet(meals.map((r) => r.id));
-    await db.meals.bulkPut(meals.filter((r, i) => isNewerRename(r, localMeals[i])));
+    // A guess the server does not have (yet) stays here.
+    const kept = meals.map((r, i) => (r.ai_guess || !localMeals[i]?.ai_guess ? r : { ...r, ai_guess: localMeals[i].ai_guess }));
+    await db.meals.bulkPut(kept.filter((r, i) => isNewerRename(r, localMeals[i])));
     const localFoods = await db.foods.bulkGet(foods.map((r) => r.id));
     await db.foods.bulkPut(foods.filter((r, i) => isNewerRename(r, localFoods[i])));
   });

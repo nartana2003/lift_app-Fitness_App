@@ -58,10 +58,37 @@ describe("QuickLog voice", () => {
     expect(screen.getByRole("button", { name: /Listening/ })).toHaveAttribute("aria-pressed", "true");
     say("at 60");
     expect(box).toHaveValue("bench 3x8 at 60");
-    say("then curls 3x12 at 12");
+    act(() =>
+      current().onresult!({
+        resultIndex: 1,
+        results: [{ isFinal: true, 0: { transcript: "at 60" } }, { isFinal: false, 0: { transcript: "then curls 3x12 at 12" } }],
+      }),
+    );
     expect(box).toHaveValue("bench 3x8 at 60 then curls 3x12 at 12");
     // The text is real text: Preview works and the user can still edit it.
     expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+  });
+
+  it("shows words while they are still being said, without repeating them", async () => {
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    renderQuickLog();
+    const box = screen.getByLabelText("Quick log text");
+    fireEvent.click(await screen.findByRole("button", { name: "Speak" }));
+    expect(current().interimResults).toBe(true);
+    for (const heard of ["bench", "bench press", "bench press 3x8"]) {
+      act(() => current().onresult!({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: heard } }] }));
+      expect(box).toHaveValue(heard);
+    }
+  });
+
+  it("stops the mic when the user types, and keeps the edit", async () => {
+    vi.stubGlobal("SpeechRecognition", FakeRecognition);
+    renderQuickLog();
+    fireEvent.click(await screen.findByRole("button", { name: "Speak" }));
+    fireEvent.change(screen.getByLabelText("Quick log text"), { target: { value: "curls" } });
+    expect(current().started).toBe(false);
+    expect(current().onresult).toBeNull();
+    expect(screen.getByLabelText("Quick log text")).toHaveValue("curls");
   });
 
   it("tapping again stops listening", async () => {
