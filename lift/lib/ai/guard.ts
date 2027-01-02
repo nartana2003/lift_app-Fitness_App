@@ -155,13 +155,19 @@ export async function currentAiUser(): Promise<AiUser | null> {
 /**
  * null when the request may go ahead, else the response to send instead
  * (401 not signed in, 403 refused by `allow`, 429 over the limit).
+ * `onUser` gets the signed-in user's id when the request may go ahead.
  */
-export async function guardAiRequest(env: AiEnv = process.env, allow?: AiAccessRule): Promise<Response | null> {
+export async function guardAiRequest(
+  env: AiEnv = process.env,
+  allow?: AiAccessRule,
+  onUser?: (id: string) => void,
+): Promise<Response | null> {
   if (!supabaseConfiguredFrom(env)) return null; // local-only mode: no accounts
   const user = await currentAiUser();
   if (!user) return aiUnauthorized();
   if (allow && !allow(user, env)) return aiForbidden();
   const limited = limiter.check(user.id);
   if (!limited.ok) return aiRateLimited(limited.retryAfterSec);
+  onUser?.(user.id);
   return null;
 }
